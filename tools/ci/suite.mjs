@@ -1,5 +1,5 @@
-// Runs one part of the default lane of the root: node tools/ci/linux-suite.mjs <part> [flags]
-// The flags go to `cargo test`. Each job of the Linux suite in ci.yml runs one part.
+// Runs one part of the default lane of the root: node tools/ci/suite.mjs <part> [flags]
+// The flags go to `cargo test`. Each job of the Linux, Windows and macOS suites in ci.yml runs one part.
 
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -32,10 +32,12 @@ function rest() {
 if (part !== 'rest' && !Object.hasOwn(named, part ?? '')) throw new Error(`no part is named ${part}`)
 const runs = part === 'rest' ? rest() : [named[part]]
 
+const script = name => join(import.meta.dirname, '../test', name)
+const [shell, ...lane] = process.platform === 'win32' ? ['pwsh', '-File', script('test.ps1')] : ['bash', script('test.sh')]
+
 let failed = false
 for (const selection of runs) {
-  const script = join(import.meta.dirname, '../test/test.sh')
-  const { status } = spawnSync('bash', [script, '--no-fail-fast', ...selection, ...flags], { stdio: 'inherit' })
+  const { status } = spawnSync(shell, [...lane, '--no-fail-fast', ...selection, ...flags], { stdio: 'inherit' })
   if (status !== 0) failed = true
 }
 process.exitCode = failed ? 1 : 0

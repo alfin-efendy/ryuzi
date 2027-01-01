@@ -100,7 +100,8 @@ const clippy = { lint: '', 'windows-code': ' --target x86_64-pc-windows-gnu' }
 const packages = ['clipboard-stand-in', 'conpty-capture', 'docs-check', 'mcp-peer', 'mock-provider', 'spell-peer']
 const root = import.meta.dirname + '/../../..'
 
-const stepsOf = id => parse(read('ci')).jobs[id]?.steps ?? []
+const jobOf = id => parse(read('ci')).jobs[id]
+const stepsOf = id => jobOf(id)?.steps ?? []
 
 // Runs a `run` text of the workflow in the shell that GitHub uses for `shell: bash`, with a
 // `cargo` that only notes its arguments. It fails when they hold `failing`. `extra` adds variables.
@@ -474,8 +475,15 @@ test('ci.yml: classify has the history and names the commit to compare with', ()
   assert.equal(step.env.BASE_COMMIT, "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}")
 })
 
-// Ticket 17: the Linux suite runs as several jobs, one for each part of its matrix.
-const parts = () => parse(read('ci')).jobs['linux-suite'].strategy?.matrix.part ?? []
+// The jobs that run the default lane, and the packages under tools/ whose tests each of them also runs.
+const suites = {
+  'linux-suite': packages.filter(name => name !== 'conpty-capture'),
+  'windows-suite': ['conpty-capture'],
+  'macos-suite': [],
+}
+
+// Each suite runs as several jobs, one for each part of its matrix.
+const partsOf = suite => jobOf(suite).strategy?.matrix.part ?? []
 
 // What `cargo metadata` says of the root workspace.
 let described
@@ -513,22 +521,23 @@ function selected(call, all) {
   return wanted.length > 0 ? all.filter(program => wanted.some(one => one.test(program))) : all
 }
 
-// Whether the job of a part runs a step. Only these two conditions are understood.
+// Whether the job of a part runs a step that builds or tests. Only these two conditions are understood.
 function stepRuns(step, part) {
   if (step.if === undefined || step.if === '${{ !cancelled() }}') return true
   const [, only] = /^\$\{\{ !cancelled\(\) && matrix\.part == '([\w-]+)' \}\}$/.exec(step.if) ?? assert.fail(step.if)
   return only === part
 }
 
-// The steps that build or test, as the job of `part` runs them for an event, with their calls of cargo.
-function stepsRunBy(t, part, event, { failing = 'nothing fails', described = metadata() } = {}) {
+// The steps of a suite that build or test, as the job of `part` runs them for an event, with their calls
+// of cargo. The Windows suite starts test.sh here, as suite.mjs does on every other system.
+function stepsRunBy(t, suite, part, event, { failing = 'nothing fails', described = metadata() } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'home-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const file = join(home, 'metadata.json')
   writeFileSync(file, JSON.stringify(described))
   // test.sh puts the folders of HOME before PATH, so HOME must not be the real one.
   const env = { GITHUB_EVENT_NAME: event, HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp'), METADATA: file }
-  return stepsOf('linux-suite').filter(step => /linux-suite\.mjs|test\.sh|cargo test/.test(step.run) && stepRuns(step, part))
+  return stepsOf(suite).filter(step => /suite\.mjs|test\.sh|cargo test/.test(step.run) && stepRuns(step, part))
     .map(step => {
       const given = Object.fromEntries(Object.entries(step.env ?? {}).map(([name, value]) => [name, value.replace('${{ matrix.part }}', part)]))
       return runWithCargo(t, step.run, failing, { ...given, ...env })
@@ -537,12 +546,12 @@ function stepsRunBy(t, part, event, { failing = 'nothing fails', described = met
 
 const isTool = call => call.includes('--manifest-path')
 
-// How often each program of the root and each package under tools/ is run in one run of the workflow.
-function counted(t, event, described = metadata()) {
+// How often a suite runs each program of the root and each of its packages under tools/ in one run of the workflow.
+function counted(t, suite, event, described = metadata()) {
   const all = programsOf(described)
-  const counts = Object.fromEntries([...all, ...tested].map(name => [name, 0]))
-  for (const part of parts()) {
-    for (const { status, calls } of stepsRunBy(t, part, event, { described })) {
+  const counts = Object.fromEntries([...all, ...suites[suite]].map(name => [name, 0]))
+  for (const part of partsOf(suite)) {
+    for (const { status, calls } of stepsRunBy(t, suite, part, event, { described })) {
       assert.equal(status, 0, `${part}: ${calls}`)
       for (const call of calls) {
         const names = isTool(call) ? [/tools\/([\w-]+)\/Cargo\.toml/.exec(call)[1]] : selected(call, all)
@@ -553,119 +562,153 @@ function counted(t, event, described = metadata()) {
   return counts
 }
 
-const tested = packages.filter(name => name !== 'conpty-capture')
 const notOnce = counts => Object.entries(counts).filter(([, count]) => count !== 1)
 
-test('ci.yml: the Linux suite is several jobs, and a failing one does not cancel the others', () => {
-  assert.ok(parts().length > 1, `parts: ${parts()}`)
-  assert.equal(parse(read('ci')).jobs['linux-suite'].strategy['fail-fast'], 'false')
-})
+for (const suite of Object.keys(suites)) {
+  test(`ci.yml: ${suite} is several jobs, and a failing one does not cancel the others`, () => {
+    assert.ok(partsOf(suite).length > 1, `parts: ${partsOf(suite)}`)
+    assert.equal(jobOf(suite).strategy['fail-fast'], 'false')
+  })
 
-test('ci.yml: in a pull request each test program and each tool runs in exactly one job of the Linux suite', t => {
-  const counts = counted(t, 'pull_request')
-  for (const name of ['ryuzi-engine lib ryuzi_engine', 'ryuzi-engine doc ryuzi_engine', 'ryuzi bin ryuzi', 'ryuzi test print']) {
-    assert.ok(Object.hasOwn(counts, name), `cargo metadata does not name ${name}`)
+  for (const event of ['pull_request', 'workflow_dispatch']) {
+    test(`ci.yml: for the event ${event} each test program and each tool of ${suite} runs in exactly one of its jobs`, t => {
+      const counts = counted(t, suite, event)
+      for (const name of ['ryuzi-engine lib ryuzi_engine', 'ryuzi-engine doc ryuzi_engine', 'ryuzi bin ryuzi', 'ryuzi test print']) {
+        assert.ok(Object.hasOwn(counts, name), `cargo metadata does not name ${name}`)
+      }
+      assert.deepEqual(notOnce(counts), [])
+      const calls = partsOf(suite).flatMap(part => stepsRunBy(t, suite, part, event).flatMap(step => step.calls))
+      assert.deepEqual(calls.filter(call => call.includes('--no-run') || !call.startsWith('test --locked --no-fail-fast')), [])
+    })
   }
-  assert.deepEqual(notOnce(counts), [])
-})
 
-test('ci.yml: a test program that no job names runs in exactly one job of the Linux suite', t => {
-  const described = metadata()
-  described.packages.find(one => one.name === 'ryuzi').targets.push({ name: 'new_program', kind: ['test'], test: true, doctest: false })
-  const counts = counted(t, 'pull_request', described)
-  assert.equal(counts['ryuzi test new_program'], 1)
-})
+  test(`ci.yml: a test program that no job names runs in exactly one job of ${suite}`, t => {
+    const described = metadata()
+    described.packages.find(one => one.name === 'ryuzi').targets.push({ name: 'new_program', kind: ['test'], test: true, doctest: false })
+    const counts = counted(t, suite, 'pull_request', described)
+    assert.equal(counts['ryuzi test new_program'], 1)
+  })
 
-test('ci.yml: on a push the Linux suite compiles each test program in one job and runs none', t => {
-  const calls = parts().flatMap(part => stepsRunBy(t, part, 'push').flatMap(step => step.calls))
-  assert.deepEqual(calls.filter(call => !/^test --locked --no-fail-fast (.* )?--no-run( |$)/.test(call)), [])
-  // Cargo cannot compile the doc tests without running them.
-  assert.deepEqual(notOnce(counted(t, 'push')), [['ryuzi-engine doc ryuzi_engine', 0]])
-})
+  test(`ci.yml: on a push ${suite} compiles each test program in one job and runs none`, t => {
+    const calls = partsOf(suite).flatMap(part => stepsRunBy(t, suite, part, 'push').flatMap(step => step.calls))
+    assert.deepEqual(calls.filter(call => !/^test --locked --no-fail-fast (.* )?--no-run( |$)/.test(call)), [])
+    // Cargo cannot compile the doc tests without running them.
+    assert.deepEqual(notOnce(counted(t, suite, 'push')), [['ryuzi-engine doc ryuzi_engine', 0]])
+  })
 
-test('ci.yml: a failing command makes its step of the Linux suite fail and keeps no other command from running', t => {
-  for (const event of ['pull_request', 'push']) {
-    for (const part of parts()) {
-      const passing = stepsRunBy(t, part, event)
-      const failing = stepsRunBy(t, part, event, { failing: '' })
-      assert.deepEqual(failing.map(step => step.calls), passing.map(step => step.calls), part)
-      assert.deepEqual(failing.map(step => step.status === 0), passing.map(() => false), part)
-    }
-  }
-})
-
-test('ci.yml: one failing command alone makes its step of the Linux suite fail', t => {
-  for (const event of ['pull_request', 'push']) {
-    for (const part of parts()) {
-      const passing = stepsRunBy(t, part, event)
-      for (const call of passing.flatMap(step => step.calls)) {
-        const statuses = stepsRunBy(t, part, event, { failing: call }).map(step => step.status === 0)
-        assert.deepEqual(statuses, passing.map(step => !step.calls.includes(call)), `${part}: ${call}`)
+  test(`ci.yml: a failing command makes its step of ${suite} fail and keeps no other command from running`, t => {
+    for (const event of ['pull_request', 'push']) {
+      for (const part of partsOf(suite)) {
+        const passing = stepsRunBy(t, suite, part, event)
+        const failing = stepsRunBy(t, suite, part, event, { failing: '' })
+        assert.deepEqual(failing.map(step => step.calls), passing.map(step => step.calls), part)
+        assert.deepEqual(failing.map(step => step.status === 0), passing.map(() => false), part)
       }
     }
-  }
-})
+  })
 
-test('linux-suite.mjs gives cargo the arguments after what the part selects, those after -- too', t => {
+  test(`ci.yml: one failing command alone makes its step of ${suite} fail`, t => {
+    for (const event of ['pull_request', 'push']) {
+      for (const part of partsOf(suite)) {
+        const passing = stepsRunBy(t, suite, part, event)
+        for (const call of passing.flatMap(step => step.calls)) {
+          const statuses = stepsRunBy(t, suite, part, event, { failing: call }).map(step => step.status === 0)
+          assert.deepEqual(statuses, passing.map(step => !step.calls.includes(call)), `${part}: ${call}`)
+        }
+      }
+    }
+  })
+}
+
+test('suite.mjs gives cargo the arguments after what the part selects, those after -- too', t => {
   const home = mkdtempSync(join(tmpdir(), 'home-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const file = join(home, 'metadata.json')
   writeFileSync(file, JSON.stringify(metadata()))
   const env = { HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp'), METADATA: file }
-  for (const part of parts()) {
-    const run = args => runWithCargo(t, `node tools/ci/linux-suite.mjs ${part}${args}`, 'nothing fails', env)
+  for (const part of partsOf('linux-suite')) {
+    const run = args => runWithCargo(t, `node tools/ci/suite.mjs ${part}${args}`, 'nothing fails', env)
     const [alone, given] = [run(''), run(' -- --nocapture')]
     assert.equal(given.status, 0, part)
     assert.deepEqual(given.calls, alone.calls.map(call => `${call} -- --nocapture`), part)
   }
 })
 
-test('linux-suite.mjs refuses a part that it does not have, and names it', () => {
+test('suite.mjs refuses a part that it does not have, and names it', () => {
   for (const part of ['nothing', 'constructor']) {
-    const { status, stderr } = spawnSync(process.execPath, [join(root, 'tools/ci/linux-suite.mjs'), part], { encoding: 'utf8' })
+    const { status, stderr } = spawnSync(process.execPath, [join(root, 'tools/ci/suite.mjs'), part], { encoding: 'utf8' })
     assert.equal(status, 1)
     assert.match(stderr, new RegExp(`no part is named ${part}`))
   }
 })
 
-test('ci.yml: each job of the Linux suite has a build cache of its own', () => {
-  const restore = stepsOf('linux-suite').find(step => step.uses?.startsWith('actions/cache/restore@'))
-  assert.ok(restore.with.key.endsWith('-${{ matrix.part }}'), restore.with.key)
+// test.ps1 enters the developer shell of Visual Studio, without which nothing of Ryuzi builds there.
+test('suite.mjs starts test.ps1 in PowerShell on Windows, and fails when it fails', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'windows-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const calls = join(folder, 'calls')
+  writeFileSync(join(folder, 'pwsh'), '#!/bin/sh\necho "$*" >> "$CALLS"\nexit "$STATUS"\n', { mode: 0o755 })
+  const onWindows = "data:text/javascript,Object.defineProperty(process,'platform',{value:'win32'})"
+  for (const exit of [0, 101]) {
+    writeFileSync(calls, '')
+    const { status } = spawnSync(process.execPath, ['--import', onWindows, join(root, 'tools/ci/suite.mjs'), 'cli-root', '--no-run'],
+      { env: { ...process.env, PATH: folder + delimiter + process.env.PATH, CALLS: calls, STATUS: String(exit) } })
+    assert.equal(status, exit === 0 ? 0 : 1)
+    assert.equal(readFileSync(calls, 'utf8'), `-File ${join(root, 'tools/test/test.ps1')} --no-fail-fast --test cli_root --no-run\n`)
+  }
 })
 
-// What each job that builds keeps for the next run.
-const built = ['lint', 'windows-code', 'linux-suite']
+// What each job that builds keeps for the next run: the image and the files that its key names beside
+// those that every job reads. One part of the Windows suite and of the macOS suite keeps what all parts
+// of it read. A run by hand, which is the only one of those two before the variable is set, keeps it too.
+const onPush = "github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'"
+const byRest = "github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'"
+const built = {
+  lint: { image: 'ubuntu-26.04', files: ['tools/test/test.sh'], saves: onPush },
+  'windows-code': { image: 'ubuntu-26.04', files: ['tools/test/test.sh'], saves: onPush },
+  'linux-suite': { image: 'ubuntu-26.04', files: ['tools/test/test.sh'], saves: onPush, ownForEachPart: true },
+  'windows-suite': { image: 'windows-2025', files: ['tools/test/test.ps1', 'tools/cmake/no-asm-toolchain.cmake'], saves: byRest },
+  'macos-suite': { image: 'macos-26', files: ['tools/test/test.sh'], saves: byRest },
+}
 
-for (const id of built) {
-  test(`ci.yml: ${id} restores its build cache in every run, and only a push to main saves it`, () => {
+for (const [id, { image, files, saves, ownForEachPart = false }] of Object.entries(built)) {
+  test(`ci.yml: ${id} restores its build cache in every run, and no pull request saves it`, () => {
     const steps = stepsOf(id)
     const caches = steps.filter(step => step.uses?.startsWith('actions/cache'))
     assert.deepEqual(caches.map(step => step.uses.split('@')[0]), ['actions/cache/restore', 'actions/cache/save'])
     const [restore, save] = caches
+    assert.equal(jobOf(id)['runs-on'], image)
     assert.equal(restore.if, undefined)
     assert.equal(restore.id, 'cache')
     assert.equal(restore.with.path, 'target\ntools/*/target\n')
-    assert.ok(restore.with.key.startsWith(`${id}-ubuntu-26.04-\${{ hashFiles(`), restore.with.key)
+    assert.ok(restore.with.key.startsWith(`${id}-${image}-\${{ hashFiles(`), restore.with.key)
+    assert.equal(restore.with.key.includes('matrix.part'), ownForEachPart, restore.with.key)
     // A cache under this key is never written again, so the key has to hold all that the build reads.
-    for (const file of ['rust-toolchain.toml', '**/Cargo.lock', '**/Cargo.toml', '.github/workflows/ci.yml', 'tools/test/test.sh']) {
+    for (const file of ['rust-toolchain.toml', '**/Cargo.lock', '**/Cargo.toml', '.github/workflows/ci.yml', ...files]) {
       assert.ok(restore.with.key.includes(`'${file}'`), `the key does not change with ${file}`)
+      assert.ok(file.includes('*') || existsSync(join(root, file)), `there is no ${file}`)
     }
-    assert.equal(save.if, "github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'")
+    assert.equal(save.if, saves)
     assert.deepEqual(save.with, { path: restore.with.path, key: '${{ steps.cache.outputs.cache-primary-key }}' })
     // Restored before the first build, and saved after the last step that builds.
-    const builds = steps.map((step, i) => /cargo (clippy|test)|linux-suite\.mjs/.test(step.run ?? '') ? i : -1).filter(i => i >= 0)
+    const builds = steps.map((step, i) => /cargo (clippy|test)|suite\.mjs/.test(step.run ?? '') ? i : -1).filter(i => i >= 0)
     assert.ok(steps.indexOf(restore) < builds[0] && steps.indexOf(save) > builds.at(-1))
+    // The test programs are large, and cargo builds them again in every run.
+    if (Object.hasOwn(suites, id)) {
+      const clean = steps[steps.indexOf(save) - 1]
+      assert.deepEqual([clean.if, clean.run], [saves, 'cargo clean -p ryuzi -p ryuzi-engine'])
+    }
   })
 }
 
 test('ci.yml: no other job of the workflow keeps a cache', () => {
-  const others = Object.entries(parse(read('ci')).jobs).filter(([id]) => !built.includes(id))
+  const others = Object.entries(parse(read('ci')).jobs).filter(([id]) => !Object.hasOwn(built, id))
   for (const [id, job] of others) assert.ok(!job.steps.some(step => step.uses?.startsWith('actions/cache')), id)
 })
 
 // Cargo takes a result for current when it is newer than its sources. A restored cache can hold
 // results of Ryuzi's own crates that are newer than the checkout of this run.
-for (const id of built) {
+for (const id of Object.keys(built)) {
   test(`ci.yml: ${id} gives every tracked file the time of now right after it restored the cache`, t => {
     const steps = stepsOf(id)
     const step = steps[steps.findIndex(step => step.uses?.startsWith('actions/cache/restore@')) + 1]
@@ -703,37 +746,21 @@ test('ci.yml: a run by hand takes windows, macos or both', () => {
   assert.deepEqual([systems?.type, systems?.required, systems?.options], ['choice', 'true', ['windows', 'macos', 'both']])
 })
 
-const jobOf = id => parse(read('ci')).jobs[id]
-
-// The steps after the checkout and the toolchain: what they run, and when.
-const suiteSteps = id => stepsOf(id).slice(2).map(({ run, shell, if: condition }) => ({ run, shell, if: condition }))
-
-test('ci.yml: windows-suite runs the default lane and then, also after a failure, the tests of conpty-capture', () => {
-  assert.equal(jobOf('windows-suite')?.['runs-on'], 'windows-2025')
-  assert.deepEqual(suiteSteps('windows-suite'), [
-    { run: './tools/test/test.ps1 --no-fail-fast', shell: 'pwsh', if: undefined },
-    { run: 'cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml', shell: undefined, if: '${{ !cancelled() }}' },
-  ])
-})
-
 // The home folder of a Windows runner is on C: and its temporary folder lies inside it, under a
 // short name that test.ps1 does not recognise. The suite refuses such a folder.
-test('ci.yml: both steps of windows-suite take a temporary folder outside the home folder', () => {
-  assert.deepEqual(stepsOf('windows-suite').slice(2).map(step => [step.env?.TEMP, step.env?.TMP]),
-    Array(2).fill(['${{ runner.temp }}', '${{ runner.temp }}']))
+test('ci.yml: each step of windows-suite that tests takes a temporary folder outside the home folder', () => {
+  const steps = stepsOf('windows-suite').filter(step => /suite\.mjs|cargo test/.test(step.run))
+  assert.deepEqual(steps.map(step => [step.env?.TEMP, step.env?.TMP]), Array(2).fill(['${{ runner.temp }}', '${{ runner.temp }}']))
 })
 
-test('ci.yml: macos-suite runs the default lane and then, also after a failure, Clippy for the root', t => {
-  assert.equal(jobOf('macos-suite')?.['runs-on'], 'macos-26')
-  const steps = stepsOf('macos-suite').slice(2)
-  assert.deepEqual(steps.map(step => [step.if, step.shell]), [[undefined, undefined], ['${{ !cancelled() }}', undefined]])
-  const home = mkdtempSync(join(tmpdir(), 'home-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const env = { HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp') }
-  const calls = ['test --locked --no-fail-fast', 'clippy --all-targets --locked -- -D warnings']
-  assert.deepEqual(steps.map(step => runWithCargo(t, step.run, 'nothing fails', env)), calls.map(call => ({ status: 0, calls: [call] })))
-  // Each step fails with its command, and so does the job.
-  assert.deepEqual(steps.map(step => runWithCargo(t, step.run, '', env).status), [101, 101])
+// Only on macOS does the code for macOS alone compile.
+test('ci.yml: one job of macos-suite runs Clippy for the root, also after a failing test and on a push', t => {
+  const steps = stepsOf('macos-suite').filter(step => step.run?.includes('cargo clippy'))
+  assert.deepEqual(steps.map(step => step.if), ["${{ !cancelled() && matrix.part == 'rest' }}"])
+  assert.ok(partsOf('macos-suite').includes('rest'))
+  const [{ run }] = steps
+  assert.deepEqual(runWithCargo(t, run, 'nothing fails'), { status: 0, calls: ['clippy --all-targets --locked -- -D warnings'] })
+  assert.equal(runWithCargo(t, run, '').status, 101)
 })
 
 // Ticket 10: the check of the workflow files.

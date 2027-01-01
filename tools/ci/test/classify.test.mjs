@@ -148,9 +148,13 @@ test('ci: a fork of a private repository, and a branch of a public one, follow t
   assert.deepEqual(saidForSuites({ ...pullRequest, REPOSITORY_PRIVATE: 'false' }), said(false, false))
 })
 
-test('ci: a push to main runs neither suite', () => {
-  const push = { ...pullRequest, EVENT_NAME: 'push', CI_ALL_SYSTEMS: 'true', REPOSITORY_PRIVATE: 'false' }
-  assert.deepEqual(saidForSuites(push), said(false, false))
+// It only compiles their tests, which leaves the build caches that pull requests read.
+test('ci: a push to main runs both suites when CI_ALL_SYSTEMS is true, whatever changed, and else neither', t => {
+  const push = { ...pullRequest, EVENT_NAME: 'push', REPOSITORY_PRIVATE: 'false' }
+  for (const paths of [{}, changed(t, 'docs/specs/a.md')]) {
+    assert.deepEqual(saidForSuites({ ...push, ...paths, CI_ALL_SYSTEMS: 'true' }), said(true, true))
+    assert.deepEqual(saidForSuites({ ...push, ...paths }), said(false, false))
+  }
 })
 
 // Ticket 11: CodeQL, which GitHub offers a public repository only.
