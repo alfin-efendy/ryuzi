@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
@@ -17,7 +17,7 @@ use super::tools;
 /// A running mock that logs every request it receives.
 pub struct MockProvider {
     child: Child,
-    port: u16,
+    address: SocketAddr,
     log: PathBuf,
 }
 
@@ -45,16 +45,20 @@ impl MockProvider {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .expect("read the mock's address");
-        let port = line
+        let address = line
             .trim_end()
-            .strip_prefix("listening http://127.0.0.1:")
-            .and_then(|port| port.parse().ok())
+            .strip_prefix("listening http://")
+            .and_then(|address| address.parse().ok())
             .unwrap_or_else(|| panic!("unexpected mock banner: {line:?}"));
-        MockProvider { child, port, log }
+        MockProvider {
+            child,
+            address,
+            log,
+        }
     }
 
     pub fn port(&self) -> u16 {
-        self.port
+        self.address.port()
     }
 
     /// A live process the test owns, for seeding a Session registration.
@@ -64,7 +68,7 @@ impl MockProvider {
 
     /// The base URL a client points at the mock.
     pub fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        format!("http://{}", self.address)
     }
 
     /// As HTTPS_PROXY the mock refuses CONNECT with 404, so the public
@@ -98,7 +102,7 @@ impl MockProvider {
     }
 
     fn control(&self, target: &str) {
-        if let Ok(mut control) = TcpStream::connect(("127.0.0.1", self.port)) {
+        if let Ok(mut control) = TcpStream::connect(self.address) {
             let request = format!(
                 "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\
                  Connection: close\r\n\r\n"
@@ -115,7 +119,7 @@ impl MockProvider {
         let body = json!({"model":"claude-opus-5-5","max_tokens":64,"stream":true,
             "messages":messages})
         .to_string();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut stream = TcpStream::connect(self.address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(30)))
             .unwrap();
