@@ -57,6 +57,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R15** | On Linux a deep link opens the terminal program that `TERMINAL` names, else `x-terminal-emulator`, else the first known terminal found, and logs that none was detected when there is none; on macOS it opens a known terminal app or Terminal.app; it waits for the further platforms (product-parity/D16). | chunk-x2q84p4s.js: "async function A(){let n=r.TERMINAL;if(n){let e=await op(n);"; chunk-x2q84p4s.js: "if(!e)return t("No terminal emulator detected",{level:"error"}),!1" | deferred: further platforms phase |
 | **R16** | SSH connections of the desktop app (`sshConfigs`, `sshHostCommands`) and the `CLAUDE_SSH_*` variables of its remote helper; they wait for Ryuzi's own desktop app (product-parity/D17, ADR 0076). | chunk-w5hzhzjk.js: ",sshConfigs:()=>P(u({id:n().describe("Unique identifier for this SSH config. Used to match configs across" | deferred: server and web-app phase |
 | **R17** | The hidden subcommands that the vendor's editor extension and desktop app run: `edit-memory-settings` applies one memory-settings edit read from stdin, and `worktree-hook` runs the WorktreeCreate or WorktreeRemove hooks and reports JSON; they wait for Ryuzi's own editor extension and desktop app (product-parity/D17, ADR 0076). | chunk-gj0z18zb.js: ".command("edit-memory-settings",{hidden:!0}).allowExcessArguments(!1).description("Apply one memory-settings e" | deferred: server and web-app phase |
+| **R18** | A deep link with the action `install-plugin` opens a Session in the home folder with `/plugin install` for the link's plugin and marketplace filled in but not sent; a link whose names do not pass the checks gives the recorded error and status 1. | chunk-by2mydwv.js: "return V6t(o),{action:"install-plugin",plugin:d,marketplace:o}"; chunk-ze0wt04w.js: "return`/plugin install ${n} --marketplace ${e}`" | in |
+| **R19** | An interactive Session that starts in a clone of a GitHub repository writes the clone's folder under `githubRepoPaths` in the global state file, the newest first, which a link's `repo` reads. | chunk-pg6h4z18.js: "t("Not in a GitHub repository, skipping path mapping update")" | in |
 
 Acceptance examples:
 
@@ -69,7 +71,7 @@ Acceptance examples:
 Notes on the rows:
 
 - R3 owns the copy path for every copy: `/copy` (R1), and the clipboard choice of the export dialog, whose dialog is F06's (f06/R19). The selection copy of the fullscreen renderer, and `copyOnSelect`, belong to F02 (f02/R22).
-- R6 owns the deep link's `open` action. A link whose action installs a plugin hands the install to F10, and the text the link puts in the draft is drawn by F02 (f02/R51).
+- R6 owns the deep link's `open` action and R18 its `install-plugin` action, which only fills in the command; the install is F10's. The text a link puts in the draft is drawn by F02 (f02/R51).
 - R7, R9 and R13 name root options. Every root option is F01's item (the run's ownership rules), parsed by F01's parser (f01/R9); their effect is the deep link launch, the editor connection and the desktop handoff here.
 - R8 to R12 use a tool server that the editor's extension provides; the tool server protocol and its transports (`sse-ide`, `ws-ide`) are F11's.
 - R14 lists the variables whose effect is the desktop host's own presentation or files, and the three `CLAUDE_CODE_DESKTOP_*` skill and plugin variables, which the orchestrator gave to F13 over F10. Other variables a host sets for sign-in (F04), worktrees (F12), skills and plugins catalogs (F10), settings and trust (F09), artifacts and remote tools (F14) or the programmatic client (F11) belong to those families.
@@ -149,6 +151,8 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D9 | The six root options of the family's behaviour are F01's items, and R7, R9 and R13 own their effect; replaced by D11 | F01 lists them; F13 lists them | F01 lists them | orchestrator's ruling under the owner's delegation |
 | D10 | The terminal choice of a deep link on Linux and macOS, with `TERMINAL`, is R15, `deferred: further platforms phase` under product-parity/D16; R6 keeps the Windows choice | split by platform; all in R6 | split by platform | agent's call |
 | D11 | The six root options `--ide`, `--desktop` and the four `--deep-link-*` options are F13's items under R9, R13 and R7, because product-parity R6 and D47 give a root option to the family of its effect (the final review of the docs-restructure-parity-audit plan); this replaces D9 | F13; F01 | F13 | agent's call |
+| D12 | The `install-plugin` action of a link (R18) and the writing of `githubRepoPaths` (R19) get rows of their own: the code of 2.1.337 has both, and ticket 06 found no row for either | two rows; part of R6; none | two rows | agent's call |
+| D13 | An `install-plugin` link without a marketplace fills in no marketplace, where the reference names the vendor's own, because Ryuzi contacts no marketplace of the vendor (ADR 0046) | no marketplace; the vendor's; refuse the link | no marketplace | agent's call |
 
 ## Left to the builder
 

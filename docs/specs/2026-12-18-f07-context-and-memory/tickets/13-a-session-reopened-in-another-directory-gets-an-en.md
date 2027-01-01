@@ -30,8 +30,8 @@ Ryuzi sends no environment update on a reopen (ADR 0048), though the recording e
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 - The trust dialog of the shell and the settings reader (existing; F09).
-Produces (exact, because no other ticket builds on it):
-- Nothing.
+Produces (exact, because 43 builds on it):
+- `/cd <path>` moves a running Session and its next request carries the environment update
 
 ## Acceptance criteria
 
@@ -43,7 +43,7 @@ Produces (exact, because no other ticket builds on it):
 - [ ] AC6 The ledger row of R22 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 - [ ] AC7 Given the pinned reference build 2.1.337 run offline in the interactive shell at 120x40, when `/cd` runs, then the screen and the next request are recorded in the new fixture tests/fixtures/context/cd-command-120x40.json. The cases are (a) `/cd` with no argument, (b) a path that does not exist, (c) the path of a file, (d) the current directory, (e) a child folder of the workspace and then a prompt, and (f) a folder outside the workspace, which the harness leaves untrusted, answered with Yes and with Esc. Verify: the file exists with the members of `tests/fixtures/context/file-mentions-more-print.json`, and `make docs-check` exits 0.
 - [ ] AC8 Given that fixture, when Ryuzi runs the same cases, then the rows equal the recording after the folder names are substituted: `Usage: /cd <path>`, `Couldn't find a directory at <path>.`, `<path> isn't a directory. Did you mean <parent>?`, `Already in <folder>.`, `Moved to <folder>`, and `Staying in <folder>` after Esc. The request after case (e) carries what the recording shows, and the trust dialog of case (f) is the dialog of the recording. Verify: a test at the shell seam (AS2) compares the fixture.
-- [ ] AC9 The ledger row of R50 in `ledger.md` names the new test as proof and has the state `partial`, with a gap that names what the fixture does not compare: the settings, hooks, skills and MCP servers of the new folder, the project MCP approval, the project-grants gate and the `Cd` permission rule. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC9 The ledger row of R50 in `ledger.md` names the new test as proof and has the state `partial`, with a gap that names what the tickets 43 and 48 build: the instructions and permission rules of the new folder and the `Cd` rule (43), and its hooks, skills, commands, agents and tool servers (48). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -53,7 +53,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: context/environment-update.
 Touches shared: none.
-Out of scope: how a Session is stored beyond the environment records (F06).
+Out of scope: how a Session is stored beyond the environment records (F06), and what the new folder's settings and files change (43, 48). Until 43 is done a moved Session keeps the old folder's rules, so 13 and 43 belong in one release. A quoted or dragged-in path is one change for `/add-dir`, `/cd` and `/export` and is not built here.
 
 ## Hints (may be stale)
 

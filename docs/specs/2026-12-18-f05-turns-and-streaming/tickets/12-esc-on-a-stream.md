@@ -23,7 +23,7 @@ Esc during an interactive stream commits the partial reply with the interruption
 
 ## Why
 
-Six fixtures are compared by no test. Spec: f05-turns-and-streaming R17, R18.
+Six fixtures are compared by no test. In the classic renderer a prompt that is taken back stays printed above the composer, where the recording takes it off the screen. And the reference often ignored the next message after Esc on `/compact` or on a `!` command, or after `/rewind` to a command, until 2.1.346 (changelog 2.1.346), so the request that follows those is pinned here. Spec: f05-turns-and-streaming R17, R18.
 
 ## Interfaces
 
@@ -38,8 +38,10 @@ Produces (exact):
 - [ ] AC2 Given `tests/fixtures/terminal/esc-with-draft-120x40.json`, when Esc is pressed while a Turn streams and the composer holds a draft, then `● Alpha` and the interruption row are committed, the draft stays in the composer and is not sent, and the next Enter sends a request that holds `Alpha\n`, `[Request interrupted by user]\n` and the draft. Given `tests/fixtures/terminal/escape-menu-open-120x40.json`, when Esc is pressed with the slash menu open, then the first Esc closes the menu and keeps the draft `/mod`, a second Esc interrupts a Turn that still runs (the next request holds `MENU_ACTIVE`, the interruption marker and `MENU_NEXT`, and no `MENU_LATE`), and a second Esc after the reply has arrived shows `esc again to clear`. Verify: a test at the interactive seam compares both fixtures.
 - [ ] AC3 Given `tests/fixtures/terminal/escape-before-delta-120x40.json` (the stream stops after `message_start`, or after `content_block_start`) and `tests/fixtures/terminal/esc-early-reset-waits-120x40.json` (the connection is reset before the status line once, twice and three times), when Esc is pressed with an empty composer before the first delta or in the wait after a reset, then the Turn is withdrawn: the prompt row leaves the transcript, no spinner row, retry row or interruption row is drawn, the prompt is back in the composer, and no request is sent after the Esc. Verify: a test at the interactive seam compares both fixtures.
 - [ ] AC4 Given `tests/fixtures/terminal/escape-before-delta-120x40.json`, when `NODELTA_NEXT` is typed after the Esc and sent, then the next request holds one user text block `NODELTA_INPUTNODELTA_NEXT`, with no assistant block and no interruption marker. Verify: the same test compares the two requests the mock Provider received.
-- [ ] AC5 The ledger rows of R17 and R18 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 The ledger row of R18 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, and the row of R17 has the same, or as its only gap what becomes of a queued prompt after Esc, which 14 settles. Verify: `make docs-check` prints no failure for the family folder's ledger.
 - [ ] AC6 Given `tests/fixtures/terminal/draft-escape-120x40.json`, when Esc is pressed with a draft in the composer while the request is held before its first event, or while a retry waits, then the Turn is interrupted and not withdrawn: the interruption row is drawn, the prompt stays in the transcript, the draft stays, no further request is sent, and after the draft is cleared and `DRAFT_NEXT` is sent, the request holds `DRAFT_ACTIVE\n`, `[Request interrupted by user]\n` and `DRAFT_NEXT`. When the Turn has already ended, Esc over a draft shows `esc again to clear` and sends nothing. Verify: a test at the interactive seam compares the three runs of the fixture.
+- [ ] AC7 Given the case `classic-color` of `tests/fixtures/background/classic-launches-120x40.json`, when Esc withdraws the Turn in the classic renderer, then the prompt's rows leave the screen and the prompt stands in the composer only. Verify: a test at the interactive seam compares the fixture's rows.
+- [ ] AC8 The requests of 2.1.358 after Esc on a running `/compact`, after Esc on a running `!` command, and after `/rewind` to a command, each followed by `NEXT_AFTER_ESC`, are recorded by the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md` as the new fixture tests/fixtures/terminal/esc-on-a-command-120x40.json. Given the same steps in Ryuzi, then the last user message of the next request ends with `NEXT_AFTER_ESC`, no interruption marker follows it, and what the command left in the history equals the recording, without the command records that ADR 0013 keeps out of a request. Verify: a test at the interactive seam compares the requests. The `!` case may have to be recorded outside the sandbox.
 
 ## Test seam
 
@@ -57,7 +59,7 @@ Requests are compared by model, stream flag, message roles and order, and the fu
 
 Owns: turn/esc-stream.
 Touches shared: none.
-Out of scope: Esc during a running tool (13), queued prompts (14), the Esc key binding (F02), and the countdown rows of a retry wait (17).
+Out of scope: Esc during a running tool (13), what Esc does to a queued prompt (14), the Esc key binding (F02), and the countdown rows of a retry wait (17).
 
 ## Hints (may be stale)
 

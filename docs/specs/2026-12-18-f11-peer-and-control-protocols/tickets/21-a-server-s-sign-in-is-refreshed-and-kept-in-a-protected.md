@@ -36,7 +36,7 @@ Static reading of the reference, which the recording confirms or corrects (chunk
 Consumes (exists at this ticket's base):
 - The sign-in of one configured server that answered 401, its token and its `User-Agent: ryuzi/<version>` requests (from 20).
 - The protected credential store and its protection by current-user DPAPI on Windows and the Keychain on macOS (ADR 0102), `crates/ryuzi-engine/src/adapters/output/credentials.rs` (existing). It holds secrets scoped to a Provider today.
-Produces (what tickets 22 and 23 build on):
+Produces (what tickets 22, 24, 25, 27, 37, 57 and 58 build on):
 - `per-server sign-in state in the protected store of ADR 0050`: `serverName`, `serverUrl`, `accessToken`, `discoveryState`, and after registration `clientId`, the issuer and the redirect URI, with the refresh token and the expiry, under a scope of its own for each server (ADR 0050, part 3).
 - The secret saved by `--client-secret` is kept under the server's scope in that store.
 - The refresh of a token before it expires or after a 401, and the removal of one server's state, which first revokes its tokens where the server allows it.
@@ -52,11 +52,15 @@ Produces (what tickets 22 and 23 build on):
 - [ ] AC7 Given two Sessions of one profile whose token for a server has expired, and a peer that accepts a refresh token once, then the peer gets one refresh request, both Sessions go on with the new token, and neither shows the server as needing sign-in. Verify: a test at AS5 with two processes counts the `/token` requests.
 - [ ] AC8 Given a server in `mcp-needs-auth-cache.json` for less than 15 minutes, when a Session starts, then the server is not contacted and is shown as needing sign-in, as recorded in (f). Given an entry that the user has changed since, then it is contacted at once. Ryuzi does not copy the recorded delay where the recording shows one, because the reference removed it as a fault in 2.1.345. Verify: a test at AS5 reads the peer's log.
 - [ ] AC9 Given the removal of one server's state, then its tokens are revoked as recorded in (g) and its entry leaves the store, also when the peer has no `revocation_endpoint` or refuses. Given a new sign-in to a server that is signed in already, then nothing is revoked. Verify: a test at AS5 reads the peer's log and the store.
-- [ ] AC10 The ledger row of R22 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC10 The ledger row of R22 in `ledger.md` names the new tests as proof, and its gap names only what tickets 55 and 56 build. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
 AS5 of the root spec: a controlled peer, observed through the requests it receives and the records Ryuzi writes, with the in-memory protector for the store (the root spec's port table: the protected store against an in-memory store). The peer is the one ticket 20 builds, which issues tokens.
+
+## Edge cases to pin
+
+- Two calls run at once over HTTP, and the server refuses the credentials of one: only the refused call is sent again after the refresh, and the other, which the server accepted, is never sent twice (2.1.353: "Fixed a case where an MCP tool call could run twice after an HTTP server rejected another request's credentials"). A test at AS5 counts the calls in the peer's log.
 
 ## Scope
 

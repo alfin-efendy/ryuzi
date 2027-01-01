@@ -36,11 +36,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Fixtures record what the existing ones do not: Space on a row of the Config tab (the value shown afterwards and the file that changes), `/` search with a text that matches and one that does not, the 13 rows below `↓ 13 more`, and `/config key=value` in print mode and in the shell. The print cases cover a boolean key, a key with options, an unknown key, a value that is not allowed, several `key=value` pairs, no argument (the usage text) and text without `=`. They are taken through the stock harness (print mode and a terminal, against the scripted mock Provider on loopback, with a dummy key, no sign-in and nothing read under the user's home). Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record what the existing ones do not: Space on a row of the Config tab (the value shown afterwards and the file that changes), `/` search with a text that matches and one that does not, the 13 rows below `↓ 13 more`, and `/config key=value` in print mode and in the shell. The print cases cover a boolean key, a key with options, an unknown key, a value that is not allowed, several `key=value` pairs, no argument (the usage text), text without `=`, and a settings file that cannot be written, which the shell records too. They are taken through the stock harness (print mode and a terminal, against the scripted mock Provider on loopback, with a dummy key, no sign-in and nothing read under the user's home). Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `/config` typed in the shell, when the panel opens, keys move the focus and Esc closes it, then the frames equal the screens `config`, `down1` to `down4` and `closed` of `tests/fixtures/settings/status-config-and-cost-120x40.json` and the `panel`, `listFocused`, `searchFocused` and `withSearchText` cases of `expected.config` in `tests/fixtures/terminal/esc-in-pickers-120x40.json`, with the product name substituted (ADR 0003). A row of those recordings that belongs to a feature an accepted ADR removes (`Use auto mode during plan`: auto mode, ADR 0025) is not shown. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC3 Given Space on a row and `/` search in the list, then each frame and each file change equals the new fixtures of AC1. A row toggles its settings key as recorded. What the key does belongs to the family that owns the key (spec Non-goals). Verify: a test at the shell seam compares the fixtures.
 - [ ] AC4 Given `/config key=value` and `/settings key=value`, in the shell and in print mode, then the stdout or the screen, the exit status and the settings written equal the new fixtures of AC1, and in print mode no request is sent. Verify: a test at each seam compares the fixture.
-- [ ] AC5 The ledger row of R47 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 Given a settings file that cannot be written, then neither the panel nor `/config key=value` says that the change was made, and the warning is the recorded one (2.1.348). Verify: a test at each seam with the refusing settings port.
+- [ ] AC6 The ledger row of R47 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -49,6 +50,8 @@ AS1 and AS2 of the root spec: print runs with pipes and a fresh profile, and the
 ## Edge cases to pin
 
 - A key that the user's managed settings own: the reference answers that a trusted policy owns it (chunk-agpb377x.js and chunk-ysk8xgv5.js: "Couldn't save this setting: a trusted policy owns it"). Ryuzi has no managed source until 26 lands, so the case is recorded here and compared only when managed settings exist.
+
+- The rows of 2.1.358 that other tickets build are listed once their key exists, among them `Show previews in local notifications` (`showNotificationPreviews`, f02-terminal-interaction/160), `Show PR status footer` (`prStatusFooterEnabled`, f02-terminal-interaction/171), and `Open agents view by default` and `← opens agents` (`defaultToAgentsView` and `leftArrowOpensAgents`, f12-background-and-delegated-work/113).
 
 ## Scope
 

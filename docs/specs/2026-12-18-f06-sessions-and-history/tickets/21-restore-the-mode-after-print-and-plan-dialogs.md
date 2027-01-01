@@ -38,7 +38,7 @@ Produces:
 - [ ] AC2 A plan dialog approval with choice 1 reopens in `default`, even from `acceptEdits`. Choice 2 keeps `plan`. With no plan file, the rejected plan replays the call's fallback inline with the interruption, without an extra blank row. The fallback cannot grant approval. Verify: compare `resume-mode-after-plan-dialog-120x40.json` and test the review decision without a file.
 - [ ] AC3 The four mode comparisons check the footer, the mode of the next prompt and zero Provider requests on reopen. After Write choice 2, direct resume, continue and both recorded forks restore `acceptEdits`. The picker keeps `default`, an explicit `plan` wins and cycling back to `default` persists. Picking a saved plan replaces all three recorded starting modes. Verify: exercise AC1 and AC2 together with `resume-mode-after-write-120x40.json` and `resume-permission-modes-120x40.json` at 120x40.
 - [ ] AC4 The same replay suite checks a saved `ai-title` of `Alpha JSON title`. The picker shows it, the transcript omits it, the exit hint uses the UUID and Escape leaves the journal byte-for-byte unchanged. Verify: compare the picker and exit observations in `title-reply-json-120x40.json` with a seeded journal.
-- [ ] AC5 R39 cites the four comparisons. R16 cites only the title observations proved here and leaves title generation to 05. Verify: inspect the ledger proof, run `make docs-index` and `make docs-check`.
+- [ ] AC5 R39 cites the four comparisons. R16 cites only the title observations proved here and leaves title generation to 05 and 27. Verify: inspect the ledger proof, run `make docs-index` and `make docs-check`.
 
 ## Test seam
 

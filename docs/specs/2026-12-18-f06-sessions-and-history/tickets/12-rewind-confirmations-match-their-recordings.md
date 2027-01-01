@@ -46,7 +46,7 @@ Produces:
 - [ ] AC1 The reference's `/rewind` panel and confirmation with `fileCheckpointingEnabled` set to `false` in the user settings, after two Turns that each edit a file, are recorded as tests/fixtures/sessions/rewind-checkpointing-off-120x40.json, beside `tests/fixtures/sessions/rewind-summarize-digits-120x40.json`. The panel's subtitle, the entries' rows and the confirmation's choices and digits are in it. The harness case sets the setting through `user_settings`. Verify: manual: the fixture exists and `make docs-check` accepts it, and the pull request names the recording steps and the reference build.
 - [ ] AC2 Given the summarize confirmation, when each digit that the recording presses is pressed, then the cell grid after the key, the Session history and the profile files equal `tests/fixtures/sessions/rewind-summarize-digits-120x40.json`. Exactly one summarize request is sent for each digit, and a test compares its facts (the messages it summarizes and the side of the chosen prompt), not the wording of its prose (ADR 0025, ADR 0079). Verify: a test at the shell seam replays the recorded keys against the mock Provider and compares the fixture.
 - [ ] AC3 Given file checkpointing turned off, when `/rewind` is opened and a prompt is confirmed, then the panel's subtitle and entries and the confirmation's choices equal tests/fixtures/sessions/rewind-checkpointing-off-120x40.json: `Restore conversation` is the only restore choice. Verify: a test at the shell seam compares the new fixture with the switch turned off in the user settings.
-- [ ] AC4 The ledger rows of R22 and R23 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. `make docs-index` has been run and `index.md` committed. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 The ledger row of R23 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. The row of R22 loses the gap of the digit choices, and what ticket 23 closes stays there until 23 is done. `make docs-index` has been run and `index.md` committed. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -56,7 +56,7 @@ The shell at AS2 of the root spec: a pseudo-console at 120x40, keys in, the cell
 
 Owns: sessions/rewind-choices.
 Touches shared: the reading of the file checkpointing switch, which f08-actions-and-tools/18 builds.
-Out of scope: whether snapshots are taken (f08-actions-and-tools/18), the keys that drive the pickers and selectors (F02), the records on stdout (F01) and the other rows of this family.
+Out of scope: whether snapshots are taken (f08-actions-and-tools/18), the mode, the agents and the files after a restore (23), the keys that drive the pickers and selectors (F02), the records on stdout (F01) and the other rows of this family.
 
 ## Hints (may be stale)
 

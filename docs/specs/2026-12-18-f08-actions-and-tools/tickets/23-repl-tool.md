@@ -48,6 +48,15 @@ The executable at AS1 of the root spec: print runs against the mock Provider, ob
 
 The tool's description and the prose that teaches the model the script's API are text sent to the Provider, so they are Ryuzi's own wording to the same behaviour (ADR 0025). The test compares the tool name, the input keys and types, and the script API as far as the recording's scripts use it, not the prose.
 
+## Edge cases to pin
+
+These cases hold whatever the answers to the open questions are. The changelog of the reference calls the mode Code Mode.
+
+- 2.1.339: the mode works with `/background` and `/fork`. Its third addition, Remote Control, is hosted (F14).
+- 2.1.340: a file call inside a script may take up to 5 minutes; before, the mode stopped after 20 seconds.
+- 2.1.340: questions and permission prompts of a nested call stay open until the user answers, and a message of the user is not held back while a background agent is busy.
+- By the source, a settings file can turn the mode on or off through `env`, and the reference reads each source apart (`chunk-q8h9wc1w.js`). `CLAUDE_CODE_REPL` stands beside the main variable; the recording shows its effect.
+
 ## Scope
 
 Owns: tools/repl.

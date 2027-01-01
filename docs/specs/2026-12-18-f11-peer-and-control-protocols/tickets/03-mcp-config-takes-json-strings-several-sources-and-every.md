@@ -32,8 +32,9 @@ Consumes (exists at this ticket's base):
 Produces:
 - A parsed `--mcp-config` entry, validated against the server schema before any server starts, with the fields below per `type`. These are the reference's schemas (`chunk-w5hzhzjk.js`). Tickets 07, 08, 09 and 10 build on them: they read `type`, `url`, `headers` and `headersHelper`.
   - `stdio` (the `type` may be left out): `type`, `command` (not empty), `args` (strings, none by default), `env` (string values), `timeout`, `alwaysLoad`, `bareElicitationCapability`, `role`.
-  - `sse` and `http`: `type`, `url`, `headers`, `headersHelper`, `oauth` (`clientId`, `callbackPort`, `authServerMetadataUrl`, `scopes`, `xaa`), `timeout`, `request_timeout_ms`, `tools`, `alwaysLoad`, `displayName`, `bareElicitationCapability`, `discoveryCache`, `role`, `toolPermissions`, `orgMaxPermission`.
-  - The reading only keeps a field. What a field does is the work of the ticket that owns it: `timeout` (12), `headersHelper` (10) and `oauth` (20). No ticket of this set owns what `alwaysLoad`, `bareElicitationCapability`, `role`, `displayName`, `tools`, `toolPermissions` and `orgMaxPermission` do, so this ticket keeps their values and nothing reads them yet.
+  - `sse` and `http`: `type`, `url`, `headers`, `headersHelper`, `oauth` (`clientId`, `callbackPort`, `authServerMetadataUrl`, `scopes`), `timeout`, `request_timeout_ms`, `tools`, `alwaysLoad`, `displayName`, `bareElicitationCapability`, `discoveryCache`, `role`, `toolPermissions`, `orgMaxPermission`.
+  - The reading only keeps a field. What a field does is the work of the ticket that owns it: `timeout`, `request_timeout_ms` and `discoveryCache` (12), `headersHelper` (10), `oauth` (20), `alwaysLoad`, `tools` and `toolPermissions` (53), and `bareElicitationCapability` (60). `role`, `displayName` and `orgMaxPermission` are set only by the vendor's connectors and hosts (R34, R55), so this ticket keeps their values and nothing reads them.
+  - `oauth.xaa` is an unknown member: 2.1.352 removed it with the whole XAA sign-in (R24, withdrawn).
 
 ## Acceptance criteria
 
@@ -58,7 +59,7 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 Owns: mcp/config.
 Touches shared: none.
-Out of scope: the `streamable-http` and `ws` type names (the tickets of R7 and R9), what each field does after it is read, starting an `http` or `sse` entry in the shell (the shell reads stdio entries only, unchanged), and the refusal of a server whose tool names collide (the ticket of R17).
+Out of scope: the `streamable-http` and `ws` type names (the tickets of R7 and R9), what each field does after it is read, starting an `sse` or `ws` entry that a file declares, in print mode or the shell (08, 09), and the refusal of a server whose tool names collide (the ticket of R17).
 
 ## Open questions
 

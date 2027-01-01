@@ -41,15 +41,19 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `/tp` | other | chunk-949tvmgd.js: "name:"teleport",aliases:["tp"]" | R5 |
 | `/undo` | other | chunk-apeq4vjx.js: "name:"rewind",aliases:["checkpoint","undo"]" | R5 |
 | `/update` | other | chunk-apeq4vjx.js: "name:"restart",aliases:["update"]" | R5 |
+| `@agent-<name>` | other | changelog 2.1.339: "`@agent-name` mentions being ignored when a period follows" | R34 |
 | `Args from /` | other | chunk-7ret7g8y.js: "Args from /${no}: ${pt}" | R9 |
 | `Args from disabled skill:` | other | chunk-7ret7g8y.js: "Args from disabled skill: ${ee}" | R11 |
 | `Args from unknown skill:` | other | chunk-7ret7g8y.js: "Args from unknown skill: ${afe(A)}" | R7 |
 | `Commands are in the form` | other | chunk-7ret7g8y.js: "let g="Commands are in the form" | R8 |
+| `Couldn't write to @<name>'s inbox` | other | chunk-7efwbsvy.js: "Couldn't write to @${U.recipientName}'s inbox" | R29 |
 | `git ls-files --recurse-submodules` | other | chunk-bvx2hrjb.js: "["-c","core.quotepath=false","ls-files","--recurse-submodules"]" | R21 |
 | `Help dialog dismissed` | other | chunk-fzk5qmt5.js: "t("Help dialog dismissed",{display:"system"})" | R17 |
 | `No commands match` | other | chunk-7efwbsvy.js: "No commands match "${Hr}"" | R3 |
 | `No custom commands yet` | other | chunk-fzk5qmt5.js: "title:"Browse custom commands",emptyMessage:"No custom commands yet"" | R17 |
+| `Sent to @<name>` | other | chunk-7efwbsvy.js: "text:`Sent to @${U.recipientName}`" | R29 |
 | `Skipping the fileSuggestion command` | other | chunk-apeq4vjx.js: "Skipping the fileSuggestion command: nobody vouched for this folder." | R27 |
+| `slack_search_channels` | other | chunk-7efwbsvy.js: "var dZ="slack_search_channels"" | R33 |
 | `Unknown command:` | other | chunk-7ret7g8y.js: "Unknown command: /${Rt}. Did you mean /${Et}?" | R7 |
 
 ## Completeness

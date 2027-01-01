@@ -41,7 +41,7 @@ Produces:
 - [ ] AC5 The tests that assert Ryuzi's own collision refusal, `collision_on_stderr` and `rewritten_collision` in `apps/cli/tests/common/mcp.rs`, `mcp_collision_in_transcript` in `apps/cli/tests/terminal_mcp.rs` and the unit test around `Scratch::new("mcp-collision")` in `crates/ryuzi-engine/src/adapters/output/mcp/stdio.rs`, are replaced by the cases of AC4. Verify: no test of those four asserts a refusal that the recording does not show, and `cargo test --test tool_loop mcp::` passes, and `cargo test --test terminal_mcp -- --ignored` passes in the pseudo-console lane (`mcp_collision_in_transcript` is an ignored test there).
 - [ ] AC6 Given `RYUZI_MCP_TOOL_DISCOVERY` on and off, then the client capabilities Ryuzi sends and the tools it offers equal the recording of (d), with the identity substitutions of ADR 0037. Verify: a test at AS5 compares the fixture.
 - [ ] AC7 Given `RYUZI_TERMINAL_MCP_TOOLS` naming a tool whose call succeeded, then the requests that follow equal the recording of (e). Verify: a test at AS5 compares the fixture.
-- [ ] AC8 The ledger row of R17 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC8 The ledger row of R17 in `ledger.md` names the new tests as proof, and its gap loses the cap, the variables and the collisions. What is left of it is the work of tickets 04 and 53. When nothing is left of the gap, the state is `delivered`. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -51,7 +51,7 @@ AS5 of the root spec: a controlled peer, observed through the requests it receiv
 
 Owns: mcp/tool-offer.
 Touches shared: none.
-Out of scope: the tool search tool itself (F08), and the refusal of a plugin server whose name gives the same prefix as another server (F10): `prefix_collision`, `failed_server_still_blocks_a_prefix_collision` and `plugin_name_collision` in `apps/cli/tests/common/mcp_plugin.rs` are not edited here.
+Out of scope: the marks by which an entry or a tool asks to be always offered (53), the order of the deferred tools (04), the tool search tool itself (F08), and the refusal of a plugin server whose name gives the same prefix as another server (F10): `prefix_collision`, `failed_server_still_blocks_a_prefix_collision` and `plugin_name_collision` in `apps/cli/tests/common/mcp_plugin.rs` are not edited here.
 
 ## Hints (may be stale)
 

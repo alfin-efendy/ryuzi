@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Row R3 is partial: no fixture records `auth login` and its options. Row R5 is unmeasured: Ryuzi lists `setup-token` and refuses it. The harness records no sign-in and opens no window, so the recordings cover only what the reference does before any browser or network step. Spec: f04-provider-access-and-models R3, R5.
+Row R3 is partial: no fixture records `auth login` and its options. Row R5 is unmeasured: Ryuzi lists `setup-token` and refuses it. The harness records no sign-in and opens no window, so the recordings cover only what the reference does before any browser or network step. Since 2.1.345 the reference also answers `login` and `logout` typed as a command by naming `auth login` and `auth logout`, where it started a Session with that word as the prompt before (changelog 2.1.345). Spec: f04-provider-access-and-models R3, R5.
 
 ## Interfaces
 
@@ -34,13 +34,18 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's output and exit status for the forms that end before any browser or network step are recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder: `auth login --console --claudeai` (the source refuses it with an error line and exit 1), `auth login --help`, `setup-token --help` and `setup-token` with one extra argument. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given the recording, when each of those forms runs in Ryuzi, then stdout, stderr and the exit status equal the recording after the substitution of the product's name and commands (ADR 0003), and nothing is saved. Verify: a test per form at the executable seam compares its fixture.
+- [ ] AC1 The reference's output and exit status for the forms that end before any browser or network step are recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder: `auth login --console --claudeai` (the source refuses it with an error line and exit 1), `auth login --help`, `setup-token --help`, `setup-token` with one extra argument, and `login` and `logout` as the only argument, each at a terminal and with stdout in a pipe. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given the recording, when each of those forms runs in Ryuzi, then stdout, stderr and the exit status equal the recording after the substitution of the product's name and commands (ADR 0003), nothing is saved, no Session starts and no request is sent. Verify: a test per form at the executable seam compares its fixture.
 - [ ] AC3 The ledger rows of R3 and R5 name the new tests as proof, and each gap says only what a live sign-in cannot prove (ADR 0014, ADR 0017). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
 The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. A live sign-in is checked only until login succeeds and one prompt gets a reply (ADR 0014), and only with the owner's go-ahead.
+
+## Edge cases to pin
+
+- Where `setup-token` prints a token, the token stands on one line whatever the width of the terminal, so that it can be copied whole (changelog 2.1.352).
+- `ryuzi -p login` stays a prompt: only the word as a command is answered.
 
 ## Scope
 

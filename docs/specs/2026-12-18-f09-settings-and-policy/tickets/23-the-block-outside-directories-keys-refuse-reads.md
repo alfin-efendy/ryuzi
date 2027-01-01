@@ -29,8 +29,8 @@ Nothing records these keys, and Ryuzi reads neither. Today an allow rule or a pe
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces:
-- Nothing that another ticket builds on.
+Produces (exact, because 37 builds on it):
+- `the two block keys, read from the settings sources`
 
 ## Acceptance criteria
 
@@ -39,7 +39,7 @@ Produces:
 - [ ] AC3 Given `permissions.blockWritesOutsideWorkingDirectories` true, when Write, Edit or NotebookEdit targets a path outside the working directories, then the call is refused with the text of the recording in each mode, also with an allow rule for that path, and a path inside is answered as with the key off. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given either key true in only one of the user, project or local files, then it applies, and a source that sets it to false does not lift it, as the recording says; the reference's schema text states "true in any settings source wins" (chunk-w5hzhzjk.js: "blockReadsOutsideWorkingDirectories:M().optional().describe('Refuse file-tool reads"). Verify: a test at the print seam compares the fixture.
 - [ ] AC5 Given the reads key true, when a Read targets a file in the running Session's own saved tool results, then it is answered as the recording says, in every permission mode. Verify: a test at the print seam compares the fixture. If the recording differs from what ADR 0025's amendment of 2026-12-17 says for that read, the pull request states the difference and leaves the ADR to the owner.
-- [ ] AC6 The ledger row of R45 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 The ledger row of R45 in `ledger.md` has the state `partial` with the new tests as proof and a gap that names what 37 builds. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -54,7 +54,7 @@ The executable at AS1 of the root spec: print runs with pipes and a fresh profil
 
 Owns: directories/block-outside.
 Touches shared: none.
-Out of scope: The permission modes (F08). The launcher-only keys `blockFileToolReadsOutsideWorkingDirectories` and `blockReadsExemptPaths` (R46). The effects of the two keys beyond R45's file-tool reads and writes: the reads key's hold on shell commands, and the writes key's refusal of writes to settings files and its removal of the worktree tools. R45 does not name them.
+Out of scope: The permission modes (F08). The launcher-only keys `blockFileToolReadsOutsideWorkingDirectories` and `blockReadsExemptPaths` (R46). The effects of the two keys beyond the file tools' reads and writes outside the working directories (37): the reads key's hold on shell commands, and the writes key's refusal of writes to settings files and its removal of the worktree tools.
 
 ## Hints (may be stale)
 

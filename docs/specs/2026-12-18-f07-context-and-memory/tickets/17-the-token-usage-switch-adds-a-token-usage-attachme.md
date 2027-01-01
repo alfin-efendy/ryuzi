@@ -23,7 +23,7 @@ With `RYUZI_ENABLE_TOKEN_USAGE_ATTACHMENT` set, the context of a request carries
 
 ## Why
 
-Nothing records the attachment, and Ryuzi sends none. The comparator builds it as `{type: "token_usage", used, total, remaining}` only when `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT` is set, with `total` from the Model's window and `used` from the usage of the conversation so far; Ryuzi names the variable under ADR 0004. Spec: f07-context-and-memory R27.
+Nothing records the attachment, and Ryuzi sends none. The comparator builds it as `{type: "token_usage", used, total, remaining}` only when `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT` is set, with `total` from the Model's window (by static reading less the output reserve, which the recording decides) and `used` from the usage of the conversation so far; Ryuzi names the variable under ADR 0004. Spec: f07-context-and-memory R27.
 
 ## Interfaces
 

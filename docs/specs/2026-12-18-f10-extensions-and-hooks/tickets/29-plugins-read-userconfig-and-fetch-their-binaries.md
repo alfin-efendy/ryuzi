@@ -42,8 +42,8 @@ Produces:
 - [ ] AC2 Given a plugin with `userConfig` and `plugin install --config <key=value>` (repeatable), then each value is checked against the option's schema and a value that is not sensitive is stored in `pluginConfigs` of the user settings as recorded. A refused value stops the install as recorded. Given a plugin that is installed already, then the new values are saved and the output says so, as the reference does from 2.1.353 on. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given a value of a sensitive option, by either command, then it is stored in the protected credential store under the plugin's id, and no settings file, log, output or Session record holds it. Given a value that the protector cannot protect, then the command reports the failure and saves nothing. Verify: a test at AS1 reads the profile after the run, and a test with a protector that fails.
 - [ ] AC4 Given `plugin configure <plugin>`, then it lists the plugin's options with `required` or `optional` and `set` or `not set`. Given `--json`, then it prints the one JSON object the recording shows. Given `--values-stdin` and a JSON object of strings on stdin, then the values are saved and it prints `Configuration saved.` with the restart note, naming Ryuzi. Given no piped input, a plugin that is not installed, or a refused value, then stderr and the exit status equal the recording. Verify: a test at AS1 per case, after the identity substitutions of ADR 0003 and ADR 0004.
-- [ ] AC5 Given a plugin with stored sensitive values, when `plugin uninstall` runs, then they are deleted with its options, and `--keep-data` treats them as recorded for the options. Given values set aside, then `plugin restore-set-aside` gives them back and `--discard` deletes them. Verify: a test at AS1 reads the store after each run.
-- [ ] AC6 The ledger row of R51 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, the rows of R58 and R59 lose their waits for this ticket, and `index.md` is regenerated with `make docs-index`. Verify: read the rows, then `make docs-check` prints no failure for the family folder.
+- [ ] AC5 Given a plugin with stored sensitive values, when `plugin uninstall` runs, then they are deleted with its options, and `--keep-data` treats them as recorded for the options. Given values set aside, then `plugin restore-set-aside` gives them back and `--discard` deletes them. Given a store that cannot delete them, then the removal goes on and says which secrets may remain and what to do next, as the reference does since 2.1.346. Verify: a test at AS1 reads the store after each run, and one with a protector that refuses the deletion.
+- [ ] AC6 The ledger row of R51 in `ledger.md` cites the new tests, the rows of R58 and R59 lose their waits for this ticket, the row of R51 keeps the use of the options until 68 is done, and `index.md` is regenerated with `make docs-index`. Verify: read the rows, then `make docs-check` prints no failure for the family folder.
 
 ## Test seam
 
@@ -53,7 +53,7 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 Owns: plugins/config.
 Touches shared: the `plugin install` argument parser and the protected credential store (a scope for a plugin).
-Out of scope: The other install options and the install command itself (33, done). The use of the stored values in a plugin's hooks, skills and tool servers. A plugin's `binaries` (R53, withdrawn: the vendor's service holds the files). `--cowork` (R71, deferred). The recording uses only loopback addresses.
+Out of scope: The other install options and the install command itself (33, done). The use of the stored values in a plugin's hooks, skills and tool servers (68). A plugin's `binaries` (R53, withdrawn: the vendor's service holds the files). `--cowork` (R71, deferred). The recording uses only loopback addresses.
 
 ## Hints (may be stale)
 

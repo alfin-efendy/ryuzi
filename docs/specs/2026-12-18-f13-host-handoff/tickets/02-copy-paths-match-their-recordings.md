@@ -58,7 +58,7 @@ The terminal program at AS2 of the root spec on conhost (ADR 0001): the screen, 
 
 - A text with characters outside ASCII is base64-encoded as UTF-8 in the OSC 52 sequence.
 - `none` is the reference's result when it withholds its OSC 52 sequence for a VTE terminal older than 0.53 (`VTE_VERSION` below 5300, chunk-g2fmx5fx.js). It cannot occur on Windows with a real console, so a unit test covers it.
-- The reference warns when VS Code 1.123 or 1.124 would garble non-ASCII text through OSC 52. That terminal check is not built here.
+- In the terminal of VS Code 1.123 and 1.124 (`TERM_PROGRAM` `vscode`, `TERM_PROGRAM_VERSION` from 1.123.0 up to but not including 1.125.0), a text with characters outside ASCII gets a line between the two lines of the notice: `⚠ VS Code 1.123/1.124 will mojibake this paste — update to ≥1.125; the file below is unaffected`, or the same without the words after the semicolon when no file was written (chunk-g2fmx5fx.js, `Xsn`; chunk-sh96k28f.js, `C`). A unit test of `copy_text` covers both, and one with an ASCII text finds no such line.
 
 ## Scope
 

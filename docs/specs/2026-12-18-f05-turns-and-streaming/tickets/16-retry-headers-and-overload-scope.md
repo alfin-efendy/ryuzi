@@ -23,14 +23,14 @@ The `retry-after` and `x-should-retry` headers change the wait or end the Turn a
 
 ## Why
 
-Three fixtures are compared by no test, and one records four 529s retried on a Model the rule does not cover. Today Ryuzi ends the Turn at the third 529 on every Model. Spec: f05-turns-and-streaming R23, R24.
+`tests/fixtures/print/non-opus-overload.json` is compared by no test. It records four 529s retried on a Model the rule does not cover. The fixtures of AC1 and AC2 run in `apps/cli/tests/stream_json.rs::a_retried_error_status_writes_an_api_error_row_into_the_session_journal`, which compares the number of requests, stderr and the exit status. The range of the wait, the identical bytes and the `system/api_retry` record are still open. Today Ryuzi ends the Turn at the third 529 on every Model. Spec: f05-turns-and-streaming R23, R24.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 20 and 23 build on it):
-- `the consecutive-overload rule`: with no fallback Model named, the third consecutive 529 on the main request ends the Turn with `API Error: Repeated 529 Overloaded errors. …` when the Model's id names the opus, fable or mythos family (`claude-opus-…`, `claude-fable-…`, `claude-mythos-…`). With a fallback Model named, the same count starts the switch to it instead (23). On any other Model with no fallback Model named, a 529 is retried like any other retried failure, up to 10 retries. Sources: chunk-apeq4vjx.js (`dEe=3` and the test `I8e(ju)||g5t(ju)||JEo(ju)`), and `tests/fixtures/print/non-opus-overload.json` for `claude-sonnet-4-6`.
+Produces (exact, because 20, 23 and 31 build on it):
+- `the consecutive-overload rule`: with no fallback Model named, the third consecutive 529 on the main request ends the Turn with `API Error: Repeated 529 Overloaded errors. …` when the Model's id names the opus, fable or mythos family (`claude-opus-…`, `claude-fable-…`, `claude-mythos-…`). With a fallback Model named, the same count starts the switch to it instead (31). On any other Model with no fallback Model named, a 529 is retried like any other retried failure, up to 10 retries. Sources: chunk-apeq4vjx.js (`dEe=3` and the test `I8e(ju)||g5t(ju)||JEo(ju)`), and `tests/fixtures/print/non-opus-overload.json` for `claude-sonnet-4-6`.
 
 ## Acceptance criteria
 
@@ -54,7 +54,7 @@ Requests are compared by model, stream flag and functional text. The system prom
 
 Owns: turn/retry-headers.
 Touches shared: `crates/ryuzi-engine/src/domain/retry.rs` (the wait and the overload count).
-Out of scope: the fallback Model after the third overload (23), the variable that applies the rule to every Model (23), the retry variables (20), and whether the rule is skipped on a claude.ai subscription sign-in, as the reference's condition `!Ot()` skips it (not recorded: the harness uses no sign-in).
+Out of scope: the fallback Model after the third overload (31), the variable that applies the rule to every Model (23), the retry variables (20), and whether the rule is skipped on a claude.ai subscription sign-in, as the reference's condition `!Ot()` skips it (not recorded: the harness uses no sign-in).
 
 ## Hints (may be stale)
 

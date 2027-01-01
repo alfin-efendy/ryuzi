@@ -47,6 +47,50 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `permissions.disableBypassPermissionsMode` | setting-key | chunk-w5hzhzjk.js: ",disableBypassPermissionsMode:B(["disable"]).optional().describe("Disable the ability to b" | R30 |
 | `plansDirectory` | setting-key | chunk-w5hzhzjk.js: "plansDirectory:()=>n().optional().describe("Custom directory for plan" | R27 |
 | `sandbox` | setting-key | chunk-w5hzhzjk.js: "sandbox:()=>fe(()=>hwn()),...!1,feedbackSurveyRate:()=>T().min(0).max(" | R46 |
+| `sandbox.allowAppleEvents` | setting-key | chunk-w5hzhzjk.js: "allowAppleEvents:" | R46 |
+| `sandbox.allowManagedExcludedCommandsOnly` | setting-key | chunk-w5hzhzjk.js: "allowManagedExcludedCommandsOnly:" | R46 |
+| `sandbox.allowNestedUserNamespaces` | setting-key | chunk-w5hzhzjk.js: "allowNestedUserNamespaces:" | R46 |
+| `sandbox.allowNewRepositories` | setting-key | changelog 2.1.346: "Added `sandbox.allowNewRepositories` for macOS" | R46 |
+| `sandbox.allowUnsandboxedCommands` | setting-key | chunk-w5hzhzjk.js: "allowUnsandboxedCommands:M().optional().describe(`Allow commands to run outside the sandbox" | R46 |
+| `sandbox.autoAllowBashIfSandboxed` | setting-key | chunk-w5hzhzjk.js: "autoAllowBashIfSandboxed:M().optional().describe("macOS and Linux/WSL only: approve a Bash command" | R46 |
+| `sandbox.bwrapPath` | setting-key | chunk-w5hzhzjk.js: "bwrapPath:" | R46 |
+| `sandbox.credentials` | setting-key | chunk-w5hzhzjk.js: "network:$u(),filesystem:Fu(),credentials:Ku()" | R46 |
+| `sandbox.credentials.allowPlaintextInject` | setting-key | chunk-w5hzhzjk.js: "allowPlaintextInject:" | R46 |
+| `sandbox.credentials.awsPairs` | setting-key | chunk-w5hzhzjk.js: "awsPairs:" | R46 |
+| `sandbox.credentials.envVars` | setting-key | chunk-w5hzhzjk.js: "envVars:" | R46 |
+| `sandbox.credentials.files` | setting-key | chunk-w5hzhzjk.js: "files:" | R46 |
+| `sandbox.credentials.preset` | setting-key | strings 2.1.358: "credentials.preset" | R46 |
+| `sandbox.credentials.sigv4` | setting-key | chunk-w5hzhzjk.js: "sigv4:" | R46 |
+| `sandbox.enabled` | setting-key | chunk-w5hzhzjk.js: "enabled:M().optional().describe("Run Bash commands inside the sandbox." | R46 |
+| `sandbox.enableWeakerNestedSandbox` | setting-key | chunk-w5hzhzjk.js: "enableWeakerNestedSandbox:" | R46 |
+| `sandbox.enableWeakerNetworkIsolation` | setting-key | chunk-w5hzhzjk.js: "enableWeakerNetworkIsolation:" | R46 |
+| `sandbox.excludedCommands` | setting-key | chunk-w5hzhzjk.js: "excludedCommands:" | R46 |
+| `sandbox.failIfUnavailable` | setting-key | chunk-w5hzhzjk.js: "failIfUnavailable:M().optional().describe("Exit with an error at startup if sandbox.enabled is true" | R46 |
+| `sandbox.filesystem` | setting-key | chunk-w5hzhzjk.js: "network:$u(),filesystem:Fu(),credentials:Ku()" | R46 |
+| `sandbox.filesystem.allowManagedReadPathsOnly` | setting-key | chunk-w5hzhzjk.js: "allowManagedReadPathsOnly:" | R46 |
+| `sandbox.filesystem.allowRead` | setting-key | chunk-w5hzhzjk.js: "allowRead:" | R46 |
+| `sandbox.filesystem.allowWrite` | setting-key | chunk-w5hzhzjk.js: "allowWrite:" | R46 |
+| `sandbox.filesystem.ask` | setting-key | changelog 2.1.354: "Added `sandbox.filesystem.ask`: paths that sandboxed commands can't open until you allow" | R57 |
+| `sandbox.filesystem.denyRead` | setting-key | chunk-w5hzhzjk.js: "denyRead:" | R46 |
+| `sandbox.filesystem.denyWrite` | setting-key | chunk-w5hzhzjk.js: "denyWrite:" | R46 |
+| `sandbox.filesystem.disabled` | setting-key | chunk-w5hzhzjk.js: "disabled:" | R46 |
+| `sandbox.ignoreViolations` | setting-key | chunk-w5hzhzjk.js: "ignoreViolations:" | R46 |
+| `sandbox.network` | setting-key | chunk-w5hzhzjk.js: "network:$u(),filesystem:Fu(),credentials:Ku()" | R46 |
+| `sandbox.network.allowAllUnixSockets` | setting-key | chunk-w5hzhzjk.js: "allowAllUnixSockets:" | R46 |
+| `sandbox.network.allowedDomains` | setting-key | chunk-w5hzhzjk.js: "allowedDomains:" | R46 |
+| `sandbox.network.allowLocalBinding` | setting-key | chunk-w5hzhzjk.js: "allowLocalBinding:" | R46 |
+| `sandbox.network.allowLocalPorts` | setting-key | strings 2.1.358: "network.allowLocalPorts" | R46 |
+| `sandbox.network.allowMachLookup` | setting-key | chunk-w5hzhzjk.js: "allowMachLookup:" | R46 |
+| `sandbox.network.allowManagedDomainsOnly` | setting-key | chunk-w5hzhzjk.js: "allowManagedDomainsOnly:" | R46 |
+| `sandbox.network.allowUnixSockets` | setting-key | chunk-w5hzhzjk.js: "allowUnixSockets:" | R46 |
+| `sandbox.network.deniedDomains` | setting-key | chunk-w5hzhzjk.js: "deniedDomains:" | R46 |
+| `sandbox.network.httpProxyPort` | setting-key | chunk-w5hzhzjk.js: "httpProxyPort:" | R46 |
+| `sandbox.network.socksProxyPort` | setting-key | chunk-w5hzhzjk.js: "socksProxyPort:" | R46 |
+| `sandbox.network.strictAllowlist` | setting-key | chunk-w5hzhzjk.js: "strictAllowlist:" | R46 |
+| `sandbox.network.tlsTerminate` | setting-key | chunk-w5hzhzjk.js: "tlsTerminate:" | R46 |
+| `sandbox.ripgrep` | setting-key | chunk-w5hzhzjk.js: "ripgrep:" | R46 |
+| `sandbox.socatPath` | setting-key | chunk-w5hzhzjk.js: "socatPath:" | R46 |
+| `sandbox.windows.backend` | setting-key | chunk-w5hzhzjk.js: "windows:u({backend:B(["sandboxuser","mxc"]).optional().describe(`Windows only" | R46 |
 | `showClearContextOnPlanAccept` | setting-key | chunk-w5hzhzjk.js: "showClearContextOnPlanAccept:()=>M().optional().describe('When true, t" | R26 |
 | `skipDangerousModePermissionPrompt` | setting-key | chunk-w5hzhzjk.js: "skipDangerousModePermissionPrompt:()=>M().optional().describe("Whether" | R30 |
 | `skipWebFetchPreflight` | setting-key | chunk-w5hzhzjk.js: "skipWebFetchPreflight:()=>M().optional().describe("Skip the WebFetch b" | R18 |
@@ -80,16 +124,16 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING:()=>Pe,CLAUDE_CODE_DI" | R45 |
 | `CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS:()=>As,CLAUDE_COD" | R5 |
 | `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT:()=>ns,CLAUDE_COD" | R7 |
-| `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT:()=>Ts" | R8 |
+| `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT:()=>Ts" | R7 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_ALIAS_SHADOW_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_ALIAS_SHADOW_CHECK:()=>rs,CLA" | R10 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY:()=>Ze,CLAUDE_COD" | R10 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_LIBRARY_LOAD_GUARD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_LIBRARY_LOAD_GUARD:()=>es,CLA" | R10 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_PARSER_OVERLAP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_PARSER_OVERLAP:()=>ss,CLAUDE_" | R10 |
 | `CLAUDE_CODE_DISABLE_REDIRECT_DENY_RECHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_REDIRECT_DENY_RECHECK:()=>cs" | R8 |
 | `CLAUDE_CODE_DISABLE_RESPONSE_COMPARISON` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_RESPONSE_COMPARISON:()=>le" | R56 |
-| `CLAUDE_CODE_DISABLE_SHELL_HEAD_START` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SHELL_HEAD_START:()=>Ds,CLAUDE_CODE_DISA" | R5 |
+| `CLAUDE_CODE_DISABLE_SHELL_HEAD_START` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SHELL_HEAD_START:()=>Ds,CLAUDE_CODE_DISA" | R10 |
 | `CLAUDE_CODE_DISABLE_SHIP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SHIP:()=>ce" | R56 |
-| `CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT:()=>Es" | R8 |
+| `CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT:()=>Es" | R7 |
 | `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR:()=>ZR" | R56 |
 | `CLAUDE_CODE_DISABLE_WEB_FETCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_WEB_FETCH:()=>Ms,CLAUDE_CODE_DISABLE_WIN" | R18 |
 | `CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER:()=>cO,CLAUDE_COD" | R5 |
@@ -149,7 +193,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS:()=>nl,CLAUDE_CODE_VOICE_" | R42 |
 | `CLAUDE_CODE_WEB_FETCH_AGENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEB_FETCH_AGENT:()=>QD,CLAUDE_CODE_WEB_SEARCH_FA" | R18 |
 | `CLAUDE_CODE_WEB_SEARCH_FAST_ARG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEB_SEARCH_FAST_ARG:()=>rO,CLAUDE_CODE_WHIMSICAL" | R19 |
+| `CLAUDE_CODE_WEB_SEARCH_MODEL` | env-var | changelog 2.1.349: "Added `CLAUDE_CODE_WEB_SEARCH_MODEL` to choose the model that runs web searches" | R19 |
 | `CLAUDE_CODE_WEB_SEARCH_REFILLS_PER_HOUR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEB_SEARCH_REFILLS_PER_HOUR:()=>gN,CLAUDE_CODE_W" | R19 |
+| `CLAUDE_CODE_WEB_SEARCH_SKIP_SUMMARY` | env-var | strings 2.1.358: "CLAUDE_CODE_WEB_SEARCH_SKIP_SUMMARY" | R19 |
 | `CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS:()=>zD,CLAUDE_CODE_WEBFETC" | R18 |
 | `CLAUDE_CODE_WEBFETCH_DEADLINE_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBFETCH_DEADLINE_MS:()=>$D,CLAUDE_CODE_WEBFETCH" | R18 |
 | `CLAUDE_CODE_WEBFETCH_MCP_TOOL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBFETCH_MCP_TOOL:()=>oO,CLAUDE_CODE_WEBFETCH_SI" | R18 |
@@ -185,6 +231,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Grep` | tool | chunk-apeq4vjx.js: "searchHint:"search file contents with regex (ripgrep)"" | R15 |
 | `LSP` | tool | chunk-706v46py.js: "searchHint:"code intelligence (definitions, references, symbols, hover)"" | R17 |
 | `NotebookEdit` | tool | chunk-gdz2eg6a.js: "searchHint:"edit Jupyter notebook cells (.ipynb)"" | R16 |
+| `OtherAgentsCheck` | tool | strings 2.1.358: "Only auto mode can run OtherAgentsCheck." | R32 |
 | `PauseGoal` | tool | chunk-6maznmcm.js: "searchHint:"pause the session goal when blocked (pause_goal)"" | R55 |
 | `PowerShell` | tool | chunk-38kgbnz8.js: "searchHint:"execute Windows PowerShell commands"" | R10 |
 | `Read` | tool | chunk-apeq4vjx.js: "searchHint:"read files, images, PDFs, notebooks"" | R11 |
@@ -259,6 +306,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `NotebookEdit.edit_mode` | tool-input-key | chunk-gdz2eg6a.js: "edit_mode:B(["replace","insert","delete"]).optional().describe(" | R16 |
 | `NotebookEdit.new_source` | tool-input-key | chunk-gdz2eg6a.js: "new_source:n().describe("The new source for the cell")" | R16 |
 | `NotebookEdit.notebook_path` | tool-input-key | chunk-gdz2eg6a.js: "Y=f(()=>Le({notebook_path:n().describe("The absolute path to the Jupyter notebook file to edit" | R16 |
+| `OtherAgentsCheck.ids` | tool-input-key | sdk-tools.d.ts 2.1.358: "ids: string" | R32 |
+| `OtherAgentsCheck.tool_use_id` | tool-input-key | sdk-tools.d.ts 2.1.358: "tool_use_id: string" | R32 |
 | `PauseGoal.reason` | tool-input-key | chunk-6maznmcm.js: "reason:n().min(1).max(Wci).describe(" | R55 |
 | `PowerShell.command` | tool-input-key | chunk-38kgbnz8.js: "command:n().refine(iH,Go).describe("The PowerShell command t" | R10 |
 | `PowerShell.dangerouslyDisableSandbox` | tool-input-key | chunk-38kgbnz8.js: "dangerouslyDisableSandbox:q0(M().optional()).describe("Set t" | R46 |
@@ -313,15 +362,21 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Write.file_path` | tool-input-key | chunk-apeq4vjx.js: "file_path:n().describe("The absolute path to the file to wri" | R13 |
 | `Command did not complete within its` | other | chunk-apeq4vjx.js: "Command did not complete within its ${le}s timeout and was m" | R2 |
 | `Create file` | other | chunk-9mrg4cy5.js: "verwrite";else if(y===null)D="Create file",b="create";else D="Writ" | R36 |
+| `Dangerous rm operation detected` | other | chunk-apeq4vjx.js: "Dangerous rm operation detected: the target is the output of a command substitution" | R7 |
 | `Do you want to proceed?` | other | chunk-7efwbsvy.js: ",!Pt.isFitted&&e(o,{children:"Do you want to proceed?"}),po&&e(o,{dimColor:!0," | R35 |
 | `Edit notebook` | other | chunk-9mrg4cy5.js: "b!==void 0;return{title:"Edit notebook",subtitle:void 0,questio" | R36 |
 | `file-history` | other | chunk-9vzwnp08.js: "g","all session debug logs"],["file-history","all session file edit history"]];for(let[m,p]of l){let" | R45 |
 | `hasn't heard from you` | other | chunk-apeq4vjx.js: "seconds",vKi=60,x3o="The user hasn't heard from you in a while. As you conti" | R42 |
 | `Monitor command` | other | chunk-7efwbsvy.js: "e would be passed to a shell. Monitor commands cannot safely reference" | R54 |
+| `Only this rm was refused, and none of its paths were removed` | other | strings 2.1.358: "Only this rm was refused, and none of its paths were removed" | R7 |
 | `Overwrite file` | other | chunk-9mrg4cy5.js: "peof y==="string")T=y,v=!0,D="Overwrite file",b="overwrite";else if(y" | R36 |
 | `PowerShell command` | other | chunk-7efwbsvy.js: "itted?0:1,Zn=Uo.isFitted?"Run PowerShell command":Yn?"PowerShell command" | R10 |
+| `Read-only command is allowed` | other | chunk-mz6s318q.js: "H7e="Read-only command is allowed"" | R8 |
 | `Ready to code?` | other | chunk-7efwbsvy.js: "roll:!1,children:e(Vl,{title:"Ready to code?",subtitle:is?void 0:"Her" | R26 |
+| `shell-snapshots` | other | chunk-19h2agpx.js: "gc(rt(),"shell-snapshots")" | R60 |
+| `This didn't run, because a hook doubles backslashes.` | other | strings 2.1.358: "This didn't run, because a hook doubles backslashes." | R1 |
 | `Waiting for permission` | other | chunk-7efwbsvy.js: "ormat:{keyCase:"lower"}})]}):"Waiting for permission\u2026"})}),Eo[709]=Qt,Eo" | R42 |
+| `which is a sensitive file.` | other | chunk-jr8btpsj.js: "which is a sensitive file." | R59 |
 
 ## Completeness
 
@@ -339,6 +394,12 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `message-subtype`: 83 and 5. None is F08's; they are F01's.
 - `control-subtype`: 111 and 177. None is F08's; they are F11's.
 - `other`: the prompt and dialog titles, the Monitor prompt's wording, the waiting texts, the Bash timeout message and the checkpoint folder name, read in the chunks named in their rows.
+
+The changes up to 2.1.358 were read on 2027-01-01 (product-parity/D50): the 178 changelog entries of this family, the strings of the executable and the tool types.
+
+- New names with a row above: 4 `sandbox` keys, 2 variables, the tool OtherAgentsCheck with its 2 keys, and the texts of the new checks. The nested keys of `sandbox` are listed one by one since then; the 40 of 2.1.337 come from the schema objects `hwn`, `$u`, `Fu` and `Ku` of `chunk-w5hzhzjk.js`.
+- Names of 2.1.337 that the strings of 2.1.358 do not hold: `CLAUDE_CODE_PLAN_V2_AGENT_COUNT` and `CLAUDE_CODE_PLAN_V2_EXPLORE_AGENT_COUNT` (R28), `COMPUTER_USE_SWIFT_NODE_PATH` (R56), `SANDBOX_OFFICE_PDF_DIR` and `SANDBOX_OFFICE_PDF_SEND` (R46). Tickets 14 and 19 confirm the ones that a run can show.
+- Tools that only the types of 2.1.358 have and that are no F08 item: SwitchModel, MarkChapter, NoReplyNeeded, ThreadsReadMessages, ThreadsSendMessage, CodeHost, SavePlugin, McpEvents, read_app_message and `wait` (spec D19).
 
 Not reached:
 

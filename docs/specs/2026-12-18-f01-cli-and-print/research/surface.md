@@ -59,17 +59,17 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/dev_intent` | message-subtype | chunk-pwpdgx7r.js: "type:"system",subtype:"dev_intent"" | R37 |
 | `system/elicitation_complete` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"elicitation_complete"" | R38 |
 | `system/feedback_draft_queued` | message-subtype | chunk-706v46py.js: "type:"system",subtype:"feedback_draft_queued"" | R39 |
-| `system/file_attachments_missing` | message-subtype | chunk-f1eyh2mj.js: "type:"system",subtype:"file_attachments_missing"" | R35 |
+| `system/file_attachments_missing` | message-subtype | chunk-f1eyh2mj.js: "type:"system",subtype:"file_attachments_missing"" | R39 |
 | `system/file_snapshot` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"file_snapshot"" | R35 |
 | `system/files_persisted` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("files_persisted")" | R37 |
 | `system/hook_progress` | message-subtype | chunk-56csbrsp.js: "type:"system",subtype:"hook_progress"" | R26 |
 | `system/hook_response` | message-subtype | chunk-56csbrsp.js: "type:"system",subtype:"hook_response"" | R26 |
 | `system/hook_started` | message-subtype | chunk-56csbrsp.js: "type:"system",subtype:"hook_started"" | R26 |
 | `system/informational` | message-subtype | chunk-7pst6nva.js: "type:"system",subtype:"informational"" | R31 |
-| `system/inherited_asks_settled` | message-subtype | chunk-7pst6nva.js: "type:"system",subtype:"inherited_asks_settled"" | R33 |
+| `system/inherited_asks_settled` | message-subtype | chunk-7pst6nva.js: "type:"system",subtype:"inherited_asks_settled"" | R39 |
 | `system/init` | message-subtype | chunk-bdpdg51v.js: "type:"system",subtype:"init"" | R28 |
-| `system/instruction_size_warning` | message-subtype | chunk-hmb9b88s.js: "type:"system",subtype:"instruction_size_warning"" | R35 |
-| `system/late_allow_not_run` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"late_allow_not_run"" | R33 |
+| `system/instruction_size_warning` | message-subtype | chunk-hmb9b88s.js: "type:"system",subtype:"instruction_size_warning"" | R51 |
+| `system/late_allow_not_run` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"late_allow_not_run"" | R39 |
 | `system/local_command` | message-subtype | chunk-2sj6tf57.js: "type:"system",subtype:"local_command"" | R37 |
 | `system/local_command_output` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("local_command_output")" | R37 |
 | `system/memory_recall` | message-subtype | chunk-nnhbb6n2.js: "type:"system",subtype:"memory_recall"" | R35 |
@@ -82,13 +82,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/notification` | message-subtype | chunk-48dbct1s.js: "type:"system",subtype:"notification"" | R31 |
 | `system/peer_message_hold` | message-subtype | chunk-hq1se2k2.js: "type:"system",subtype:"peer_message_hold"" | R38 |
 | `system/per_turn_effort_changed` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"per_turn_effort_changed"" | R34 |
-| `system/permission_check_status` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"permission_check_status"" | R33 |
+| `system/permission_check_status` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"permission_check_status"" | R39 |
 | `system/permission_denied` | message-subtype | chunk-f1f52pf1.js: "type:"system",subtype:"permission_denied"" | R33 |
 | `system/permission_retry` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"permission_retry"" | R33 |
 | `system/placed` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"placed"" | R37 |
 | `system/plugin_install` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"plugin_install"" | R38 |
-| `system/post_turn_summary` | message-subtype | chunk-7pst6nva.js: "type:"system",subtype:"post_turn_summary"" | R36 |
-| `system/ready_idle` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"ready_idle"" | R36 |
+| `system/post_turn_summary` | message-subtype | chunk-7pst6nva.js: "type:"system",subtype:"post_turn_summary"" | R39 |
+| `system/ready_idle` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"ready_idle"" | R39 |
 | `system/rewind_stand_in` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"rewind_stand_in"" | R37 |
 | `system/scheduled_task_fire` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"scheduled_task_fire"" | R38 |
 | `system/session_metadata` | message-subtype | chunk-3c7cc3zk.js: "type:"system",subtype:"session_metadata"" | R37 |
@@ -106,31 +106,32 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/task_started` | message-subtype | chunk-s8tbmrxs.js: "type:"system",subtype:"task_started"" | R32 |
 | `system/task_summary` | message-subtype | chunk-3c7cc3zk.js: "type:"system",subtype:"task_summary"" | R32 |
 | `system/task_updated` | message-subtype | chunk-4zpg8dzx.js: "type:"system",subtype:"task_updated"" | R32 |
-| `system/thinking` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("thinking")" | R36 |
+| `system/thinking` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("thinking")" | R30 |
 | `system/thinking_tokens` | message-subtype | chunk-7efwbsvy.js: "type:"system",subtype:"thinking_tokens"" | R30 |
-| `system/tool_host_result` | message-subtype | chunk-zm3v3y1y.js: "type:"system",subtype:"tool_host_result"" | R38 |
-| `system/turn_began_before_init` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_began_before_init"" | R36 |
+| `system/tool_host_result` | message-subtype | chunk-zm3v3y1y.js: "type:"system",subtype:"tool_host_result"" | R39 |
+| `system/turn_began_before_init` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_began_before_init"" | R39 |
 | `system/turn_duration` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"turn_duration"" | R36 |
-| `system/turn_handoff_available` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_handoff_available"" | R36 |
-| `system/turn_preempted` | message-subtype | chunk-ht17d8cf.js: "type:"system",subtype:"turn_preempted"" | R36 |
-| `system/turn_starting` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_starting"" | R36 |
-| `system/ui_audio` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_audio"" | R38 |
-| `system/ui_focus` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_focus"" | R38 |
+| `system/turn_handoff_available` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_handoff_available"" | R39 |
+| `system/turn_preempted` | message-subtype | chunk-ht17d8cf.js: "type:"system",subtype:"turn_preempted"" | R51 |
+| `system/turn_starting` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_starting"" | R39 |
+| `system/ui_audio` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_audio"" | R39 |
+| `system/ui_focus` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_focus"" | R39 |
 | `system/ui_invalidate` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_invalidate"" | R38 |
-| `system/ui_log` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_log"" | R38 |
-| `system/ui_notify_cancel` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_notify_cancel"" | R38 |
-| `system/ui_notify` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_notify"" | R38 |
-| `system/ui_panes` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_panes"" | R38 |
-| `system/ui_placed` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_placed"" | R38 |
-| `system/ui_scroll` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_scroll"" | R38 |
-| `system/ui_status` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_status"" | R38 |
-| `system/ui_toast` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_toast"" | R38 |
+| `system/ui_log` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_log"" | R39 |
+| `system/ui_notify_cancel` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_notify_cancel"" | R39 |
+| `system/ui_notify` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_notify"" | R39 |
+| `system/ui_panes` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_panes"" | R39 |
+| `system/ui_placed` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_placed"" | R39 |
+| `system/ui_scroll` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_scroll"" | R39 |
+| `system/ui_status` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_status"" | R39 |
+| `system/ui_toast` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_toast"" | R39 |
 | `system/upgrade_relay_marker` | message-subtype | chunk-9p64a4yc.js: "relay_marker:u({type:x("system"),subtype:x("upgrade_relay_marker"),uuid:n(),content:n()})" | R39 |
 | `system/vcs_state_changed` | message-subtype | chunk-19h2agpx.js: "type:"system",subtype:"vcs_state_changed"" | R37 |
 | `system/voice_call_talk` | message-subtype | chunk-37jzrm2a.js: "type:"system",subtype:"voice_call_talk"" | R39 |
-| `system/worker_shutting_down` | message-subtype | chunk-zkbxjb42.js: "type:"system",subtype:"worker_shutting_down"" | R36 |
+| `system/worker_shutting_down` | message-subtype | chunk-zkbxjb42.js: "type:"system",subtype:"worker_shutting_down"" | R39 |
 | `argument missing` | other | chunk-ht86dyvc.js: "option '${E.flags}' argument missing" | R7 |
 | `auth_status` | other | chunk-jweyq8hm.js: "{type:"auth_status",isAuthenticating:ne.isAuthenticating" | R44 |
+| `earlier_results` | other | changelog 2.1.353: "Added `earlier_results` to `claude -p --output-format json`" | R19 |
 | `Error: Input must be provided either through stdin or as a prompt argument when using --print` | other | chunk-jweyq8hm.js: "Input must be provided either through stdin or as a prompt" | R13 |
 | `error: unknown option` | other | chunk-ht86dyvc.js: "unknown option '${e}'${s}" | R6 |
 | `Error: When using --print, --output-format=stream-json requires --verbose` | other | chunk-jweyq8hm.js: "When using --print, --output-format=stream-json requires --verbose" | R20 |
@@ -138,7 +139,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `exit 1` | other | chunk-sk23fbq3.js: "process.exit(1)" | R11 |
 | `fswatch-probe-` | other | chunk-yx01g0pp.js: "fswatch-probe-${In(6).toString("hex")}" | R49 |
 | `Input contained only whitespace` | other | chunk-jweyq8hm.js: "Input contained only whitespace. Provide a prompt" | R13 |
+| `isn't available in this environment` | other | chunk-7ret7g8y.js: "isn't available in this environment." | R52 |
 | `keep_alive` | other | chunk-2nx44caz.js: "this.write({type:"keep_alive"})" | R42 |
+| `opens an interactive panel` | other | chunk-7ret7g8y.js: "opens an interactive panel and isn't available in this environment" | R52 |
 | `prompt_suggestion` | other | chunk-jweyq8hm.js: "{type:"prompt_suggestion",suggestion:_.suggestion" | R43 |
 | `rate_limit_event` | other | chunk-zm3v3y1y.js: "return{type:"rate_limit_event",rate_limit_info:r" | R41 |
 | `stream_event` | other | chunk-apeq4vjx.js: "type:"stream_event",event:{type:"ping"}" | R24 |
@@ -163,6 +166,8 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `message-subtype`: 83 type and subtype pairs and 5 result variants, 87 items. All 87 are F01's (spec D1).
 - `control-subtype`: 111 and 177. None is F01's; they belong to F11.
 - `other`: the parser and print error strings, the stdin warning, the exit codes 0 and 1, the top-level record types other than the control protocol, and the file-watch probe directory, read in the chunks named in their rows.
+
+Read for 2.1.358 (product-parity/D50): the changelog entries after 2.1.337 that the ownership rules give to F01, and the names they hold, searched in the strings of its executable. They add `earlier_results`. No item of this list is missing from those strings.
 
 Not reached:
 

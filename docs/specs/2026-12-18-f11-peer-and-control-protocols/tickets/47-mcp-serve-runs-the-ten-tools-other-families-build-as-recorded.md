@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/47
 type: story
 title: "mcp serve runs the ten tools other families build as recorded"
-status: draft
+status: ready-for-agent
 blocked_by: [46]
 covers: [R36]
 areas: [mcp/serve-stdio]
@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-A client of `ryuzi mcp serve` can call each of the ten listed tools that 46 leaves unrun, once Ryuzi builds it. Each call answers as the comparator's `mcp serve` answers it. Demo path: in a trusted workspace, pipe an `initialize`, a `notifications/initialized` and the `"tools/call"` of one of the ten tools that 46 records to `ryuzi mcp serve`, and compare the answer line with the recording.
+A client of `ryuzi mcp serve` can call each of the ten listed tools that 46 leaves unrun. Each call answers as the comparator's `mcp serve` answers it. Demo path: in a trusted workspace, pipe an `initialize`, a `notifications/initialized` and the `"tools/call"` of one of the ten tools that 46 records to `ryuzi mcp serve`, and compare the answer line with the recording.
 
 ## Why
 
-46 records the comparator running all 23 tools other than Read, but makes Ryuzi run only the 13 that Ryuzi builds. Tickets of other families build the other ten: f08-actions-and-tools/21, and f12-background-and-delegated-work/09, 25, 30, 33 and 34. `blocked_by` names only tickets of this set, so this ticket stays draft until those six tickets are done. Spec: f11-peer-and-control-protocols R36, with ADR 0037, ADR 0025 and ADR 0079.
+46 records the comparator running all 23 tools other than Read and makes Ryuzi run 13 of them. Nine of the other ten exist in Ryuzi by now (f12-background-and-delegated-work/09, 25, 30, 33 and 34 are done). Only ReportFindings is not built yet (f08-actions-and-tools/21). The nine do not wait for it: AC1 says what holds until then. Spec: f11-peer-and-control-protocols R36, with ADR 0037, ADR 0025 and ADR 0079.
 
 A test of this ticket compares an answer's functional part verbatim (tool names, keys, ids, paths and counts) and the longer prose in it by the facts it carries, because that prose is Ryuzi's own wording (ADR 0025, ADR 0079). The same holds for the prose of the mock Provider's requests. The fixture of 46 lists under `notRecorded` a case the harness could not run. This ticket has no test for such a case, and the gap of R36 keeps it.
 
@@ -31,7 +31,7 @@ A test of this ticket compares an answer's functional part verbatim (tool names,
 
 Consumes (exists at this ticket's base):
 - tests/fixtures/protocols/mcp-serve-stdio-tool-calls.json (from 46)
-- ReportFindings, built by f08-actions-and-tools/21 (another family's set).
+- ReportFindings, if f08-actions-and-tools/21 (another family's set) is done.
 - ListAgents and SendMessage, built by f12-background-and-delegated-work/09 (another family's set).
 - EnterWorktree and ExitWorktree, built by f12-background-and-delegated-work/25 (another family's set).
 - Workflow, built by f12-background-and-delegated-work/30 (another family's set).
@@ -41,13 +41,13 @@ Produces (exact): nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a `"tools/call"` of ReportFindings, then the answer line equals the recording, with the substitutions of ADR 0037. Verify: a test at AS5 compares the fixture's ReportFindings case.
+- [ ] AC1 Given a `"tools/call"` of ReportFindings when f08-actions-and-tools/21 is done, then the answer line equals the recording, with the substitutions of ADR 0037. When it is not done, the call is answered as today and the gap of R36 names the tool with f08-actions-and-tools/21. Verify: a test at AS5 compares the fixture's ReportFindings case, or the ledger row is read.
 - [ ] AC2 Given a `"tools/call"` of ListAgents or SendMessage, then the answer line equals the recording, and the requests the mock Provider receives equal the recording in model, tool names, roles and `tool_result` contents. Verify: a test at AS5 compares the fixture's cases and the mock Provider's requests for the two tools.
 - [ ] AC3 Given a `"tools/call"` of EnterWorktree or ExitWorktree, then the answer line and the directory entries after exit equal the recording, under the allow rules the recording used. Verify: a test at AS5 compares the fixture's cases for the two tools.
 - [ ] AC4 Given a `"tools/call"` of Workflow, then the answer line and the processes left after exit equal the recording, under the allow rules the recording used. Verify: a test at AS5 compares the fixture's Workflow case.
 - [ ] AC5 Given a `"tools/call"` of CronCreate, CronDelete or CronList, then the answer line and the directory entries after exit equal the recording. Verify: a test at AS5 compares the fixture's cases for the three tools.
 - [ ] AC6 Given a `"tools/call"` of ScheduleWakeup, then the answer line equals the recording. Verify: a test at AS5 compares the fixture's ScheduleWakeup case.
-- [ ] AC7 The ledger row of R36 in `ledger.md` has the state `delivered`, with the tests of 46 and of this ticket as proof. Its gap names no tool, except a case that the fixture of 46 lists under `notRecorded`. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC7 The ledger row of R36 in `ledger.md` names the tests of 46 and of this ticket as proof. Its gap names no tool, except ReportFindings under AC1, a case that the fixture of 46 lists under `notRecorded`, and what ticket 62 builds. Without any of them the state is `delivered`. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -75,4 +75,4 @@ Out of scope:
 
 ## Open questions
 
-- Waits for f08-actions-and-tools/21 and f12-background-and-delegated-work/09, 25, 30, 33 and 34 to be done. When they are, this ticket becomes `ready-for-agent`.
+None.

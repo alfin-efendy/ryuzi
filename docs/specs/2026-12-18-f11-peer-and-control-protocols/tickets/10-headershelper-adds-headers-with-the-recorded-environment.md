@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-A remote server's `headersHelper` script runs once before the connection and its JSON headers are merged over the entry's `headers`, for an `http`, an `sse` and a `ws` entry. Demo path: run a print turn with a `headersHelper` and read the headers the peer received.
+A remote server's `headersHelper` script runs once before the connection and once more when a call is refused, and its JSON headers are merged over the entry's `headers`, for an `http`, an `sse` and a `ws` entry. Demo path: run a print turn with a `headersHelper` and read the headers the peer received.
 
 ## Why
 
-After ticket 03 Ryuzi reads `headersHelper` but never runs it. `tests/fixtures/protocols/mcp-http-headers-and-helper-print.json` records the helper in `cases[2]` to `cases[4]`, and only `cases[0]` and `cases[1]` (expansion and a fixed `Authorization`) are compared by a test. The fixture does not cover a helper on an `sse` entry, a helper that prints something that is not an object, or a value that is not a string. Spec: f11-peer-and-control-protocols R10.
+After ticket 03 Ryuzi reads `headersHelper` but never runs it. `tests/fixtures/protocols/mcp-http-headers-and-helper-print.json` records the helper in `cases[2]` to `cases[4]`, and only `cases[0]` and `cases[1]` (expansion and a fixed `Authorization`) are compared by a test. `tests/fixtures/protocols/mcp-http-server-403-print.json` records in `cases[5]` that a 403 to a call makes the reference run the helper again and repeat the call in a new session, which ADR 0037 lists as not followed yet. The first fixture does not cover a helper on an `sse` entry, a helper that prints something that is not an object, or a value that is not a string. Spec: f11-peer-and-control-protocols R10.
 
 ## Interfaces
 
@@ -44,6 +44,7 @@ Produces:
 - [ ] AC5 Given a script that prints a JSON array, or an object with a value that is not a string, then the headers and the server's state are those of the recording of AC1. Verify: a test at AS5 compares the new fixture.
 - [ ] AC6 Given a helper in an `sse` entry and in a `ws` entry, then its headers reach `GET /sse` and each `POST`, and the handshake, as the recording of AC1 shows. Verify: a test at AS5 compares the new fixture.
 - [ ] AC7 The ledger row of R10 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC8 Given a server with a `headersHelper` that answers a call with 403, then the helper runs once more, a new session is opened with its headers and the call is sent once more, as `cases[5]` of `mcp-http-server-403-print.json` records. A second 403 fails the call. Verify: a test at AS5 compares the case; it replaces `forbidden_call_helper_prefix` in `apps/cli/tests/mcp_http.rs`.
 
 ## Test seam
 
@@ -53,7 +54,7 @@ AS5 of the root spec: the controlled peer `tools/mcp-peer`, observed through the
 
 Owns: mcp/headers-helper.
 Touches shared: none.
-Out of scope: the expansion of `${VAR}` in headers (pinned by `apps/cli/tests/mcp_http.rs::expansion`), the sign-in headers (the tickets of R22), running the helper again after a reconnect or after a 403 (ADR 0037, "Not followed yet"), and a helper in a `.mcp.json` entry beyond this rule: it runs only when its server may start (ADR 0052).
+Out of scope: the expansion of `${VAR}` in headers (pinned by `apps/cli/tests/mcp_http.rs::expansion`), the sign-in headers (the tickets of R22), running the helper again after a reconnect that no refusal caused, and a helper in a `.mcp.json` entry beyond this rule: it runs only when its server may start (ADR 0052).
 
 ## Open questions
 

@@ -48,7 +48,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: turn/retry-variables.
 Touches shared: `crates/ryuzi-engine/src/domain/retry.rs` (the limits).
-Out of scope: the headers (16) and the fallback Model (23). `CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS` is read but not recorded: by the reference's source the recheck sends a probe request only for a claude.ai subscription sign-in, and the harness uses no sign-in, so an API key never reaches it (chunk-apeq4vjx.js, `n$o`, result `skipped_account`).
+Out of scope: the headers (16), the fallback Model (23, 31), and the retries with waits that the reference makes since 2.1.339 after a server error cut off a reply, in print mode and for sub-agents on two cloud platforms: ADR 0009 sends nothing again after content has streamed. `CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS` is read but not recorded: by the reference's source the recheck sends a probe request only for a claude.ai subscription sign-in, and the harness uses no sign-in, so an API key never reaches it (chunk-apeq4vjx.js, `n$o`, result `skipped_account`).
 
 ## Hints (may be stale)
 

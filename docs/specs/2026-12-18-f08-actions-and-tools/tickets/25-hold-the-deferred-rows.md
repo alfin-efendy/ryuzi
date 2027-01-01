@@ -48,4 +48,4 @@ Out of scope: everything before those phases.
 
 ## Open questions
 
-- The specs of the phases named above. The further platforms phase holds R9, because a control group exists on Linux only (product-parity/D16). The server and web-app phase holds R32 (D21), R43 (D5, ADR 0076) and R49 (D17, ADR 0076).
+- The specs of the phases named above. The recording of R32 then also covers the tool OtherAgentsCheck of 2.1.358, which only auto mode's server calls. The further platforms phase holds R9, because a control group exists on Linux only (product-parity/D16). The server and web-app phase holds R32 (D21), R43 (D5, ADR 0076) and R49 (D17, ADR 0076).

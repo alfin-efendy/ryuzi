@@ -28,22 +28,24 @@ Row R35 is partial: `--effort` is read in print mode only, and Ryuzi reads neith
 The variables of the two rows (`research/surface.md`) are `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` and `CLAUDE_CODE_MAX_EFFORT_REMINDER`. Ryuzi reads them as `RYUZI_EFFORT_LEVEL`, `RYUZI_ALWAYS_ENABLE_EFFORT` and `RYUZI_MAX_EFFORT_REMINDER` and never reads the `CLAUDE_` names (ADR 0004). A recording sets the comparator's name, and Ryuzi's test sets the Ryuzi name. What the reference's own text adds (`chunk-w5hzhzjk.js`, `chunk-341r7msq.js`):
 - `maxEffortLevel` clamps an `/effort` or `/model` pick, `--effort`, the effort variable and a Model's default. `modelSettings.<model>.maxEffortLevel` replaces it for that Model, and across settings files the lowest value wins. An effort that arrives in the request body by another route is not clamped.
 - With the effort variable set, `/effort` answers "Not applied: <variable>=<value> overrides effort this session, and <level> is session-only (nothing saved)", with the variable's name.
+- The effort variable takes `auto` and `unset` besides the levels (`chunk-341r7msq.js`). Before 2.1.346 an organization's cap of `low` or `medium` did not apply when the variable was `auto` or `unset`, or when the effort was a number (changelog 2.1.346). Ryuzi does not copy that.
 - The levels a Model takes come from the Provider's listing or the settings (ADR 0034, amended 2026-12-16), and the cap sends a level the Model takes without a notice (ADR 0034).
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because no other ticket builds on it):
-- Nothing that another ticket builds on.
+Produces (exact, because 49 builds on it):
+- The effort level of a Session from every source, with the cap of `maxEffortLevel`
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` and `CLAUDE_CODE_MAX_EFFORT_REMINDER` in the shell, for the `/effort` answer when the variable is set, and for `maxEffortLevel` (top-level and per Model) from the option, the variable, the picker and a saved level, is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` and `CLAUDE_CODE_MAX_EFFORT_REMINDER` in the shell, with the effort variable set to a level, to `auto`, to `unset` and to a number, each also under a `maxEffortLevel` of `low` and of `medium`, for the `/effort` answer when the variable is set, and for `maxEffortLevel` (top-level and per Model) from the option, the variable, the picker and a saved level, is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the recordings, with the variables set under their Ryuzi names, when the shell is launched with each source, then the level in the header, the Effort panel and the request equal the recordings. Verify: a test at the terminal seam compares each fixture, and a print-mode test compares the request.
-- [ ] AC3 Given `maxEffortLevel`, when a level above it comes from any source, then the request carries the cap and no notice is shown. Verify: a test at the terminal and executable seams.
+- [ ] AC3 Given `maxEffortLevel`, when a level above it comes from any source, `auto`, `unset` and a number in the variable included, then the request carries the cap and no notice is shown. Verify: a test at the terminal and executable seams.
 - [ ] AC4 Given only the comparator's `CLAUDE_CODE_EFFORT_LEVEL` set, then the level is the Model's own. Verify: a test at the terminal seam.
-- [ ] AC5 The ledger rows of R35 and R37 name the new tests as proof and have no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 Given a Combo whose targets all name one Provider and Model, when the shell is launched with `--effort` or `/effort <level>` is submitted, then the level applies to each request of the Combo, as `--effort` does in print mode. Given a Combo of several Models, then both are refused with the line that ADR 0062 (amended 2026-12-20) gives the option, and no request is sent. Verify: a test at the terminal seam with two loopback accounts.
+- [ ] AC6 The ledger rows of R35 and R37 name the new tests as proof and have no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

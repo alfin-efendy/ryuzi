@@ -41,6 +41,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `permissions.blockReadsOutsideWorkingDirectories` | setting-key | chunk-w5hzhzjk.js: ",blockReadsOutsideWorkingDirectories:M().optional().describe('Refuse file-tool reads" | R45 |
 | `permissions.blockWritesOutsideWorkingDirectories` | setting-key | chunk-w5hzhzjk.js: ",blockWritesOutsideWorkingDirectories:M().optional().describe("Refuse file-tool writes" | R45 |
 | `permissions.deny` | setting-key | chunk-w5hzhzjk.js: ",deny:P(mo()).optional().describe("List of permission rules for denied" | R15 |
+| `permissions.webFetchAllowRulesSkipAsk` | setting-key | strings 2.1.358: "webFetchAllowRulesSkipAsk" | R52 |
 | `permissions.workingDirectoriesAsGiven` | setting-key | chunk-w5hzhzjk.js: ",workingDirectoriesAsGiven:P(n().catch("")).optional().catch(void 0).describe("For the" | R46 |
 | `permissions.workingDirectoriesExclude` | setting-key | chunk-w5hzhzjk.js: ",workingDirectoriesExclude:P(n().catch("")).optional().catch(void 0).describe('For the" | R46 |
 | `policyHelper` | setting-key | chunk-w5hzhzjk.js: ",policyHelper:()=>a(pn().optional(),(l)=>l&&typeof" | R29 |
@@ -58,6 +59,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MANAGED_SETTINGS_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MANAGED_SETTINGS_PATH:()=>Zp" | R27 |
 | `CLAUDE_CODE_REMOTE_SETTINGS_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE_SETTINGS_PATH:()=>GU" | R31 |
 | `CLAUDE_CODE_REMOTE_SETTINGS_POLL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE_SETTINGS_POLL_MS:()=>hN" | R31 |
+| `CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP` | env-var | strings 2.1.358: "CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP" | R50 |
 | `CLAUDE_CODE_RESTRICTED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESTRICTED:()=>ix" | R8 |
 | `CLAUDE_CODE_SAFE_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SAFE_MODE:()=>Fx" | R7 |
 | `CLAUDE_CODE_STOP_ON_UNUSABLE_PROFILE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STOP_ON_UNUSABLE_PROFILE:()=>bA" | R48 |
@@ -66,6 +68,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Adding a new directory:` | other | chunk-wzsfm6gq.js: "r?"Adding a new directory:":"Moving to a" | R43 |
 | `Claude Code didn't start because this folder isn't trusted.` | other | chunk-8znqvxxq.js: "Claude Code didn't start because this folder isn't trusted." | R33 |
 | `Claude requested permissions to use` | other | chunk-jr8btpsj.js: "Claude requested permissions to use" | R15 |
+| `CLAUDE_CONFIG_DIR needs a full path` | other | strings 2.1.358: "CLAUDE_CONFIG_DIR needs a full path. With ~, each project gets its own config" | R2 |
 | `Couldn't save this change to` | other | chunk-jr8btpsj.js: "Couldn't save this change to ${A.join(" and ")}, so it may stop" | R25 |
 | `Exit and fix manually` | other | chunk-pvzsm34x.js: "{label:"Exit and fix manually",value:"exit"},{label:"Continue without these" | R12 |
 | `hasTrustDialogAccepted` | other | chunk-48dbct1s.js: "disabledMcpjsonServers:[],hasTrustDialogAccepted:!1,hasClaudeMdExternalIncludesApproved:!1" | R33 |
@@ -73,8 +76,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `localSettingsSeenGitTracked` | other | chunk-hsgr4623.js: "return _e().projects?.[zGe()]?.localSettingsSeenGitTracked===!0}function W(e){let" | R39 |
 | `managed-settings.d` | other | chunk-008htpm2.js: "let r=d(n,"managed-settings.d"),a=await w(r,{withFileTypes:!0}).catch(e);if(typeof" | R27 |
 | `managed-settings.json` | other | chunk-2bzq81y4.js: "hklm:"the HKLM policy key",file:"managed-settings.json"};function Qt(e,n,o){let" | R27 |
+| `MCP rules do not support patterns in parentheses` | other | chunk-w5hzhzjk.js: "MCP rules do not support patterns in parentheses" | R20 |
 | `never matches` | other | chunk-cw4tx8gp.js: "rule ${xn(u.ruleValue)} never matches${f===io?"":" | R20 |
 | `Settings Error` | other | chunk-pvzsm34x.js: "const k=t?"Settings Error":"Settings Warning",S=t?d:n;let" | R12 |
+| `Settings Warning` | other | chunk-pvzsm34x.js: "const k=t?"Settings Error":"Settings Warning"" | R12 |
 | `Started without --add-dir` | other | chunk-95501bc6.js: "Started without --add-dir ${P0(Zdt()??"")}" | R42 |
 | `the HKLM policy key` | other | chunk-2bzq81y4.js: "plist:"the managed preferences plist",hklm:"the HKLM policy" | R27 |
 | `These settings did not load, so nothing in them is in effect` | other | chunk-jweyq8hm.js: "These settings did not load, so nothing in them is in effect," | R10 |
@@ -82,8 +87,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `this workspace has not been trusted` | other | chunk-hsgr4623.js: "this workspace has not been trusted. Run Claude Code interactively here once" | R36 |
 | `to let it run without asking` | other | chunk-zd8df33b.js: "to .claude/settings.local.json to let it run without" | R21 |
 | `Tool names must start with uppercase` | other | chunk-w5hzhzjk.js: "error:"Tool names must start with uppercase",suggestion:" | R20 |
+| `Trust this repository?` | other | strings 2.1.358: "Trust this repository?" | R33 |
+| `use an exact value` | other | chunk-w5hzhzjk.js: "allows any command at the * in its value \xB7 use an exact value" | R20 |
 | `Where should this rule be saved?` | other | chunk-tghfrfc6.js: ""Where should this rule be saved?":"Where should these" | R24 |
 | `Yes, I trust this folder and its repository` | other | chunk-8znqvxxq.js: "ge="Yes, I trust this folder and its repository";function" | R34 |
+| `You haven't trusted the repository at` | other | strings 2.1.358: "You haven't trusted the repository at" | R51 |
 
 ## Completeness
 
@@ -100,6 +108,8 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `message-subtype`: 83 type and subtype pairs and 5 result variants. None is F09's; they are F01's.
 - `control-subtype`: 111 and 177. None is F09's; they belong to F11, which cites the permission-rule and settings requests from its own rows.
 - `other`: the managed settings file, folder and policy key names, the settings error dialog and its print notice, the problem message forms, the trust dialog strings and record, the untrusted notices, the tracked-local-file record, the rule validation strings, the panel's save question and warning, the `/add-dir` dialog and notice, the git excludes path and the allow-rule hint, read in the chunks named in their rows.
+
+The changes up to 2.1.358 were read on 2027-01-01 (product-parity/D50): the 29 changelog entries of this family and the strings of the executable. New names with a row above: `permissions.webFetchAllowRulesSkipAsk` and `CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP`, and the texts of the new dialog and warnings. No name of this family that 2.1.337 has is missing from the strings of 2.1.358; the item `".config","git","ignore"` is a piece of source code and not a name. The text "MCP rules do not support patterns in parentheses" is missing, as R49 explains.
 
 Not reached:
 

@@ -44,13 +44,14 @@ Produces (exact, because no other ticket builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 Given the "unknownId" case of `tests/fixtures/selection/print-model-alias-and-unknown.json`, when Ryuzi runs `-p --model` at the Anthropic Provider with an ID for which `compaction_limits` only assumes a window, then stderr holds the line `Ryuzi doesn't recognize the model "<id>", so it assumes a context window of 1m tokens. Update Ryuzi, or set RYUZI_MAX_CONTEXT_TOKENS to its real window.` and a second line that starts with `[ryuzi:unrecognized_model]` and carries the recorded JSON object, the request carries the ID unchanged, and stdout and the exit status equal the recording. The first line names the variable where the recorded one names a page of the vendor's manual (ADR 0003, ADR 0023). Given an ID near a known one, then the first line is the "Did you mean" form of the recording. Given another Provider, then neither line is written. Verify: a test at the executable seam compares the fixture, one case per form.
-- [ ] AC2 Given `RYUZI_DISABLE_1M_CONTEXT` set, when a Model with the 1M window runs, then the window is the recorded smaller one. Given only `CLAUDE_CODE_DISABLE_1M_CONTEXT` set, then the window stays as it was, because Ryuzi never reads `CLAUDE_*` variables (ADR 0004). Verify: a test at the executable seam, after the reference's behaviour is recorded as a fixture by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder.
+- [ ] AC2 Given `RYUZI_DISABLE_1M_CONTEXT` set, when a Model with the 1M window runs, then the window is the recorded smaller one. Given only `CLAUDE_CODE_DISABLE_1M_CONTEXT` set, then the window stays as it was, because Ryuzi never reads `CLAUDE_*` variables (ADR 0004). Verify: a test at the executable seam, after the reference's behaviour is recorded as a fixture by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, in print mode and in the shell at 120x40.
 - [ ] AC3 Given `RYUZI_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT`, then the run behaves as recorded for the same unknown ID. Given `RYUZI_MAX_CONTEXT_TOKENS` set to a positive number, then the two lines are written or left out as the recording of `CLAUDE_CODE_MAX_CONTEXT_TOKENS` shows. Verify: a test at the executable seam, after the same recording, which also holds the "Did you mean" form.
-- [ ] AC4 The ledger row of R30 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Given the shell instead of print mode, when it runs with the unknown ID, then the notice is drawn as the row that the recording of AC2 holds for the shell (`chunk-dwrsmw7f.js`, `M`), once, and with `RYUZI_MAX_CONTEXT_TOKENS` set as the recording shows. Verify: a test at the terminal seam, 120x40, compares the fixture.
+- [ ] AC5 The ledger row of R30 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. The row of AC4 is observed at AS2.
 
 ## Scope
 

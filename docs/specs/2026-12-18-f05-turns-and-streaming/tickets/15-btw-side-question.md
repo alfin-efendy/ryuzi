@@ -23,15 +23,15 @@ pr: ""
 
 ## Why
 
-Ryuzi lists the command with no effect. `tests/fixtures/terminal/composer-btw-120x40.json` (an F02 fixture) records a question asked while a Turn is held and one asked while none runs. Nothing records `/btw` with no question. Spec: f05-turns-and-streaming R21.
+Ryuzi lists the command with no effect. `tests/fixtures/terminal/composer-btw-120x40.json` (an F02 fixture) records a question asked while a Turn is held and one asked while none runs. Nothing records `/btw` with no question. Since 2.1.339 the side request is cached for the time that `promptCacheTtl` names and not for the one of `subagentPromptCacheTtl`, which made the next message pay for the whole conversation again (changelog 2.1.339). Spec: f05-turns-and-streaming R21.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 - `tests/fixtures/terminal/composer-btw-120x40.json` (existing).
-Produces (exact):
-- Nothing that another ticket builds on.
+Produces (exact, because 30 builds on it):
+- The panel of a side question with its question, its answer and Esc
 
 ## Acceptance criteria
 
@@ -40,7 +40,8 @@ Produces (exact):
 - [ ] AC3 Given run 1 of the same fixture, when `/btw side note SIGMA` is sent with no Turn running, then the panel shows the question and `BTW_SIGMA_REPLY`, and Esc closes it and leaves an empty composer. Verify: a test at the interactive seam compares the fixture.
 - [ ] AC4 Given both runs, then the main Turn is neither interrupted nor changed: the main request `Hold on.` carries no side exchange, and the session records hold `Hold on.` and `MAIN_TURN_DONE` only. Each side request equals the fixture's `expected.requests` (run 2) or `negativePath.requests` (run 1) by model, stream flag, roles, order and functional text, with the question's text block after a reminder text block. Verify: the same test compares the requests the mock Provider received and reads the session records.
 - [ ] AC5 Given the cases of AC1, then the frames equal the recording. Verify: a test at the interactive seam compares the new fixture.
-- [ ] AC6 The ledger row of R21 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 Given `promptCacheTtl` at `1h` and `subagentPromptCacheTtl` at `5m`, and the other way round, then the cache marks of the side request carry the lifetime of `promptCacheTtl`, at the same places as the main request's. Verify: a test at the recording endpoint compares the `cache_control` members of both requests.
+- [ ] AC7 The ledger row of R21 in `ledger.md` names the new tests as proof, and its only gap is the panel's other keys (30). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -56,7 +57,7 @@ Rows are compared as the fixture's `normalizations` say. The footer's mode label
 
 Owns: turn/btw.
 Touches shared: the command list (one entry loses its no-effect mark).
-Out of scope: how the command list shows it (F03). The hint row at the foot of the panel and the keys it names, `c` to copy, `f` to fork, `x` to clear history and ⇧←/→ to browse: the recording shows the hints but no effect of the keys, and R21 names none of them, so this ticket draws only the question, the answer and the key `Esc` that closes the panel.
+Out of scope: how the command list shows it (F03). The hint row at the foot of the panel and the keys it names, `c` to copy, `f` to fork, `x` to clear history and ⇧←/→ to browse, belong to 30. This ticket draws the question, the answer and the key `Esc` that closes the panel.
 
 ## Hints (may be stale)
 

@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The hosted and remote capabilities write their `system` records (`bridge_state`, `bridge_status`, `cloud_session_delta`, `cloud_session_status`, `mirror_error`, `code_change_published`, `feedback_draft_queued`, `voice_call_talk`, and `upgrade_relay_marker`, which the surface list also gives to R39), and the remote I/O transport writes `keep_alive` records. Demo path: none until the hosts spec of the server and web-app phase exists.
+The hosted and remote capabilities write their `system` records (`bridge_state`, `bridge_status`, `cloud_session_delta`, `cloud_session_status`, `mirror_error`, `code_change_published`, `feedback_draft_queued`, `voice_call_talk` and `upgrade_relay_marker`; the records of a remote worker and its turns, `permission_check_status`, `late_allow_not_run`, `inherited_asks_settled`, `file_attachments_missing`, `turn_starting`, `turn_began_before_init`, `ready_idle`, `turn_handoff_available`, `post_turn_summary`, `worker_shutting_down` and `tool_host_result`; and every `ui_*` record except the local `ui_invalidate`), and the remote I/O transport writes `keep_alive` records. Demo path: none until the hosts spec of the server and web-app phase exists.
 
 ## Why
 
@@ -29,7 +29,7 @@ Both rows are deferred to the server and web-app phase by ADR 0076 (product-pari
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 25 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

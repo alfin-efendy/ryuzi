@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, when these cases run, then the screen rows and the requests are recorded in a new fixture. The cases are, interactive at 120x40, `/compact` in a new Session, `/compact` after one finished Turn, and `/compact` after two Turns whose summary request the mock answers with an HTTP error that the reference does not retry. The same three run in print mode with `-p "/compact"`. Then `/compact` runs in both modes with `DISABLE_COMPACT` set to `1`. Verify: the new fixture tests/fixtures/context/compact-messages-120x40.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, when these cases run, then the screen rows and the requests are recorded in a new fixture. The cases are, interactive at 120x40, `/compact` in a new Session, `/compact` after one finished Turn, `/compact` after two Turns whose summary request the mock answers with an HTTP error that the reference does not retry, `/compact` whose held summary is ended with Esc, `/compact` whose summary request and every shorter one is refused as too long, and the same with a picture in the history and a refusal for its size. The first three run in print mode too, with `-p "/compact"`. Then `/compact` runs in both modes with `DISABLE_COMPACT` set to `1`. Verify: the new fixture tests/fixtures/context/compact-messages-120x40.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then each message equals the recording character for character, and the history sent in the next request is the history before the command. Verify: a test at the shell seam compares the fixture, and one at the executable seam compares the print cases.
 - [ ] AC3 Given `DISABLE_COMPACT` set to `1`, when `/compact` runs, then the command is disabled as recorded in both modes. Verify: the same tests.
 - [ ] AC4 The ledger row of R36 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
@@ -45,7 +45,7 @@ The shell at AS2 of the root spec on conhost at 120x40 (ADR 0001), observed thro
 
 ## Edge cases to pin
 
-- The two messages are `Not enough messages to compact.` and the text that follows `Error during compaction: ` (static reading, chunk-apeq4vjx.js and chunk-ctb1vsm8.js). The recording gives the whole screen text around them.
+- The messages are, by static reading of chunk-apeq4vjx.js, chunk-ctb1vsm8.js and chunk-64zqw1hy.js: `No messages to compact` in a Session without messages, `Not enough messages to compact.`, the text that follows `Error during compaction: `, `Compaction canceled.` after Esc, `Compaction failed · conversation could not be reduced below the context limit` and `Compaction failed · attached media exceeds size limits`. The recording gives the whole screen text around them, and a message that no case reaches is named in the fixture's coverage.
 - `DISABLE_COMPACT` has no `CLAUDE_` prefix, so Ryuzi reads it under that name (ADR 0004). Whether it also stops automatic compaction is recorded by 24, not here.
 
 ## Scope

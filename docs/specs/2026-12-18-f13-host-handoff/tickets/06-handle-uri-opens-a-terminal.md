@@ -61,7 +61,7 @@ The executable at AS1 of the root spec: argv, pipes, an isolated profile and a s
 
 Owns: deep-link/launch.
 Touches shared: the root parser (the option is found in argv before the parser runs, as the reference does).
-Out of scope: the registration (05), what the launched Session does with its launch options (07), the draft the link fills (F02, f02/R51), an `install-plugin` link (its parse and the `/plugin install` text it builds have no row in the F13 or F10 spec yet, so this ticket builds nothing for it), and the update of `githubRepoPaths`, which the reference makes when a Session starts in a GitHub repository (no spec row owns it; AC7 only reads the key).
+Out of scope: the registration (05), what the launched Session does with its launch options (07), the draft the link fills (F02, f02/R51), an `install-plugin` link (09; until then it is answered as an unknown action), and the update of `githubRepoPaths`, which the reference makes when a Session starts in a GitHub repository (10; AC7 only reads the key).
 
 ## Hints (may be stale)
 

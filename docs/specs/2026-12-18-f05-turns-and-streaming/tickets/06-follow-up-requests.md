@@ -49,7 +49,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: turn/follow-up.
 Touches shared: the request builder (the output limit).
-Out of scope: the stop reasons that need no follow-up, the shape of the records (F01), and the shape of the session records that a follow-up leaves (F06), though request 4 of AC2 must carry what they hold.
+Out of scope: the continuation of a reply with text or a call that the output limit cut (29): the recording of AC4 holds it, and until 29 lands AC5 compares the message alone; the stop reasons that need no follow-up, the shape of the records (F01), and the shape of the session records that a follow-up leaves (F06), though request 4 of AC2 must carry what they hold.
 
 ## Hints (may be stale)
 

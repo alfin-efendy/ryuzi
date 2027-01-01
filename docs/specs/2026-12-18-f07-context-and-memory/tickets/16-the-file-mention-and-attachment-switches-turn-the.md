@@ -39,7 +39,7 @@ Produces (exact, because no other ticket builds on it):
 - [ ] AC2 Given the pinned reference build run offline in the interactive shell at 120x40, when a second prompt that mentions an existing file is typed while the first Turn runs (its reply held with `b2.held`), under the cases (a) to (d) of AC1, then the observations are recorded in the new fixture tests/fixtures/context/attachment-switches-queued-120x40.json. Each case records the request that delivers the queued message. Verify: the file exists with the members named in AC1, and `make docs-check` exits 0.
 - [ ] AC3 Given the first fixture, when Ryuzi runs the same cases with `RYUZI_` names in place of `CLAUDE_CODE_` (ADR 0004), then the `Read` call and result of the mention are present or absent as recorded, and the other blocks of the first user message equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 Given the second fixture, when Ryuzi runs the same cases, then the queued message's request carries or lacks its attachments as recorded. Verify: a test at the shell seam (AS2) compares the fixture.
-- [ ] AC5 The ledger row of R26 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 The ledger row of R26 in `ledger.md` names the new tests as proof. Its state is `delivered` when the recordings show that `CLAUDE_CODE_DISABLE_ATTACHMENTS` removes nothing but these attachments. Otherwise it is `partial`, and the gap names each other kind that goes and the family that owns it. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -49,7 +49,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: context/attachment-switches.
 Touches shared: none.
-Out of scope: queueing messages (F02). The attachments of other kinds that `RYUZI_DISABLE_ATTACHMENTS` also removes in the reference, such as the task budget reminder (F05): a recording that shows one is named in the pull request and not built here.
+Out of scope: queueing messages (F02). The attachments of other kinds that `RYUZI_DISABLE_ATTACHMENTS` also removes in the reference, such as the task budget reminder (F05). The reference returns before it builds any attachment (chunk-apeq4vjx.js, `CLAUDE_CODE_DISABLE_ATTACHMENTS`), so more kinds may go. A recording that shows one puts it into the gap of AC5, and it is not built here.
 
 ## Hints (may be stale)
 

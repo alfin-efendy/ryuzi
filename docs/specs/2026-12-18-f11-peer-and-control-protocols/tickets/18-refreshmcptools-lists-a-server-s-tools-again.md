@@ -42,13 +42,13 @@ Produces:
 
 ## Test seam
 
-AS5 of the root spec: a controlled peer, observed through the requests it receives and the records Ryuzi writes. The tool's description is Ryuzi's own wording (ADR 0025): its name `RefreshMcpTools`, its input key `server` (optional, a string) and the keys and values of its report are compared, and the short result texts are compared verbatim. `tools/mcp-peer` in HTTP mode changes its tools after a chosen call (`--list-changed-at` with `--tools-after-change`) and does not declare `listChanged` unless `--declare-list-changed` is given, which fits this ticket.
+AS5 of the root spec: a controlled peer, observed through the requests it receives and the records Ryuzi writes. The tool's description is Ryuzi's own wording (ADR 0025): its name `RefreshMcpTools`, its input key `server` (optional, a string) and the keys and values of its report are compared, and the short result texts are compared verbatim. `tools/mcp-peer` in HTTP mode changes its tools after a chosen call (`--list-changed-at` with `--tools-after-change`) and sends `notifications/tools/list_changed`, which the reference follows also from a server that did not declare it (2.1.346, ticket 49). With `--no-get-stream` no stream is open, so the notification reaches nobody, which fits this ticket.
 
 ## Scope
 
 Owns: mcp/refresh-tool.
 Touches shared: none.
-Out of scope: `notifications/tools/list_changed` (delivered, R13).
+Out of scope: `notifications/tools/list_changed` (49, R13).
 
 ## Hints (may be stale)
 

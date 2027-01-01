@@ -38,7 +38,8 @@ Produces (exact):
 - [ ] AC1 The reference's behaviour for `--task-budget` with a valid value, with zero, with a negative value, with a decimal and with a non-number is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. The fixture records, for a valid value, the budget member of each request of a Turn that uses a tool (the request body and the `anthropic-beta` header), and for an invalid value the stderr bytes, the exit status and that no request is sent. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a valid value, when a print Turn that uses one tool sends its two requests, then each request carries the recorded budget member (the reference builds it as `output_config.task_budget` with `type` `tokens` and `total` the value) and the recorded `anthropic-beta` value that goes with it. Verify: a test at the executable seam compares the fixture against the requests the mock Provider received.
 - [ ] AC3 Given an invalid value, then stderr and the exit status equal the recording, and the refusal is raised before any request. Verify: a test at the executable seam compares the fixture.
-- [ ] AC4 The ledger row of R40 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Given a Turn whose Provider is not Anthropic, or a Combo that holds one, then the option is refused before any request with one stderr line that names the option and the Provider, and the exit status is 1, because that API has no such member and an option is never reported as applied when it is not. Verify: a test at the executable seam with a mock OpenAI Provider and one with a Combo.
+- [ ] AC5 The ledger row of R40 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -48,7 +49,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: turn/task-budget.
 Touches shared: the root parser (one hidden option becomes real) and the request builder (one field).
-Out of scope: `--max-budget-usd` (delivered), and the behaviour of a Turn on a Provider other than Anthropic, whose API has no such member: that case waits for the owner and is not decided here.
+Out of scope: `--max-budget-usd` (delivered).
 
 ## Hints (may be stale)
 

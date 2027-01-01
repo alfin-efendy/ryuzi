@@ -22,6 +22,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `project purge` | subcommand | chunk-sk23fbq3.js: "The old name still works for now." | R21 |
 | `purge` | subcommand | chunk-sk23fbq3.js: "o.command("purge [path]",{hidden:g})" | R21 |
 | `update` | subcommand | chunk-sk23fbq3.js: "s.command("update").alias("upgrade").description("Check for updates and install if available;" | R15 |
+| `/changelog` | slash-command | changelog 2.1.345: "Changed `/release-notes` to `/changelog`, which shows what's new since your last update" | R19 |
 | `/doctor` | slash-command | chunk-q28p4etq.js: "Health-check your setup and fix issues: installation, unused extensions" | R11 |
 | `/heapdump` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"heapdump",description:"Dump the JS heap to the Desktop;" | R12 |
 | `/import` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"import",description:"Import config from another AI coding agent"" | R26 |
@@ -46,6 +47,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ENABLE_LOCKLESS_UPDATES` | env-var | chunk-gw03y702.js: "ENABLE_LOCKLESS_UPDATES:()=>" | R25 |
 | `ENABLE_PID_BASED_VERSION_LOCKING` | env-var | chunk-gw03y702.js: "ENABLE_PID_BASED_VERSION_LOCKING:()=>" | R25 |
 | `/checkup` | other | chunk-qz62vwve.js: "var pBo={name:"doctor",aliases:["checkup"]}" | R11 |
+| `/changelog --json` | other | strings 2.1.358: "Add a word to narrow the search, or --json to list them all." | R19 |
+| `/doctor prompt-audit` | other | changelog 2.1.354: "Improved `/doctor prompt-audit` to check saved memories and find writing-style rules" | R11 |
 | `API connectivity` | other | chunk-4kzdaxvx.js: ""API connectivity",...C??["- Not tested: an internal error stopped this test"]" | R8 |
 | `API provider: (chosen by your organization)` | other | chunk-4kzdaxvx.js: "API provider: ${VSt(m)} (chosen by your organization)" | R10 |
 | `Another Claude process is running.` | other | chunk-4mkdnxwh.js: "Another Claude process${a} is running. Try again in a moment." | R15 |
@@ -53,6 +56,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Auto-updates:` | other | chunk-4kzdaxvx.js: "Auto-updates: ${a.packageManager?"Managed by package manager":p(a.autoUpdates)}" | R7 |
 | `Claude Code doctor` | other | chunk-4kzdaxvx.js: "c=["Claude Code doctor",""" | R1 |
 | `Claude Code successfully installed!` | other | chunk-ke89sfnf.js: "children:"Claude Code successfully installed!"" | R14 |
+| `Claude in Chrome` | other | changelog 2.1.353: "Added a Claude in Chrome section to `claude doctor`" | R10 |
 | `Commit:` | other | chunk-4kzdaxvx.js: "GIT_SHA?[`Commit: ${" | R6 |
 | `Config install method:` | other | chunk-4kzdaxvx.js: "Config install method: ${p(a.configInstallMethod)}" | R7 |
 | `Couldn't update because claude.exe is in use.` | other | chunk-4mkdnxwh.js: "n't update because claude.exe is in use. Close other Claude Code sessions" | R15 |
@@ -65,6 +69,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Managed settings (remote)` | other | chunk-4kzdaxvx.js: "Managed settings (remote): ${p(NCo(h))}" | R9 |
 | `Managed settings (cached)` | other | chunk-4kzdaxvx.js: "Managed settings (cached): ${p(S)}" | R9 |
 | `Managed settings (fetched)` | other | chunk-4kzdaxvx.js: "Managed settings (fetched): ${p(i)}" | R9 |
+| `Memory used by macOS's file-watching service (fseventsd):` | other | strings 2.1.358: "Memory used by macOS's file-watching service (fseventsd):" | R28 |
 | `Multiple installations found` | other | chunk-4kzdaxvx.js: "yellow(iy("Multiple installations found",""))" | R7 |
 | `No installation issues found.` | other | chunk-4kzdaxvx.js: "UM("No installation issues found.",""))" | R2 |
 | `Organization policy` | other | chunk-4kzdaxvx.js: "Organization policy: ${p(Vps(Kps()))}" | R10 |
@@ -75,6 +80,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Remote Control` | other | chunk-4kzdaxvx.js: "c.push("","Remote Control")" | R10 |
 | `Running:` | other | chunk-4kzdaxvx.js: "Running: ${a.installationType} (${a.version})" | R6 |
 | `Search:` | other | chunk-4kzdaxvx.js: "Search: ${a.ripgrepStatus.working?"OK":"Not working"}" | R6 |
+| `Shell start, without startup files:` | other | strings 2.1.358: "Shell start, without startup files:" | R27 |
 | `Suggested fix:` | other | chunk-4kzdaxvx.js: "  Suggested fix: ${p(i.suggestion)}" | R2 |
 | `The update target is capped at` | other | chunk-4mkdnxwh.js: "The update target is capped at ${n} by a server-side version policy" | R15 |
 | `Updates are disabled by your administrator.` | other | chunk-4mkdnxwh.js: "Updates are disabled by your administrator. Contact your IT team to get the latest version." | R15 |
@@ -99,6 +105,8 @@ Searched on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, 
 - `message-subtype`: 83 type and subtype pairs and 5 result variants. All are F01's.
 - `control-subtype`: 111 and 177. None is F15's: `submit_feedback` and `submit_survey_feedback` are F11's.
 - `other`: the `doctor` report's header, section titles and line labels (`chunk-4kzdaxvx.js`), the alias of `/doctor` (`chunk-qz62vwve.js`), the update messages (`chunk-4mkdnxwh.js`), the install success line (`chunk-ke89sfnf.js`), the version-limit messages (`chunk-0ky9nj1r.js`) the import refusal (`chunk-apeq4vjx.js`), and the commit, `Suggested fix:` and managed settings lines of the report added by the verification, read in the chunks named in their rows.
+
+Up to 2.1.358, on 2027-01-01 (product-parity/D50): the changelog entries of the family were read, and its names were searched in the strings of the two executables. That added `/changelog`, `/changelog --json`, `/doctor prompt-audit`, `Claude in Chrome`, `Shell start, without startup files:` and `Memory used by macOS's file-watching service (fseventsd):`. Names that are joined at run time, as `Another Claude process is running.`, cannot be searched in the strings of 2.1.358 and count as unchanged.
 
 Not reached:
 

@@ -44,11 +44,24 @@ Produces (exact, because 20 builds on it):
 
 AS1 and AS2 of the root spec: print runs against the mock Provider, observed through the result texts, the request bodies and the files left on disk, and the shell in a pseudo-console at 120x40 with keys in and the cell grid out.
 
+## Edge cases to pin
+
+These cases hold whatever the answers to the open questions are. AC1 records the ones that the harness can show.
+
+- The keys of the `sandbox` object that the surface list names, one by one, among them `network`, `filesystem`, `credentials`, `excludedCommands`, `ignoreViolations` and `windows.backend`. Most of them act on macOS and Linux only, and the recording says which act on Windows.
+- The variables of R46, such as `CLAUDE_CODE_SANDBOXED` and `IS_SANDBOX`, which tell a command or the start that a sandbox is there. The strings of 2.1.358 no longer hold `SANDBOX_OFFICE_PDF_DIR` and `SANDBOX_OFFICE_PDF_SEND`; a run confirms it.
+- 2.1.345: the sandbox is looked for as `@anthropic-ai/sandbox-runtime` on the `PATH`.
+- 2.1.345: an invalid value in a managed `sandbox` object is no longer ignored, and can restrict commands or stop the start. This needs the managed source of f09-settings-and-policy/26.
+- 2.1.345: with the managed key `sandbox.allowManagedExcludedCommandsOnly`, only an administrator can exclude commands from the sandbox.
+- 2.1.339: behind a company proxy and with the sandbox on, an HTTP hook goes the sandbox's way, and its host has to stand in `sandbox.network.allowedDomains`.
+- 2.1.349: a sandboxed Monitor command follows Bash's permission rules and no longer asks every time when `sandbox.autoAllowBashIfSandboxed` is on.
+- 2.1.341 adds `sandbox.credentials.preset`, 2.1.346 `sandbox.allowNewRepositories` and 2.1.352 `sandbox.network.allowLocalPorts`. The last two are for macOS.
+
 ## Scope
 
 Owns: sandbox/run.
 Touches shared: the Bash and PowerShell tools.
-Out of scope: `/sandbox` and the `sandbox` subcommands (20), and `edit-sandbox-settings` (25).
+Out of scope: the start that refuses without a sandbox (38), the prompt about a blocked site or path (39), `/sandbox` and the `sandbox` subcommands (20), and `edit-sandbox-settings` (25).
 
 ## Open questions
 

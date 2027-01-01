@@ -52,6 +52,7 @@ The executable at AS1 of the root spec, run inside the container image: print ru
 - A limit equal to the running version, and the empty range.
 - A version string with a `v` prefix or with two parts only: the recording says whether it is valid.
 - The message names the limit as written in the file.
+- A running version that is no valid version, as a development build can have: the reference skips both checks (`chunk-0ky9nj1r.js`, `l`), and so does Ryuzi. A unit test holds this.
 - The message is shown to the user and is not sent to a Provider, so ADR 0025's own-wording rule does not apply and the words are compared as recorded.
 
 ## Scope

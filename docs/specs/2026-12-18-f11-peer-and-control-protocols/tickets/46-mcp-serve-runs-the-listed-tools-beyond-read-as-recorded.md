@@ -31,7 +31,7 @@ Consumes (exists at this ticket's base):
 - The stdio MCP server of `ryuzi mcp serve` (from 30).
 - The built-in tools that Ryuzi runs for a Provider, with their permission checks (existing).
 - `tests/fixtures/protocols/mcp-serve-stdio.json` and its test `mcp_serve_stdio` (existing).
-Produces (exact, because the ten tools Ryuzi does not build yet are compared against it once their tickets build them):
+Produces (exact, because ticket 47 compares the other ten tools against it):
 - tests/fixtures/protocols/mcp-serve-stdio-tool-calls.json: one case for each of the 23 tools other than Read. Each case holds the request lines, the answer lines, the requests the mock Provider received, stderr, the exit status, the processes left after exit and the directory entries after exit. A case that the harness cannot run is listed under the member `notRecorded` with its reason.
 
 ## Acceptance criteria
@@ -42,7 +42,7 @@ Produces (exact, because the ten tools Ryuzi does not build yet are compared aga
 - [ ] AC4 Given a `"tools/call"` of Bash, Monitor or TaskStop, then the answer line, the workspace's files after exit and the processes left after exit equal the recording, with no allow rule and, where the fixture has the case, with a rule that allows the call. Verify: a test at AS5 compares the fixture's cases for the three tools.
 - [ ] AC5 Given a `"tools/call"` of Agent or WebFetch (WebSearch is AC8), then the functional part of the answer line equals the recording, and the requests the mock Provider receives equal the recording in model, tool names, roles and `tool_result` contents. The prose of a request (a system prompt, a tool description, the summarizing instruction of WebFetch) is Ryuzi's own wording and is compared by the facts it carries (ADR 0025, ADR 0079). WebFetch sends no request to a domain-check service (ADR 0042). Verify: a test at AS5 compares the fixture's cases and the mock Provider's requests for the two tools.
 - [ ] AC6 Given a `"tools/call"` of Skill or ToolSearch, then the answer line equals the recording where it holds names, ids, paths and counts, and carries the same facts where it holds a tool's description or guidance prose (ADR 0025, ADR 0079). Verify: a test at AS5 compares the fixture's Skill and ToolSearch cases.
-- [ ] AC7 The ledger row of R36 in `ledger.md` lists the new tests as proof. Its gap names only the tools of AC1 that Ryuzi does not build yet, each with the ticket that builds it, and the cases the fixture lists as not recorded. Its ticket cell moves to `f11-peer-and-control-protocols/47`. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC7 The ledger row of R36 in `ledger.md` lists the new tests as proof. Its gap names only the ten tools of ticket 47, what ticket 62 builds, and the cases the fixture lists as not recorded. Its ticket cell moves to `f11-peer-and-control-protocols/47`. Verify: `make docs-check` prints no failure for the family folder's ledger.
 - [ ] AC8 Given a `"tools/call"` of WebSearch with a WebSearch allow rule and a loopback double of the search service at `RYUZI_EXA_URL` that returns the results of the recording's search, then the answer carries the same result text and the same public links as the recording, and the mock Provider receives no request for the search. Without a WebSearch allow rule, the call is refused and nothing is sent (ADR 0057, ADR 0053). Verify: a test at AS5 compares the result text and links of the fixture's WebSearch case, and checks the mock Provider's request log and the double's request log.
 - [ ] AC9 Given a `"tools/call"` before `initialize`, or one whose arguments do not match the tool's input schema, then the answer line equals the recording. Verify: a test at AS5 compares the fixture's cases.
 
@@ -63,7 +63,8 @@ AS5 of the root spec: a second client drives `ryuzi mcp serve` over stdio, as `m
 Owns: mcp/serve-stdio.
 Touches shared: the dispatch of the built-in tools (called, not changed), and the `"tools/list"` entries of the tools that now run.
 Out of scope:
-- Building the ten tools Ryuzi lacks: ReportFindings (f08-actions-and-tools/21), ListAgents and SendMessage (f12-background-and-delegated-work/09), EnterWorktree and ExitWorktree (f12-background-and-delegated-work/25), Workflow (f12-background-and-delegated-work/30), CronCreate, CronDelete and CronList (f12-background-and-delegated-work/33), and ScheduleWakeup (f12-background-and-delegated-work/34).
+- Running the other ten tools (47). Nine of them exist in Ryuzi by now: ListAgents, SendMessage, EnterWorktree, ExitWorktree, Workflow, CronCreate, CronDelete, CronList and ScheduleWakeup. ReportFindings is built by f08-actions-and-tools/21.
+- A folder that is not trusted, and the options of `mcp serve` (62).
 - Read's inputs other than `file_path`.
 - The comparator's descriptions, schemas and metadata keys in `"tools/list"`: they are bundled assets, not recorded, and the descriptions are Ryuzi's own (ADR 0025).
 - HTTP and `--result-format` (31).

@@ -18,7 +18,7 @@ tracker_url: ""
 
 ## Outcome
 
-A maintainer finds, for the one open requirement of F14 (the export of OpenTelemetry data), one ticket that builds it, for every deferred requirement a draft story that holds it until Ryuzi's own hosts exist, and for the family's success criteria the record that they hold. Demo path: `tickets.mjs plan --list` on this folder shows every requirement that is not withdrawn covered.
+A maintainer finds, for the one open requirement of F14 (the export of OpenTelemetry data), the three tickets that build it, for every deferred requirement a draft story that holds it until Ryuzi's own hosts exist, and for the family's success criteria the record that they hold. Demo path: `tickets.mjs plan --list` on this folder shows every requirement that is not withdrawn covered.
 
 ## Why
 
@@ -41,10 +41,13 @@ The open work of the family, cut from its approved spec. Spec: f14-hosted-capabi
 | Wave | Ticket | Type | Blocked by | Size | Risk | Gate |
 |---|---|---|---|---|---|---|
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
-| 1 | 02 Export OpenTelemetry data to the user's own collector | story | none | M | medium | review |
+| 1 | 02 Metrics, logs and traces reach the user's own collector | story | none | M | medium | review |
 | 1 | 03 Hosted capabilities wait for Ryuzi's own hosts | story | none | M | low | review |
+| 1 | 06 Trace what each codename variable switches | task | none | S | low | review |
+| 2 | 04 Telemetry events and spans say what the reference says | story | 02 | M | medium | review |
+| 2 | 05 The export reaches a collector with headers, certificates and retries | story | 02 | M | medium | review |
 
-1 wave; at most 3 tickets to build at the same time.
+2 waves; at most 4 tickets to build at the same time.
 
 ## Coverage
 
@@ -81,16 +84,18 @@ The open work of the family, cut from its approved spec. Spec: f14-hosted-capabi
 | R29 | 03 |
 | R30 | 03 |
 | R31 | 03 |
-| R32 | 02 |
+| R32 | 02, 04, 05 |
 | R40 | 03 |
 | R41 | 03 |
-| SC1 | 01 |
+| SC1 | 01, 06 |
 | SC2 | 01 |
 
 ## Risks and gates
 
 - Only R32 can be built now. Every other open row waits for Ryuzi's own server, web app and mobile app, and a simulated hosted service is an anti-goal of the spec, so 03 stays draft.
-- 02 needs the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder to record what the reference exports, and a local OpenTelemetry collector that records what it receives. It runs in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 02 is cut in three, because one ticket held the export, its content and its way to the collector. 04 and 05 wait for 02, and each can be built without the other. R32 is delivered when all three are done.
+- 04 decides what leaves the computer. Its review looks at the switches first: with every switch unset, no prompt, reply or tool input may go out beyond the recording.
+- 02, 04 and 05 need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder to record what the reference exports, and a local OpenTelemetry collector that records what it receives. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan, because the family has no `delivered` requirement. 03 holds all 33 deferred requirements in one draft story, because the hosts spec of the server and web-app phase will restate and split them.
 
 ## Out of scope
@@ -99,4 +104,4 @@ The open work of the family, cut from its approved spec. Spec: f14-hosted-capabi
 - Handing a Session to an editor or desktop host: F13.
 - The quota and usage of a Provider account: F04 (f04/R41, f04/R52).
 - The not-available refusals of hosted commands and options: F03 and f01/R9.
-- The withdrawn requirements R33 to R39.
+- The withdrawn requirements R33 to R39, R42 and R43. 06 only reads what the variables of R42 switch.

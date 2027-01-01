@@ -42,13 +42,14 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
 | 1 | 02 The doctor report follows the reference in its header, settings errors and redaction | story | none | M | medium | review |
 | 1 | 04 Managed version limits stop the start of a version outside the range | story | none | M | medium | review |
-| 1 | 05 /release-notes shows Ryuzi's release notes | story | none | S | low | review |
+| 1 | 05 /changelog shows what is new in Ryuzi and can be searched | story | none | M | low | review |
 | 1 | 06 The hand-fetched executable runs on a clean Windows account | story | none | M | medium | review |
 | 1 | 07 A harness that drives Windows Terminal | story | none | M | high | review |
 | 1 | 09 Install, update, import, purge and the rest of the report wait for their phases | story | none | M | low | review |
 | 1 | 10 conpty-capture runs on Windows Terminal's console host | task | none | S | medium | review |
 | 2 | 03 The doctor report lists permission rule warnings, invalid variables and the version lines | story | 02 | M | low | review |
 | 2 | 08 Windows Terminal comparisons of the AS2 cases | story | 07 | M | high | review |
+| 2 | 11 doctor warns when the shell is slow to start | story | 02 | S | low | review |
 
 2 waves; at most 8 tickets to build at the same time.
 
@@ -77,14 +78,16 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 | R21 | 09 |
 | R23 | 07, 08, 10 |
 | R24 | 09 |
+| R27 | 11 |
+| R28 | 09 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
 - Tickets 02 and 03 both change `doctor.rs`, so 03 waits for 02. Both need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, and run in a worktree because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- Ticket 06 needs a release executable and a clean Windows account, which a person provides. Ticket 07 builds a harness that drives Windows Terminal, and 08 runs the AS2 cases of every family with it, so 08 is the riskiest. Wave 1 holds more than three tickets at once: build 02, 05 and 10 first, as they need nothing a person provides. 10 gives the capture tool the console host of Windows Terminal. It has no edge to 07, which drives Windows Terminal itself.
-- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan, because the family has no `delivered` requirement. 09 holds all eleven deferred requirements in one draft story, because each phase's spec will restate and split them.
+- Ticket 06 needs a release executable and a clean Windows account, which a person provides. Ticket 07 builds a harness that drives Windows Terminal, and 08 runs the AS2 cases of every family with it, so 08 is the riskiest. Wave 1 holds more than three tickets at once: build 02, 05 and 10 first, as they need nothing a person provides. 11 adds the report's first warning after 02. 05 builds `/changelog`, the name of 2.1.358 for `/release-notes`. 10 gives the capture tool the console host of Windows Terminal. It has no edge to 07, which drives Windows Terminal itself.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan, because the family has no `delivered` requirement. 09 holds all twelve deferred requirements in one draft story, because each phase's spec will restate and split them.
 
 ## Out of scope
 

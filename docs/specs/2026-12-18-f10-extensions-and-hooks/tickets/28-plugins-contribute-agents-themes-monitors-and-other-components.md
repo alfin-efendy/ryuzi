@@ -38,8 +38,8 @@ Produces:
 - [ ] AC2 Given each of the four `RYUZI_SKIP_PLUGIN_*` variables, then the plugin tool servers it names are not started and not offered, and the plugin's other contributions load as before. Verify: a test per variable at AS5 compares the AC1 fixture.
 - [ ] AC3 Given a valid value of each of `themes`, `lspServers`, `monitors`, `channels`, `settings` and `types`, then the plugin loads with no plugin error. Given an invalid value of each, then `system/init` reports the recorded plugin error and the plugin contributes nothing. The reference's messages include `types must name a TypeScript declaration file ending in '.d.ts'` and `types must stay inside the plugin directory (no '..' segment)` (chunk-w5hzhzjk.js), and a channel names a server that must be a key of the plugin's `mcpServers`. Verify: a test per member at AS5 compares the AC1 fixture.
 - [ ] AC4 Given `settings` with a key on the reference's allowlist and one that is not, then, while the plugin is enabled, the first is merged into the user settings and the second is not, as the AC1 recording shows. Verify: a test at AS5 compares the fixture.
-- [ ] AC5 Given `monitors`, then the plugin's monitors are armed as persistent Monitor tasks as the AC1 recording shows (ADR 0070). Verify: a test at AS5 compares the fixture.
-- [ ] AC6 The ledger rows of R49, R50 in `ledger.md` no longer name the skip variables or the components above in their gaps. A row has the state `delivered` only when no gap remains: R49's gap also names a plugin's agent types (43) and its Stop handlers (02), and R50's names any component whose reader is another family's ticket. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 Given `monitors`, then the plugin's monitors are armed as persistent Monitor tasks as the AC1 recording shows (ADR 0070): one whose `when` is `always` or absent at the start and on a reload, and one with `on-skill-invoke:<skill>` the first time that this skill is used (chunk-w5hzhzjk.js, "Arm trigger"). Verify: a test at AS5 compares the fixture.
+- [ ] AC6 The ledger rows of R49, R50 in `ledger.md` no longer name the skip variables or the components above in their gaps. A row has the state `delivered` only when no gap remains: R49's gap also names the manifest's own paths (60) and the use of a plugin's options and bundles (68), and R50's names any component whose reader is another family's ticket. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -49,7 +49,7 @@ AS5 of the root spec: versioned plugin folders in a temporary profile.
 
 Owns: plugins/components.
 Touches shared: the plugin reader (`crates/ryuzi-engine/src/adapters/output/plugins.rs`), one member each.
-Out of scope: Starting a language server and the LSP tool (f08-actions-and-tools/12), reading a custom theme file (f02-terminal-interaction/18), the tool servers themselves (F11), a plugin's agents (43) and its Stop handlers (02).
+Out of scope: Starting a language server and the LSP tool (f08-actions-and-tools/12), reading a custom theme file (f02-terminal-interaction/18), the tool servers themselves (F11), the manifest's paths for commands, agents, skills and hooks (60), a plugin's agents (43) and its Stop handlers (02).
 
 ## Open questions
 

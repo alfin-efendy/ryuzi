@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-A host supplies and refreshes the credential and the account's identity, `auth login` signs in through an organization's gateway, and a signed catalog document decides the offered Models. Demo path: none until the hosts spec of the server and web-app phase exists.
+A host supplies and refreshes the credential and the account's identity, `auth login` signs in through an organization's gateway or through the identity provider that managed settings name (`inferenceIdpOidc`), and a signed catalog document decides the offered Models. Demo path: none until the hosts spec of the server and web-app phase exists.
 
 ## Why
 

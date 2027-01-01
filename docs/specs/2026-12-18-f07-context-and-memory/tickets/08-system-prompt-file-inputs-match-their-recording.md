@@ -4,9 +4,9 @@ type: story
 title: "System prompt file inputs match their recording"
 status: ready-for-agent
 blocked_by: []
-covers: [R15, R51]
+covers: [R13, R15, R51]
 areas: [context/system-prompt-file]
-size: S
+size: M
 risk: low
 human_gate: review
 runs: isolated
@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-`--system-prompt-file` refuses a directory and a locked file with their read errors, and treats an empty argument, CRLF and a byte order mark as recorded. The `language` setting puts the preferred language of replies into the system prompt as recorded. Demo path: pass a directory to `--system-prompt-file` and read stderr and the exit status; then set `"language": "Japanese"` in the user settings and read the system field of the request.
+`--system-prompt-file` refuses a directory and a locked file with their read errors, and treats an empty argument, CRLF and a byte order mark as recorded. A system prompt of white space alone no longer makes every request fail. The `language` setting puts the preferred language of replies into the system prompt as recorded. Demo path: pass a directory to `--system-prompt-file` and read stderr and the exit status; then set `"language": "Japanese"` in the user settings and read the system field of the request.
 
 ## Why
 
-The recorded read errors and file shapes are compared by no test, and nothing records the `language` setting. Spec: f07-context-and-memory R15, R51; ADR 0044.
+The recorded read errors and file shapes are compared by no test, and nothing records the `language` setting. 2.1.353 repaired "every turn failing with a 400 error when the system prompt was only whitespace". Ryuzi has that fault: it sends the option's text as a block of its own, whatever it holds (`system_blocks` in `crates/ryuzi-engine/src/domain/context.rs`). Spec: f07-context-and-memory R13, R15, R51; ADR 0044.
 
 ## Interfaces
 
@@ -40,6 +40,7 @@ Produces:
 - [ ] AC4 Given the pinned reference build run through the measuring harness (see Hints), when the user settings hold no `language`, `"language": "Japanese"`, and `"language": ""`, and again with `--system-prompt` and with `--append-system-prompt`, in print mode, then the system field and the first user message are recorded in a new fixture, with the place, the block and the position of the language instruction in each case. Verify: the new fixture tests/fixtures/context/language-setting-print.json exists and `make docs-check` accepts it.
 - [ ] AC5 Given that fixture, when Ryuzi runs the same cases, then the request carries the language instruction in the recorded block and position and names the language exactly as set, and carries none where the recording carries none. The sentence is Ryuzi's own wording (ADR 0025, ADR 0079), so the test compares the place and the language name, not the words. Verify: a test at the executable seam compares the fixture.
 - [ ] AC6 The ledger row of R51 in `ledger.md` has the state `partial` with the new test as proof, and a gap that names only the language of voice dictation, which waits for Ryuzi's own hosts (product-parity/D19, ADR 0076). Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC7 Given the reference build 2.1.358 run through the measuring harness, when `--system-prompt`, `--append-system-prompt` and their file forms are given a text of three spaces and a text of one line end, then the system field is recorded as tests/fixtures/context/system-prompt-whitespace-print.json. Given that fixture, when Ryuzi runs the same cases, then its blocks and markers equal the recording, no block of white space is sent, and the row of R13 in `ledger.md` is `delivered` again without a gap. Verify: a test at the executable seam compares the fixture.
 
 ## Test seam
 
@@ -49,7 +50,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: context/system-prompt-file, and the `language` part of the system prompt.
 Touches shared: the system prompt builder (one section), which 09 to 12 also change; 09 waits for this ticket.
-Out of scope: the missing-file message, which `apps/cli/tests/context.rs` already compares. Voice dictation, which waits for Ryuzi's own hosts (product-parity/D19, ADR 0076).
+Out of scope: a white space text in a sub-agent's prompt option (11), the missing-file message, which `apps/cli/tests/context.rs` already compares. Voice dictation, which waits for Ryuzi's own hosts (product-parity/D19, ADR 0076).
 
 ## Hints (may be stale)
 

@@ -53,10 +53,9 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 11 Interrupt, model switch, setup and elicitation hooks run | story | none | M | low | review |
 | 1 | 12 Configuration, instruction, directory and display hooks run | story | none | M | low | review |
 | 1 | 13 Teammate, task and worktree hooks run | story | none | S | low | review |
-| 1 | 14 Prompt, agent, http and tool server hooks run | story | none | M | medium | review |
+| 1 | 14 Prompt and agent hooks run | story | none | M | medium | review |
 | 1 | 15 Skill and agent front matter hooks apply while active | story | none | S | low | review |
 | 1 | 16 The interactive shell runs hooks and disableAllHooks stops them | story | none | M | medium | review |
-| 1 | 17 Skills and commands run their inline shell commands | story | none | M | medium | review |
 | 1 | 19 The Skill tool keeps its listing within the budget | story | none | S | low | review |
 | 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | low | review |
 | 1 | 23 The skills panel and reload match their fixtures and skillOverrides | story | none | M | low | review |
@@ -72,25 +71,51 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 37 plugin help, list and details print what the reference prints | story | none | S | low | review |
 | 1 | 38 plugin validate checks a plugin or marketplace folder | story | none | S | low | review |
 | 1 | 39 plugin init, tag and eval run | story | none | M | low | review |
-| 1 | 40 The plugin panel flows and /reload-plugins match their recordings | story | none | M | medium | review |
+| 1 | 40 Plugin changes reach the running session | story | none | M | medium | review |
 | 1 | 42 /output-style switches output styles and changes the system prompt | story | none | M | low | review |
 | 1 | 43 Agent files register agent types in the shell and from plugins | story | none | M | medium | review |
 | 1 | 44 Hosted and editor plugin and skill capabilities | story | none | M | low | review |
 | 1 | 48 code-review eval tests the code review on a repository | story | none | M | low | review |
+| 1 | 49 A hook's message, stop answer and terminal sequence act on every event | story | none | M | medium | review |
+| 1 | 50 Hooks run in the background and say how they ended | story | none | M | medium | review |
+| 1 | 51 PostToolUse and PostToolUseFailure run after every tool | story | none | M | medium | review |
+| 1 | 52 A hook's input names the Model, a prompt's images and the work still running | story | none | M | low | review |
+| 1 | 53 A PreToolUse hook defers a call and a resume finishes it | story | none | M | medium | review |
+| 1 | 55 CwdChanged and FileChanged run, and hooks choose the files to watch | story | none | M | medium | review |
+| 1 | 56 HTTP hooks run within the addresses and variables that settings allow | story | none | S | medium | review |
+| 1 | 57 Tool server hooks run, try again and say when they got no answer | story | none | S | medium | review |
+| 1 | 58 A skill's body replaces its placeholders, names and variables | story | none | M | low | review |
+| 1 | 59 Added folders contribute skills, commands and agents, and an oversized front matter does not load | story | none | M | medium | review |
+| 1 | 60 A plugin's manifest names its own commands, agents, skills and hooks | story | none | M | medium | review |
+| 1 | 61 Start-up sets up declared marketplaces and fetches the user's enabled plugins | story | none | M | medium | review |
+| 1 | 62 Settings declare marketplaces by both names, and the shell updates their plugins | story | none | S | low | review |
+| 1 | 63 A marketplace renames, removes and shares its plugins | story | none | M | medium | review |
+| 1 | 65 A plugin is installed from a git repository of its own | story | none | M | medium | review |
+| 1 | 66 A plugin is installed from npm or from an archive | story | none | M | medium | review |
+| 1 | 67 A plugin's own npm packages are installed with it | story | none | M | medium | review |
+| 1 | 69 Marketplaces survive missing Git LFS, moved hosts and unpushed changes | story | none | M | medium | review |
+| 1 | 73 Plugins run mods | story | none | M | high | review |
 | 2 | 07 UserPromptExpansion runs and prompt hook outputs match | story | 20 | S | low | review |
-| 2 | 18 PreSkillShellCommand runs before an inline shell command | story | 17 | S | low | review |
-| 2 | 21 Skill front matter keys match their fixtures | story | 17, 20 | M | low | review |
+| 2 | 17 Skills and commands run their inline shell commands | story | 20 | M | medium | review |
 | 2 | 22 A skill with context fork runs in a sub-agent | story | 20 | M | medium | review |
-| 2 | 24 /skill-doctor shows unused skills | story | 40 | M | low | review |
 | 2 | 32 Marketplaces come from other sources and list, remove and update | story | 34 | M | medium | review |
 | 2 | 41 Managed settings restrict plugins and marketplaces | story | 26 | M | medium | review |
 | 2 | 45 SessionStart runs on shell --resume and --continue | story | 08 | S | medium | review |
 | 2 | 46 Automatic compaction runs PreCompact, SessionStart and PostCompact | story | 08, 10 | M | medium | review |
 | 2 | 47 A Stop hook's feedback is introduced in Ryuzi's own words | task | 09 | XS | low | review |
+| 2 | 54 SessionStart hooks hold across resume, clear and compaction | story | 08 | M | medium | review |
+| 2 | 70 The Discover view of the plugin panel installs a plugin | story | 40 | M | medium | review |
+| 3 | 18 PreSkillShellCommand runs before an inline shell command | story | 17 | S | low | review |
+| 3 | 21 Skill front matter keys match their fixtures | story | 17, 20 | M | low | review |
+| 3 | 24 /skill-doctor shows unused skills | story | 70 | M | low | review |
 | 3 | 33 plugin install covers all scopes and options and its fixtures | story | 32 | M | medium | review |
+| 3 | 64 Managed pluginRedirects moves a plugin to its vetted copy | story | 41, 63 | S | medium | review |
+| 3 | 72 The Marketplaces view of the plugin panel adds, updates and removes a marketplace | story | 70 | S | medium | review |
 | 4 | 29 A plugin's userConfig options are set and kept | story | 33 | M | high | review |
+| 5 | 68 A plugin's options reach its servers, hooks and skills, and its bundled server starts | story | 29 | M | medium | review |
+| 5 | 71 The Installed view of the plugin panel switches, configures and removes a plugin | story | 29, 35, 36, 70 | M | medium | review |
 
-4 waves; at most 36 tickets to build at the same time.
+5 waves; at most 54 tickets to build at the same time.
 
 ## Coverage
 
@@ -98,15 +123,15 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 |---|---|
 | R1 | 02 |
 | R2 | 03 |
-| R3 | 04 |
+| R3 | 04, 49 |
 | R4 | 01 |
-| R5 | 05 |
-| R6 | 06 |
+| R5 | 05, 53 |
+| R6 | 06, 51 |
 | R7 | 06 |
-| R8 | 07 |
-| R9 | 08, 45, 46 |
+| R8 | 07, 52 |
+| R9 | 08, 45, 46, 54 |
 | R10 | 08 |
-| R11 | 09, 47 |
+| R11 | 09, 47, 52 |
 | R12 | 09 |
 | R13 | 10, 46 |
 | R14 | 10 |
@@ -114,23 +139,23 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R16 | 11 |
 | R17 | 11 |
 | R18 | 11 |
-| R19 | 12 |
+| R19 | 12, 55 |
 | R20 | 12 |
 | R21 | 18 |
 | R22 | 13 |
 | R23 | 13 |
-| R24 | 14 |
-| R25 | 03 |
+| R24 | 14, 56, 57 |
+| R25 | 03, 50 |
 | R26 | 16 |
 | R27 | 16 |
 | R28 | 16 |
 | R29 | 04 |
 | R30 | 15 |
 | R31 | 44 |
-| R32 | 01 |
+| R32 | 01, 59 |
 | R33 | 19 |
-| R34 | 20 |
-| R35 | 21 |
+| R34 | 20, 58 |
+| R35 | 21, 58 |
 | R36 | 21 |
 | R37 | 22 |
 | R38 | 17 |
@@ -140,47 +165,56 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R42 | 25 |
 | R43 | 25 |
 | R44 | 44 |
-| R45 | 20 |
+| R45 | 20, 59 |
 | R46 | 26 |
 | R47 | 26 |
 | R48 | 27 |
-| R49 | 28 |
+| R49 | 28, 60, 68 |
 | R50 | 28 |
-| R51 | 29 |
+| R51 | 29, 68 |
 | R52 | 27 |
-| R54 | 30 |
-| R55 | 31 |
-| R56 | 32 |
-| R57 | 32 |
-| R58 | 33 |
-| R59 | 29, 34 |
+| R54 | 30, 61 |
+| R55 | 31, 61, 62 |
+| R56 | 32, 69 |
+| R57 | 32, 62, 69 |
+| R58 | 33, 65, 66, 67 |
+| R59 | 29, 34, 69 |
 | R60 | 35 |
 | R61 | 36 |
 | R62 | 37 |
 | R63 | 38 |
 | R64 | 39 |
 | R65 | 39 |
-| R66 | 40 |
+| R66 | 70, 71, 72 |
 | R67 | 40 |
 | R68 | 41 |
 | R70 | 44 |
 | R71 | 44 |
 | R72 | 42 |
-| R73 | 43 |
+| R73 | 43, 59 |
 | R75 | 16 |
 | R76 | 48 |
+| R77 | 09, 52 |
+| R78 | 63 |
+| R79 | 64 |
+| R80 | 73 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
-- The hook tickets (02 to 16) all change the one hook runner and its event table. Each owns its own events and has no edge to the others, because a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
-- 18 waits for 17, because the PreSkillShellCommand hook fires before the inline shell step that 17 builds.
-- The tickets whose first criterion records the reference ("is recorded as a fixture") need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead. Recordings that need a network address use loopback addresses only (14, 26, 29, 32).
-- 02, 03, 05, 08, 09, 10, 14, 16, 17, 22, 26, 28, 29, 32, 33, 34, 40, 41 and 43 are risk medium: each changes a runner, an install path or a record that other tickets of the family also touch.
-- Most tickets have no edge, so wave 1 is wide. The owner caps how many run at once by how many changes they can review. Agent's call: start with the tickets that need no recording of the reference (02, 16, 19, 20, 23, 30, 31, 33, 43), then the hook events in number order.
+- The hook tickets (02 to 16 and 49 to 57) all change the one hook runner and its event table. Each owns its own events and has no edge to the others, because a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
+- 18 waits for 17, because the PreSkillShellCommand hook fires before the inline shell step that 17 builds. 17 waits for 20, because a command that fails in `-p "/<name>"` decides the exit status of that run.
+- The `/plugin` panel is built in one line: 40 reloads the plugins of a running session, 70 makes the panel more than a read-only list, and then 71, 72 and the Stats view of 24 use its screens. 71 also waits for 29, 35 and 36, whose commands it offers.
+- The faults that the reference fixed after 2.1.337 and that Ryuzi has today are collected by area: 54 (SessionStart), 58 (placeholders) and 69 (marketplaces). The others are criteria of the ticket that builds the part.
+- 51 and 52 end with an amendment of ADR 0046 and ADR 0068, whose texts they make true.
+- 66 cannot record a download over https, because the harness reaches no other host. Its archive part is tested against the code that was read.
+- 64 stays draft until `f09-settings-and-policy/26` is done. 73 stays draft until the owner says whether Ryuzi runs mods, and nothing else waits for it.
+- The tickets whose first criterion records the reference ("is recorded as a fixture") need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead. Recordings that need a network address use loopback addresses only (14, 26, 29, 56, 57, 61, 65, 66, 67, 69).
+- 02, 03, 05, 08, 09, 10, 14, 16, 17, 22, 26, 28, 40, 41, 43, 45, 46, 49, 50, 51, 53 to 57, 59 to 61, 63 to 72 are risk medium: each changes a runner, an install path or a record that other tickets of the family also touch. 29 is risk high, because it stores secrets, and 73, because it would run a plugin's code inside the program.
+- Most tickets have no edge, so wave 1 is wide. The owner caps how many run at once by how many changes they can review. Agent's call: start with 16 and 30, whose first criteria need no new recording, then 54, 58 and 69, whose faults Ryuzi has today, then 20 and 40, which others wait for, then the hook events in number order.
 - 44 stays draft: R31, R44, R70 and R71 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
-- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. The hook events are grouped by the feature that fires them, as the spec's D9 does. 20 groups R34 and R45, because both are about running a command from the prompt. 23 groups R39 and R40, because both are about the skills a Session lists. 43 owns a plugin's agent types, and 28 owns the rest of R49.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. The hook events are grouped by the feature that fires them, as the spec's D9 does. 20 groups R34 and R45, because both are about running a command from the prompt. 23 groups R39 and R40, because both are about the skills a Session lists. 43 owns a plugin's agent types, 60 the manifest's own paths, 68 the use of a plugin's options and its bundled server, and 28 the rest of R49.
 
 ## Out of scope
 

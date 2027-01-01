@@ -3,7 +3,7 @@ id: f10-extensions-and-hooks/24
 type: story
 title: "/skill-doctor shows unused skills"
 status: ready-for-agent
-blocked_by: [40]
+blocked_by: [70]
 covers: [R41]
 areas: [skills/doctor]
 size: M
@@ -36,7 +36,7 @@ Ryuzi has no flag and needs no variable for it: the command is always there.
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The `/plugin` panel with its Discover, Installed, Marketplaces and Errors views (existing). Ticket 40 brings its screens in line with the recordings first, so that the new view is added to them once.
+- `the list, details and notice screens of the plugin panel, with search, focus and the keys of a row` (from 70)
 - The Session journals of the profile, which hold the skills each Session used (existing).
 Produces:
 - Nothing that another ticket builds on.
@@ -57,7 +57,7 @@ AS2 on conhost, as the root spec defines it, and AS1 for the print form.
 
 Owns: skills/doctor, with the Stats view of the plugin panel.
 Touches shared: the command table's list of unavailable names (one entry removed) and the plugin panel (one view added).
-Out of scope: The skills panel (23), the panel's other views (40), and skills synced from a vendor account (F14, R70).
+Out of scope: The skills panel (23), the panel's other views (70 to 72), and skills synced from a vendor account (F14, R70).
 
 ## Open questions
 

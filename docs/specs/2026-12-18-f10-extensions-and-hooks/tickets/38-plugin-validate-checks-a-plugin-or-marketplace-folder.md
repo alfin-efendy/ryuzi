@@ -36,10 +36,12 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `plugin validate` is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, through the probe harness (print mode on loopback, a fresh home and profile). The cases are: a valid plugin folder, a plugin folder with a broken manifest, a valid marketplace folder, a marketplace folder with an invalid `marketplace.json`, a folder of skills, agents and commands, a path that does not exist, and each of `--json`, `--strict` and `--profile directory` on a case that differs with it. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for `plugin validate` is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, through the probe harness (print mode on loopback, a fresh home and profile). The cases are: a valid plugin folder, a plugin folder with a broken manifest, a valid marketplace folder, a marketplace folder with an invalid `marketplace.json`, a folder of skills, agents and commands, a path that does not exist, and each of `--json`, `--strict` and `--profile directory` on a case that differs with it. Three cases are new since 2.1.337: a `plugin.json` whose `commands`, `outputStyles` or `workflows` names a file with an extension that never loads, a marketplace entry whose `hooks` is a path or a list, and a plugin with files in `bin/`. One more runs `/plugin validate <path>` in the shell. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the recorded folders, then Ryuzi's messages, exit status and `--json` output equal the recordings, where `.claude-plugin/` reads `.ryuzi-plugin/` and a product name reads Ryuzi's name (ADR 0046, ADR 0003). Verify: a test at AS1 compares the fixtures.
 - [ ] AC3 Given `--strict`, then a warning ends with exit status 1 where the same folder without the option ends with 0, as recorded. Given `--profile directory`, then a failed catalog check ends with exit status 1 as recorded. Verify: a test per option at AS1 compares the fixture.
-- [ ] AC4 The ledger row of R63 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: read the row, run `make docs-index`, and `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Given a component file with a wrong extension, then `--strict` fails on it (2.1.353). Given a marketplace entry whose `hooks` is a path or a list, then a warning says that it never loads (2.1.349). Given files in `bin/`, then the report has a note and no warning, so `--strict` passes (2.1.346). Verify: a test at AS1 for each case compares the fixture.
+- [ ] AC5 Given `/plugin validate <path>` in the shell, then the same report stands in the transcript, and without a path the recorded usage. Verify: a test at AS2 compares the fixture.
+- [ ] AC6 The ledger row of R63 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: read the row, run `make docs-index`, and `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -49,7 +51,7 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 Owns: plugins/validate.
 Touches shared: none.
-Out of scope: The manifest checks at load (27). The hidden `--cowork` option of `plugin validate` (R71, deferred).
+Out of scope: The manifest checks at load (27), and what the command reads of a hooks module (73). The hidden `--cowork` option of `plugin validate` (R71, deferred).
 
 ## Hints (may be stale)
 

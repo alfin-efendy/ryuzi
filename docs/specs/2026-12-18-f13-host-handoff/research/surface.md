@@ -23,10 +23,12 @@
 | `CLAUDE_CODE_COWORK_MARKS_DISPATCH_SENDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_MARKS_DISPATCH_SENDS:()=>ar" | R14 |
 | `CLAUDE_CODE_COWORK_SAVE_CARDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_SAVE_CARDS:()=>Mr" | R14 |
 | `CLAUDE_CODE_DESKTOP_APP_VERSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_APP_VERSION:()=>wR" | R14 |
+| `CLAUDE_CODE_DESKTOP_CLOUD_READ` | env-var | strings 2.1.358: "CLAUDE_CODE_DESKTOP_CLOUD_READ" | R14 |
 | `CLAUDE_CODE_DESKTOP_CONNECTOR_NAMES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_CONNECTOR_NAMES:()=>Sr" | R14 |
 | `CLAUDE_CODE_DESKTOP_MESSAGE_CARD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_MESSAGE_CARD:()=>Ur" | R14 |
 | `CLAUDE_CODE_DESKTOP_MODE_FROM_RECORD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_MODE_FROM_RECORD:()=>pr" | R14 |
 | `CLAUDE_CODE_DESKTOP_PLUGIN_INSTALL_FRAMES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_PLUGIN_INSTALL_FRAMES:()=>lr" | R14 |
+| `CLAUDE_CODE_DESKTOP_REQUEST_CARD` | env-var | strings 2.1.358: "CLAUDE_CODE_DESKTOP_REQUEST_CARD" | R14 |
 | `CLAUDE_CODE_DESKTOP_RESULT_FIRST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_RESULT_FIRST:()=>Nr" | R14 |
 | `CLAUDE_CODE_DESKTOP_SKILLS_PLUGIN_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_SKILLS_PLUGIN_DIR:()=>tU" | R14 |
 | `CLAUDE_CODE_DESKTOP_SKILL_SWITCHES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_SKILL_SWITCHES:()=>Tr" | R14 |
@@ -100,7 +102,9 @@
 | `copyFullResponse` | other | chunk-sh96k28f.js: "if(he==="always"){if(!_e().copyFullResponse)await Ye(ot,u)" | R2 |
 | `diffTool` | other | chunk-9mrg4cy5.js: "if(_e().diffTool!=="auto")return null" | R12 |
 | `getDiagnostics` | other | chunk-apeq4vjx.js: "callIdeRpc("getDiagnostics",{uri:Y2r(e)},this.mcpClient)" | R12 |
+| `githubRepoPaths` | other | chunk-pg6h4z18.js: "s=_e().githubRepoPaths?.[i]??[]" | R19 |
 | `ide_connected` | other | chunk-brc4am3v.js: "await e.notification({method:"ide_connected",params:{pid:process.pid}})" | R12 |
+| `install-plugin` | other | chunk-by2mydwv.js: "if(t.hostname==="install-plugin")" | R18 |
 | `openDiff` | other | chunk-9mrg4cy5.js: "await vri("openDiff",{old_file_path:D,new_file_path:D,new_file_contents:R,tab_name:h},v)" | R12 |
 | `response.md` | other | chunk-sh96k28f.js: "var J="response.md",te="copy.md"" | R3 |
 | `sent to your terminal's clipboard` | other | chunk-fkfff33e.js: "osc52:"sent to your terminal's clipboard",none:"not copied to clipboard"}" | R3 |
@@ -121,11 +125,12 @@ Searched, on 2026-12-18, with the commands of the root spec from the reference's
 - `control-subtype`: 111 and 177. None is F13's: they belong to F11.
 - `other`: read in the chunks named in the rows: the `/copy` command of `chunk-sh96k28f.js`, the copy paths of `chunk-g2fmx5fx.js` and `chunk-fkfff33e.js`, the deep link handler of `chunk-x2q84p4s.js` and `chunk-e0vrc82c.js`, the editor integration of `chunk-brc4am3v.js`, `chunk-9mrg4cy5.js` and `chunk-qxc8x148.js`, and the global configuration keys of `chunk-48dbct1s.js`.
 
+Added on 2027-01-01 for 2.1.358 (product-parity/D50): `CLAUDE_CODE_DESKTOP_CLOUD_READ` and `CLAUDE_CODE_DESKTOP_REQUEST_CARD` are new in its strings. `CLAUDE_CODE_COWORK_MARKS_DISPATCH_SENDS` is no longer there; its row belongs to the deferred R14, whose phase checks the name with a run. The nine changelog entries of this family concern the editor, the desktop app and the Linux clipboard, which are deferred. `githubRepoPaths` and `install-plugin` were read in 2.1.337 and had no row.
+
 Not reached:
 
 - Names of the env-var filter left to other families after reading: `CLAUDE_CODE_HOST_AUTH_ASK_AT_START`, `CLAUDE_CODE_HOST_AUTH_ENV_VAR`, `CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS`, `CLAUDE_CODE_HOST_CREDS_FILE`, `CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN` and `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` (sign-in and credentials, F04); `CLAUDE_CODE_HOST_WORKTREE`, `CLAUDE_CODE_HOST_WORKTREE_FENCE` and `CLAUDE_CODE_HOST_SCHEDULED_RUN` (worktrees and scheduling, F12); `CLAUDE_CODE_HOST_SKILL_CATALOG` and `CLAUDE_CODE_HOST_FIRST_TURN_PLUGIN_FETCH_TIMEOUT_MS` (skills and plugins, F10); `CLAUDE_CODE_HOST_OWNED_CONFIG_DIR`, `CLAUDE_CODE_HOST_CHECKED_FOLDER` and `CLAUDE_CODE_HOST_NARROWS_SERVED_SETTINGS` (settings sources and trust, F09); `CLAUDE_CODE_HOST_ALLOW_RESETS_DENIAL_STREAK` (permission prompts, F08); `CLAUDE_CODE_HOST_SESSION_ID`, `CLAUDE_CODE_HOST_PLATFORM`, `CLAUDE_CODE_HOST_SHOWS_CONNECTION_NOTICE`, `CLAUDE_CODE_HOST_STARTED_AHEAD`, `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`, `CLAUDE_CODE_MCP_APPS_HOST` and `CLAUDE_CODE_TERMINAL_MCP_TOOLS` (the programmatic host and tool servers, F11); `CLAUDE_CODE_HOST_ARTIFACT_TYPE_COMMANDS`, `CLAUDE_CODE_HOST_GUARDS_ARTIFACTS_MCP`, `CLAUDE_CODE_HOST_KEEPS_ROUTE`, `CLAUDE_CODE_HOST_KEPT_ENV`, `CLAUDE_CODE_HOST_GATEWAY_LINEAGE`, `CLAUDE_CODE_HOST_OWNED_SPAWN_ENV`, the `CLAUDE_CODE_REMOTE_TOOLS_*` names, `CLAUDE_ARTIFACT_HOST_GRANT` and `CLAUDE_RUNNER_HOST_DISABLES_AUTO_MODE` (artifacts, remote Sessions and runners, F14); `CLAUDE_CODE_AUTOUPDATER_DISABLED_BY_HOST` (update, F15); `CLAUDE_PTY_HOST_EXEC`, `CLAUDE_PTY_HOST_NO_STABLE_PATH` and the other `CLAUDE_PTY_*` names (the background terminal host, F12); `CURSOR_TRACE_ID`, `VSCODE_GIT_ASKPASS_MAIN` and `GNOME_TERMINAL_SERVICE` (terminal identification, F02); `WSL_DISTRO_NAME` and `WSL_INTEROP` (platform detection, read for more than the clipboard); `CLAUDE_CODE_PLUGIN_REMOTE_MCP_REACHABLE_HOSTS_HINT`, `CLAUDE_CODE_PROXY_RESOLVES_HOSTS`, `CLAUDE_CODE_AGENT_PROXY_GIT_HOSTS`, `CLAUDE_GATEWAY_IDP_CONNECT_BY_HOSTNAME` and `CLAUDE_CODE_WORKSPACE_HOST_PATHS`, whose `HOST` is a network host or a telemetry label.
 - Env-var names without one of the filter's words whose effect may still be F13's were not read.
 - The texts of the `/ide` and `/desktop` panels, and the desktop app's handoff protocol, were not listed one by one: their rows are deferred, and their measurements wait for Ryuzi's own hosts (product-parity/D18).
-- The deep link's `install-plugin` action hands the install to F10; its query form was not listed.
 - The copy paths on macOS (`pbcopy`) were read and not listed as items; they are part of R3's native path on that platform.
 - The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 48 rows here (6 `option`, 2 `subcommand`, 3 `setting-key`, 36 `env-var`, 1 `other`) under R3, R7, R9, R13, R14, R16, R17. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

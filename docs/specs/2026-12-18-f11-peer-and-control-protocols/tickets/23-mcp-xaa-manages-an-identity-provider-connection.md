@@ -2,9 +2,9 @@
 id: f11-peer-and-control-protocols/23
 type: story
 title: "mcp xaa manages an identity provider connection"
-status: ready-for-agent
+status: cancelled
 blocked_by: [21]
-covers: [R24]
+covers: []
 areas: [cli/mcp-xaa]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 23: mcp xaa manages an identity provider connection
 
 ## Outcome
+
+Cancelled on 2027-01-01: R24 is withdrawn (D14 of `../spec.md`), because the reference removed XAA in 2.1.352. The number 23 stays with this file. The rest of this file is the text before the cancellation.
 
 With `RYUZI_ENABLE_XAA` set, `mcp xaa setup`, `login`, `show` and `clear` manage an identity provider connection, and `mcp add --xaa` makes a server sign in through it. Without the variable, `mcp xaa` does not exist and `mcp add --xaa` is refused. Demo path: run `mcp xaa setup` and `mcp xaa show`.
 

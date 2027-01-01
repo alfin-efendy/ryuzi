@@ -29,14 +29,14 @@ R23 is `unmeasured`: every AS2 comparison runs on conhost until this certificati
 
 Consumes (exists at this ticket's base):
 - `<command> <scenario.json> <new-output-dir>`, the harness command that runs a scenario in Windows Terminal and writes `steps.jsonl` and `result.json` (from 07).
-- The AS2 cases: the scenario tests of the 26 `terminal_*.rs` files in `apps/cli/tests/` and the fixtures under `tests/fixtures/` that they compare (existing).
+- The AS2 cases: the scenario tests of the `terminal_*.rs` files in `apps/cli/tests/`, which a script counts on the day of the run, and the fixtures under `tests/fixtures/` that they compare (existing).
 
 Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the AS2 cases, when the reference build and Ryuzi run each one in Windows Terminal through the harness, then the report has one row for each case with the case's name, the fixture, the two `steps.jsonl` files and the result: equal, or different. Verify: the report lists every scenario test of the 26 `terminal_*.rs` files, and a script that counts those tests finds no case missing.
+- [ ] AC1 Given the AS2 cases, when the reference build and Ryuzi run each one in Windows Terminal through the harness, then the report has one row for each case with the case's name, the fixture, the two `steps.jsonl` files and the result: equal, or different. Verify: the report lists every scenario test of the `terminal_*.rs` files, and a script that counts those tests finds no case missing.
 - [ ] AC2 Given a row whose result is different, then the row names an accepted identity difference with its reason and its ADR (ADR 0003, ADR 0004, ADR 0037, or the deliberate difference that another accepted ADR records), or the case stays open in the ledger's gap. Verify: the report has no different row without an ADR number or an open mark.
 - [ ] AC3 The ledger row of R23 is `delivered` with the report as proof when no case is open, and `partial` with the open cases named in the gap otherwise. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

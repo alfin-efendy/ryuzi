@@ -47,6 +47,11 @@ Produces (exact):
 
 AS1 of the root spec: print runs with pipes, a fresh profile and a repository on disk, observed through stdout, the exit status, the files and the requests at the mock Provider.
 
+## Edge cases to pin
+
+- The texts of 2.1.358 point at `/eval-builder`, for example `/eval-builder builds the set with you`. While Ryuzi does not ship that skill (25), such a sentence is left out.
+- The forms of 2.1.358 that take a classifier of the vendor's hosted approvals, such as `init <classifier>`, answer that they are not available in Ryuzi (ADR 0022, ADR 0038).
+
 ## Scope
 
 Owns: skills/code-review-eval.

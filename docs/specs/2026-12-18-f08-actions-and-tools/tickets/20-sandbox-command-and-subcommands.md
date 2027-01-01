@@ -50,6 +50,8 @@ Guards that hold at the base and must keep holding: with the gate unset, `/sandb
 
 ## Edge cases to pin
 
+- `sandbox accept-program [path]`, a hidden subcommand, lets the reference run a moved or newly installed program (`chunk-sk23fbq3.js`). The recording shows its output without a path, with a path that is no program, and with the gate unset.
+- `/sandbox exclude` also takes a command when `--settings` turns the sandbox on. 2.1.352 mended a refusal there.
 - `sandbox uninstall` on a PC that is not Windows answers `unavailable` and exits 1.
 - `sandbox install` and `sandbox uninstall` exit 0 only for the statuses the recording shows as success (`ok`, and for `uninstall` also `not_installed`).
 

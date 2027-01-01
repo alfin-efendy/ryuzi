@@ -30,6 +30,8 @@ Two measured differences stand in the ledger row of R37, and tickets 33, 34 and 
 
 Static reading of the reference, which the recording confirms or corrects (chunk-apeq4vjx.js, `dH`, `kKe=13000`): the threshold is the window, less the Model's output reserve (at most 20,000 tokens), less 13,000 tokens, for a chosen window and for the Model's own. A percentage from the percentage variable can only lower it.
 
+2.1.353 changed the estimate for what the Provider has not counted yet: with telemetry off automatic compaction "no longer starts too late with code or non-English text, and Claude reads messages sent during it right after". Ryuzi takes four bytes for a token (`context_size` in `crates/ryuzi-engine/src/application/chat.rs`), which is too few tokens for both kinds of text.
+
 ## Interfaces
 
 Consumes (exists at this ticket's base):
@@ -40,11 +42,13 @@ Produces (exact, because 34 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, in print mode, when the mock reports input usage on both sides of the threshold (a window of 200000 from the setting, the same from the variable, the percentage variable beside it, and no chosen window on a Model with a 200000 window and on one with a 1000000 window), then the first count that compacts and the last that does not are recorded for each case. A further case holds two rounds of reads with a compaction between them and a compaction after them, with the request that follows. Verify: the new fixture tests/fixtures/context/auto-compact-threshold-print.json exists, names the reference build, and `make docs-check` accepts it.
+- [ ] AC1 Given the reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, in print mode, when the mock reports input usage on both sides of the threshold (a window of 200000 from the setting, the same from the variable, the percentage variable beside it, and no chosen window on a Model with a 200000 window and on one with a 1000000 window), then the first count that compacts and the last that does not are recorded for each case. A further case holds two rounds of reads with a compaction between them and a compaction after them, with the request that follows. Three more cases find the first size of a pending prompt that compacts at a window of 200000 after a reported count of 100000: English prose, program code and Japanese text. In the last case a message is typed in the shell while the automatic summary is held. The build is 2.1.358. Verify: the new fixture tests/fixtures/context/auto-compact-threshold-print.json exists, names the reference build, and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs its cases, then it compacts at the recorded counts and not below them. Verify: a test at the executable seam compares each case.
 - [ ] AC3 Given two rounds of reads before the compaction, then the next request carries the files of the recording in its place and form, and the shell draws their rows. Verify: a test at the executable seam compares the request, and the case of `tests/fixtures/context/auto-compact-screen-120x40.json` with two rounds no longer leaves the row out.
-- [ ] AC4 Given automatic compaction turned off, or a Model whose window nobody reports, then no summary is requested at any count, as today. Verify: the `auto_compact_print_*` tests stay green.
-- [ ] AC5 The ledger row of R37 cites the new fixture and tests and loses both differences from its gap. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [ ] AC4 Given a pending prompt of each of the three kinds of text, then Ryuzi compacts no later than the recording does, and for English prose not before 80% of the recorded size. Verify: a test at the executable seam with the recorded sizes.
+- [ ] AC5 Given a message that is typed while the automatic summary runs, then the first request after the summary carries it, in the recorded place. Verify: a test at the shell seam with a held summary compares the request.
+- [ ] AC6 Given automatic compaction turned off, or a Model whose window nobody reports, then no summary is requested at any count, as today. Verify: the `auto_compact_print_*` tests stay green.
+- [ ] AC7 The ledger row of R37 cites the new fixture and tests and loses both differences and the estimate from its gap. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 
@@ -58,7 +62,7 @@ Out of scope: the warning row (34), the message for a request that no longer fit
 
 ## Hints (may be stale)
 
-The comment in `AutoCompact::past` says that the automatic window reserves the Model's output within a measured scale of 400,000 tokens. Keep that recording as a guard when the formula changes. The changelog of the reference says for 2.1.353 that automatic compaction no longer starts too late with code or non-English text when telemetry is off. That concerns the estimate of messages the Provider has not counted yet, which Ryuzi takes as four bytes for a token.
+The comment in `AutoCompact::past` says that the automatic window reserves the Model's output within a measured scale of 400,000 tokens. Keep that recording as a guard when the formula changes.
 
 ## Open questions
 

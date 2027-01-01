@@ -29,8 +29,8 @@ Nothing records `/init`; Ryuzi lists it, and its run does nothing. Spec: f07-con
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing). The command is listed as `("init", "Initialize a new AGENTS.md file with codebase documentation", ..., Origin::Prompt)` in `crates/ryuzi-engine/src/domain/command.rs`, and the slash menu shows it.
-Produces:
-- Nothing that another ticket builds on.
+Produces (exact, because 47 builds on it):
+- `/init` starts a Turn with the prompt that analyses the codebase
 
 ## Acceptance criteria
 
@@ -45,7 +45,7 @@ The shell at AS2 of the root spec on conhost at 120x40 (ADR 0001), observed thro
 
 ## Edge cases to pin
 
-- The reference has a second `/init` prompt, a longer multi-phase flow, which it selects when `CLAUDE_CODE_NEW_INIT` is set or the vendor flag `tengu_slate_harbor_experiment` is on (chunk-apeq4vjx.js, `Bps()`). This ticket builds the default prompt only. `CLAUDE_CODE_NEW_INIT` is not in `research/surface.md`, so nobody owns the second flow yet.
+- The reference has a second `/init` prompt, a longer multi-phase flow, which it selects when `CLAUDE_CODE_NEW_INIT` is set or the vendor flag `tengu_slate_harbor_experiment` is on (chunk-apeq4vjx.js, `Bps()`). This ticket builds the default prompt only. The second flow is R53, and ticket 47 builds it.
 - The reference adds one more rule about Codex and Gemini CLI configuration only behind the vendor flag `tengu_import`, which defaults off. It is not built.
 - The progress text `analyzing your codebase` is a short functional text and keeps its words, in the place the recording shows.
 
@@ -53,7 +53,7 @@ The shell at AS2 of the root spec on conhost at 120x40 (ADR 0001), observed thro
 
 Owns: memory/init.
 Touches shared: none.
-Out of scope: the tools the Turn uses (F08), and the second `/init` flow.
+Out of scope: the tools the Turn uses (F08), and the second `/init` flow (47).
 
 ## Hints (may be stale)
 

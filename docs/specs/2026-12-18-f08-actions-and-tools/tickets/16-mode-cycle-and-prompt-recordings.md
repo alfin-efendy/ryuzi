@@ -23,7 +23,7 @@ The footer of the mode cycle matches `auto-notice-window-120x40.json` at every s
 
 ## Why
 
-`tests/fixtures/authorization/auto-notice-window-120x40.json` is compared by no test, and the ledger's gap of R31 names it. The prompts of R35, R36 and R37 are delivered and compared already: `edit_saved_bash_rule`, `edit_prompt_amend_shift_tab`, `notebook_permission_shifttab` and `web_prompt_choices` are the proofs the ledger lists, so they are guards here. Spec: f08-actions-and-tools R31, R35, R36, R37, with the deviation of ADR 0025 (no auto mode, no notice for it) and of ADR 0053 for WebSearch.
+`tests/fixtures/authorization/auto-notice-window-120x40.json` is compared by no test, and the ledger's gap of R31 names it. The prompts of R35, R36 and R37 are delivered and compared already: `edit_saved_bash_rule`, `edit_prompt_amend_shift_tab`, `notebook_permission_shifttab` and `web_prompt_choices` are the proofs the ledger lists, so they are guards here. What 2.1.353 changed in R35's prompt is built by 34. Spec: f08-actions-and-tools R31, R35, R36, R37, with the deviation of ADR 0025 (no auto mode, no notice for it) and of ADR 0053 for WebSearch.
 
 ## Interfaces
 

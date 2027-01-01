@@ -36,7 +36,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run in the container image, with `/etc/claude-code/managed-settings.json` written inside the container only, when `claudeMd` is set in that managed file and also in a user settings file, in print mode, then the observations are recorded in a new fixture: where the managed text sits in the request, its label, and that the text of the user file is absent. Verify: the new fixture tests/fixtures/context/managed-claude-md-print.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run in the container image, with `/etc/claude-code/managed-settings.json` written inside the container only, when `claudeMd` is set in that managed file and also in a user settings file, in print mode, then the observations are recorded in a new fixture: where the managed text sits in the request, its label, that the text of the user file is absent, and that a `claudeMdExcludes` pattern which matches everything leaves the managed text in place. Verify: the new fixture tests/fixtures/context/managed-claude-md-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases in the container with `managed-settings.json` in `/etc/ryuzi`, then the managed text is in the request in the recorded place with the recorded label, and the text from the user file is not. The text of the setting is compared verbatim, and the words around it by the facts they carry (ADR 0025). Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R9 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
@@ -48,7 +48,7 @@ The executable at AS1 of the root spec, run inside the container image: print ru
 
 Owns: context/managed-instructions.
 Touches shared: none.
-Out of scope: managed policy, its sources, the Windows folder and the policy keys, and their trust rules (F09, ADR 0078). The `claudeMdExcludes` setting, which ticket 05 builds, and whether it can leave out the managed text.
+Out of scope: managed policy, its sources, the Windows folder and the policy keys, and their trust rules (F09, ADR 0078). The `claudeMdExcludes` setting itself, which ticket 05 builds. Its description says that managed files cannot be excluded, and AC1 and AC2 hold that.
 
 ## Hints (may be stale)
 

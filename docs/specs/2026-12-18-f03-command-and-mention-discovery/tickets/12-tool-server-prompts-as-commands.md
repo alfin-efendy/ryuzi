@@ -46,7 +46,7 @@ Produces (exact, because 14 builds on it):
 The terminal at AS2 of the root spec: keys and paste into a pseudo console on conhost (ADR 0001), observed through the terminal cells, the cursor and the profile's files, with the mock Provider recording that no request is sent.
 
 What a replay cannot compare, by decision:
-- The rows of bundled prompt commands that sit beside the tool server's prompts in the recording (`{bundledSkillDescription '/loop'}` and the like), because Ryuzi ships none (R20 gap, F10).
+- The descriptions of the bundled prompt commands that stand beside the tool server's prompts in the recording (`{bundledSkillDescription '/loop'}` and the like), which are Ryuzi's own (ADR 0025), and the rows of those that Ryuzi does not ship (f10-extensions-and-hooks/25).
 - The footer row, because Ryuzi has no auto mode (`tests/fixtures/authorization/mode-cycle-no-auto-120x40.json`).
 
 ## Edge cases to pin

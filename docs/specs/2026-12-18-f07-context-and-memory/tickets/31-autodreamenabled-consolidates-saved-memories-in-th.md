@@ -28,7 +28,7 @@ Nothing records the consolidation, and Ryuzi has none. ADR 0077 has it built as 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- One answer to whether auto memory is on, from `RYUZI_DISABLE_AUTO_MEMORY` (also from a settings file's `env` block), `--bare` and `autoMemoryEnabled`, default on. (from 30)
+- One answer to whether auto memory is on, from `RYUZI_DISABLE_AUTO_MEMORY` (also from a settings file's `env` block), `--bare`, `--safe-mode` and `autoMemoryEnabled`, default on. (from 30)
 - The auto-memory folder: `autoMemoryDirectory` when set, else `projects/<project-key>/memory/` in Ryuzi's profile, keyed by the git root or else the project root. (from 30)
 - The saved Sessions of a project with their modification times, `journal::list` in `crates/ryuzi-engine/src/adapters/output/journal.rs` (existing).
 Produces:

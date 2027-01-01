@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Row R55 is unmeasured: nothing records the switch, and Ryuzi accepts the key as a known key only. Spec: f04-provider-access-and-models R55.
+Row R55 is unmeasured: nothing records the switch, and Ryuzi accepts the key as a known key only. Since 2.1.345 the Model that takes over depends on the category: a message flagged as cryptanalysis moves Fable 5.2 to Fable 5.1 and Opus 5.5 to Opus 5 (changelog 2.1.345). Spec: f04-provider-access-and-models R55.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for a flagged message, with `switchModelsOnFlag` true, false and absent, is recorded as a fixture beside the existing ones. The endpoint flags a message by ending the reply with the stop reason `refusal` and a `stop_details` member with a `category` (chunk-4zpg8dzx.js). The recording goes through the comparator probe harness: print mode and a terminal at 120x40, a scripted mock Provider on loopback, an API key that is not real, no sign-in and nothing read from the user's home. The fixture names the Model that was flagged, the Model that took over, and how the reference chose it. The raw capture stays outside the repository and the fixture names its evidence ID. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for a flagged message, with `switchModelsOnFlag` true, false and absent, is recorded as a fixture beside the existing ones. The endpoint flags a message by ending the reply with the stop reason `refusal` and a `stop_details` member with a `category` (chunk-4zpg8dzx.js). It is recorded for each category that the strings of 2.1.358 name, cryptanalysis among them, on an Opus and on a Fable Model. The recording goes through the comparator probe harness: print mode and a terminal at 120x40, a scripted mock Provider on loopback, an API key that is not real, no sign-in and nothing read from the user's home. The fixture names the Model that was flagged, the Model that took over, and how the reference chose it. The raw capture stays outside the repository and the fixture names its evidence ID. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the recording, when the endpoint flags a message, then the cells and the Model of the next request equal the recording with and without the setting, and the next request equals the recording in its functional part: the Model, the roles and number of messages, and the carried history. Any text the reference adds to that request is Ryuzi's own wording to the same behaviour (ADR 0025, ADR 0079), compared by the facts it carries. Verify: a test at the terminal seam against the recording endpoint compares the fixture.
 - [ ] AC3 Given a flagged message, then every request goes to the destination of the Turn, and the Model that takes over is never a Model of another Provider, which would need the consent of R50 (ADR 0075). Verify: the same tests assert the destination of every request.
 - [ ] AC4 The ledger row of R55 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
@@ -55,5 +55,5 @@ The reference reads the setting with the default true (chunk-vxc4zt44.js, `QHd` 
 
 ## Open questions
 
-- The refused-reply handling that this ticket switches on is delivered by f05-turns-and-streaming/23, a ticket of another spec, and no edge orders the two. Built apart, both tickets would add the same detection of a refused reply. Does 30 wait for f05/23, or does R55 move to F05 beside R37? This is a change of the plan or of spec.md, so the ticket waits for the owner.
-- Ryuzi has no Fable and Opus pair, and Model IDs come only from a Provider's catalog or the user's configuration (spec anti-goal). Which Model does a flagged message switch to on each Provider? The recording shows the reference's choice, and the choice for another Provider is a new difference from the reference.
+- The ticket waits for f05-turns-and-streaming/23, a ticket of another spec, which builds the fallback half of a refused reply that this one switches on. The detection of a refused reply is built (f05 R37). Recommendation: start this ticket when 23 is done.
+- Where the pairs come from follows the answer to 19, which asks the same for a ladder of Models. On a Provider other than Anthropic nothing switches without a pair that the user names, as in the reference (chunk-vxc4zt44.js, `pUd`), so that part needs no answer.

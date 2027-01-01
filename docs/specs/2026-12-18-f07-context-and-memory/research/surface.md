@@ -36,6 +36,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `includeCoAuthoredBy` | setting-key | chunk-w5hzhzjk.js: ",includeCoAuthoredBy:()=>M().optional().describe("Deprecated: Use attribution instead. Whether to include Clau" | R49 |
 | `includeGitInstructions` | setting-key | chunk-w5hzhzjk.js: "includeGitInstructions:()=>M(" | R19 |
 | `language` | setting-key | chunk-w5hzhzjk.js: ",language:()=>n().optional().describe('Preferred language for Claude responses and voice dictation (e.g." | R51 |
+| `modelSettings.<model>.autoCompactWindow` | setting-key | chunk-w5hzhzjk.js: "Auto-compact window for this model, in tokens (at least 100000)" | R38 |
 | `precomputeArmTokens` | setting-key | chunk-w5hzhzjk.js: "precomputeArmTokens:()=>T(" | R41 |
 | `precomputeCompactionEnabled` | setting-key | chunk-w5hzhzjk.js: "precomputeCompactionEnabled:()=>M(" | R39 |
 | `promptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "promptCacheTtl:()=>B(" | R30 |
@@ -84,6 +85,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MEMORY_PUSH_DELETE_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MEMORY_PUSH_DELETE_MODE:()=>fe" | R45 |
 | `CLAUDE_CODE_MEMORY_SUBAGENT_APPEND` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MEMORY_SUBAGENT_APPEND:()=>Ti" | R42 |
 | `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL:()=>LA" | R30 |
+| `CLAUDE_CODE_NEW_INIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NEW_INIT:()=>cD" | R53 |
 | `CLAUDE_CODE_NORMALIZE_PREFIX_CACHE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NORMALIZE_PREFIX_CACHE:()=>UD" | R47 |
 | `CLAUDE_CODE_NORMALIZE_PREFIX_CACHE_VERIFY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NORMALIZE_PREFIX_CACHE_VERIFY:()=>v_" | R47 |
 | `CLAUDE_CODE_PERFORCE_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PERFORCE_MODE:()=>$p" | R20 |
@@ -132,6 +134,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `# Environment update` | other | chunk-apeq4vjx.js: "$gr="# Environment update"" | R22 |
 | `.claude/CLAUDE.md` | other | chunk-apeq4vjx.js: "Pk(".claude","CLAUDE.md"),"CLAUDE.local.md"]" | R1 |
 | `.claude/rules` | other | chunk-apeq4vjx.js: "N4(".claude","AGENTS.md"),N4(".claude","rules")]" | R2 |
+| `~/.claude/rules` | other | chunk-48dbct1s.js: "function Bgn(){return et(rt(),"rules")}" | R2 |
+| `200-line or 25KB load limit` | other | changelog 2.1.354: "when auto memory's `MEMORY.md` is over its 200-line or 25KB load limit" | R52 |
 | `Additional working directories:` | other | chunk-apeq4vjx.js: ""Additional working directories:"" | R20 |
 | `Additional working directories added:` | other | chunk-apeq4vjx.js: "if(g.added.length>0)s.push("Additional working directories added:"" | R48 |
 | `AGENTS.md` | other | chunk-apeq4vjx.js: "BY=Object.freeze(["AGENTS.md",".claude/AGENTS.md"])" | R1 |
@@ -141,17 +145,24 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Closed memory` | other | chunk-tbb2gk8r.js: "onCancel:()=>{b("Closed memory"" | R32 |
 | `Codebase and user instructions are shown below.` | other | chunk-5j9ffekg.js: "WNi="Codebase and user instructions are shown below." | R23 |
 | `Compacted while idle, before the prompt cache expired` | other | chunk-apeq4vjx.js: "bld='Compacted while idle, before the prompt cache expired" | R39 |
+| `Compaction canceled.` | other | chunk-64zqw1hy.js: "throw new xe("Compaction canceled.")" | R36 |
+| `Compaction failed` | other | chunk-ctb1vsm8.js: "attached media exceeds size limits" | R36 |
 | `Conversation compacted` | other | chunk-7efwbsvy.js: "text:'Conversation compacted${So}'" | R35 |
+| `Couldn't move to` | other | chunk-wzsfm6gq.js: "The directory may no longer exist, or the session couldn't be moved." | R50 |
 | `Error during compaction:` | other | chunk-ctb1vsm8.js: "d1o="Error during compaction: "" | R36 |
 | `Error reading system prompt file:` | other | chunk-8wnzpmd9.js: "Error reading system prompt file: ${d(s)}" | R15 |
 | `Error: Append subagent system prompt file not found:` | other | chunk-8wnzpmd9.js: "Error: Append subagent system prompt file not found: ${e}" | R18 |
 | `Error: Append system prompt file not found:` | other | chunk-8wnzpmd9.js: "Error: Append system prompt file not found: ${Oo(e.appendSyste" | R15 |
 | `Error: System prompt file not found:` | other | chunk-8wnzpmd9.js: "Error: System prompt file not found: ${Oo(e.systemPromptFile)}" | R15 |
 | `hasClaudeMdExternalIncludesApproved` | other | chunk-48dbct1s.js: "hasClaudeMdExternalIncludesApproved:!1,hasClaudeMdExternalIncludesWarningShown:!1" | R4 |
+| `instruction files add up to` | other | chunk-95501bc6.js: "instruction files"]})," add up to "" | R10 |
+| `Instruction files will impact performance:` | other | chunk-qpykgg62.js: "Instruction files will impact performance: ${c.summary.fileCount} files" | R10 |
 | `Is a git repository:` | other | chunk-apeq4vjx.js: "Is a git repository: ${e.isGitRepo}" | R20 |
 | `MEMORY.md` | other | chunk-11k9jjvb.js: "var w="MEMORY.md",_="Index of saved memories"" | R42 |
+| `No messages to compact` | other | chunk-ctb1vsm8.js: "var l1o="No messages to compact"" | R36 |
 | `Not enough messages to compact.` | other | chunk-apeq4vjx.js: "JQe="Not enough messages to compact."" | R36 |
 | `Open auto-memory folder` | other | chunk-ee91mc9h.js: "label:"Open auto-memory folder"" | R32 |
+| `Recalled <n> memories` | other | chunk-d6s07s7y.js: "children:["Recalled ",W," "" | R42 |
 
 ## Completeness
 
@@ -176,4 +187,4 @@ Not reached:
 - `CLAUDE_CODE_SIMPLE`, which `--bare` sets, goes with `--bare` to F01 (spec D2).
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` and `CLAUDE_CODE_SIMULATE_PROXY_USAGE` move the cache marker (`tests/fixtures/context/message-cache-marker-print.json`), but their main effect is the request's betas and usage; they are left to F04 and F05.
 - The text of the reference's own prompts (the main system prompt, the compaction instructions, the `/init` prompt, the reminders) was not listed: Ryuzi writes its own (ADR 0025).
-- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 32 rows here (1 `slash-command`, 7 `setting-key`, 24 `env-var`) under R20, R39, R47, R49, R50, R51. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 32 rows here (1 `slash-command`, 7 `setting-key`, 24 `env-var`) under R20, R39, R47, R49, R50, R51. The reading of the changes up to 2.1.358 and the second reading of 2.1.337 on 2027-01-01 added 11 rows (1 `setting-key`, 1 `env-var`, 9 `other`) under R2, R10, R36, R38, R42, R50, R52 and R53. `CLAUDE_CODE_NEW_INIT` was f02/R72's. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

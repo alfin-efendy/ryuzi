@@ -39,7 +39,7 @@ Produces:
 - [ ] AC2 Given the user record "Say hello." whose reply the mock Provider holds after 3 of its 7 events (the text `Hello `), when the client writes `interrupt` with the `request_id` `req-int-1`, then these lines follow in this order: the `control_response` with `still_queued` `[]`; an `assistant` record whose content is the one text block `Hello ` with `"aborted": true`; a `user` record whose content is the one text block `[Request interrupted by user]`; a `result` record with subtype `error_during_execution`, `is_error` true and `terminal_reason` `aborted_streaming`. After end of input the process exits 1. The Turn ends once. Verify: a test at AS1 compares the `req-int-1` step of the fixture, the record shapes of F01 by the keys the fixture lists.
 - [ ] AC3 Given the interrupted Turn of AC2 and then the user record "Say hello again.", when it is written, then a new Turn starts: `system/init` is written again, the reply `Mock reply.` follows, the `result` has subtype `success` and `num_turns` 1, and after end of input the process exits 0. Verify: a test at AS1 compares the case "interrupt, then a second user message".
 - [ ] AC4 Given the Provider request of the Turn in AC3, then its history holds the assistant text `Hello ` and a user message whose text blocks are `[Request interrupted by user]\n` and `Say hello again.`. The marker is a short functional text that ADR 0025 keeps. The reminder text that the reference puts before "Say hello." is prose sent to the Provider, so Ryuzi writes it in its own words and the test compares its place and the blocks around it, not its wording. Verify: a test at AS1 reads the second request's body.
-- [ ] AC5 The ledger row of R42 in `ledger.md` has the state `delivered`, names the new tests as proof and has no gap, `make docs-index` was run and its `index.md` is committed. Verify: read the row, and `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 The ledger row of R42 in `ledger.md` names the new tests as proof, and its gap names only the queued messages (`still_queued` with entries and `cancel_queued`, ticket 41), `make docs-index` was run and its `index.md` is committed. Verify: read the row, and `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -54,7 +54,7 @@ AS1 of the root spec: print runs with `--input-format stream-json --output-forma
 
 Owns: control/interrupt.
 Touches shared: the print Turn loop and its stdin reading. Print mode reads all of stdin before the first Turn today, so a line written during a Turn is not seen. If the reader of 02 still reads only between Turns, reading during a Turn is part of this ticket.
-Out of scope: Escape in the shell (F02), an interrupt during a tool call (the fixture's coverage lists it as not covered), and the `reason` member of the request (not recorded).
+Out of scope: Escape in the shell (F02), an interrupt during a tool call (the fixture's coverage lists it as not covered), the member `cancel_queued` and the queued messages that `still_queued` lists, which need the queue of f05-turns-and-streaming/14 (41), and the `reason` member of the request (not recorded).
 
 ## Hints (may be stale)
 

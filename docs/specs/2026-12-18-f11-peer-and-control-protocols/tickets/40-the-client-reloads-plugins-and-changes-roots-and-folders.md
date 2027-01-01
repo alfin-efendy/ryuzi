@@ -32,7 +32,7 @@ Consumes (exists at this ticket's base):
 - The shell's skill reload and `/add-dir` (existing).
 - The reload of plugins that `/reload-plugins` runs, built by f10-extensions-and-hooks/40 (not at this base).
 - The reload of output styles that `/output-style` uses, built by f10-extensions-and-hooks/42 (not at this base).
-- The move of a Session to another working directory that `/cd` runs, built by f07-context-and-memory/13 (not at this base).
+- The move of a Session to another working directory that `/cd` runs, built by f07-context-and-memory/13, and the switch to the new folder's permission rules and instructions, built by f07-context-and-memory/43 (neither at this base).
 Produces:
 - Nothing that another ticket builds on.
 
@@ -56,4 +56,4 @@ Out of scope: what a reload does to plugins, skills and output styles (F10), the
 
 ## Open questions
 
-- 40 cannot be built before f10-extensions-and-hooks/40, f10-extensions-and-hooks/42 and f07-context-and-memory/13 are done, because AC2 and AC4 call what those tickets build. They are tickets of other specs, so the edge is not stored. The question is the order or a split of the ticket; it is open until the owner answers.
+- 40 cannot be built before f10-extensions-and-hooks/40, f10-extensions-and-hooks/42, f07-context-and-memory/13 and f07-context-and-memory/43 are done, because AC2 and AC4 call what those tickets build. Without 43 a Session that `set_cwd` moves would keep the old folder's permission rules. The hooks and tool servers of the new folder follow with f07-context-and-memory/48. They are tickets of other specs, so the edge is not stored. The question is the order or a split of the ticket; it is open until the owner answers.

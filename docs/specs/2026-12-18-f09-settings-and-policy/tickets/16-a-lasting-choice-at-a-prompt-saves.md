@@ -25,6 +25,8 @@ A lasting choice at a Bash prompt saves its rule to the local settings file as t
 
 Four parts of the save are unmeasured. The reference replaces the folder choice by a rule input when the folder is 161 characters or more (case `folder161` of `prompt-choice-wrap-120x40-80x24.json`), and the file that the lasting choice then writes is not recorded. Ryuzi refuses a local file whose `permissions` or `permissions.allow` is not an object or a list, and the reference's behaviour is not recorded. The key order that a prompt's save leaves is not recorded either: Ryuzi keeps the file's own order there (`Order::Kept`) and orders the panel's saves as the reference does. Spec: f09-settings-and-policy R22.
 
+The gap of R22 names one more part: the rule that a prompt offers for a command behind assignments and behind a wrapper. Ryuzi reads it from the source (`a_rule_behind_assignments_keeps_them_and_the_commands_own_prefix` and the tests beside it). One assignment before a one-word command is recorded, the rest is not. Ryuzi offers no rule where the reference's rule would allow any command behind the wrapper (`env A=x *`, `timeout 5 *`). That is a deliberate difference, and it stays.
+
 ## Interfaces
 
 Consumes (exists at this ticket's base):
@@ -37,10 +39,12 @@ Produces:
 - [ ] AC1 The reference's file after a lasting choice is recorded as a new fixture under `tests/fixtures/settings/`, interactively on conhost at 120x40 against the mock Provider on loopback, with no real credential. The recording sets the comparator's names (ADR 0004). The cases are:
   - the Bash prompt for `mkdir -p <folder>/marker` where the folder's path is 161 characters or more, with the rule input kept as offered and Enter;
   - a local file `{"permissions": "x"}`, and a local file `{"permissions": {"allow": "Bash(ls)"}}`, each followed by the lasting choice of a two-word command;
-  - a local file whose keys are out of the schema's order, such as `model`, then `permissions` with `deny` before `allow`, then `env`, followed by the same lasting choice.
-  Each case records the file's bytes after the choice, any warning in the shell, and whether the Turn ran the command. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used (2.1.337, pinned).
+  - a local file whose keys are out of the schema's order, such as `model`, then `permissions` with `deny` before `allow`, then `env`, followed by the same lasting choice;
+  - the prompt and the saved rule for `A=1 B=2 make x`, `A=1`, `timeout 5 make x`, `nice -n 5 make x`, `time make x` and `env A=x make x`, and whether the same command asks again.
+  Each case records the file's bytes after the choice, any warning in the shell, and whether the Turn ran the command. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used (2.1.358).
 - [ ] AC2 Given each case of AC1, when the lasting choice is made in Ryuzi's shell, then the local file `.ryuzi/settings.local.json` equals the recorded bytes (two-space JSON with a final LF), the shell's warnings equal the recorded ones with Ryuzi's names, and the Turn runs or refuses the command as recorded. Verify: a test at the shell seam presses the keys, then reads the file after the run, and compares the fixture.
-- [ ] AC3 The ledger row of R22 in `ledger.md` reads `delivered`, names the new tests in its proof cell, has no gap text and keeps `f09-settings-and-policy/16` in its ticket cell. Verify: read the row; `make docs-check` prints no failure for the family folder, and `make docs-index` has been run and its `index.md` committed.
+- [ ] AC3 Given each command behind an assignment or a wrapper, then the offered rule and the saved one equal the recording, except where Ryuzi offers none for the reason in Why, and a saved rule allows the command that was asked about. Verify: a test at the shell seam compares the fixture.
+- [ ] AC4 The ledger row of R22 in `ledger.md` reads `delivered`, names the new tests in its proof cell, has no gap text, names the deliberate difference and keeps `f09-settings-and-policy/16` in its ticket cell. Verify: read the row; `make docs-check` prints no failure for the family folder, and `make docs-index` has been run and its `index.md` committed.
 
 ## Test seam
 

@@ -3,7 +3,7 @@ id: f08-actions-and-tools/08
 type: story
 title: "AskUserQuestion matches its recordings and its timeout"
 status: ready-for-agent
-blocked_by: []
+blocked_by: [32]
 covers: [R20]
 areas: [tools/ask-user-question]
 size: M
@@ -23,7 +23,7 @@ A question that nobody answers within `askUserQuestionTimeout` auto-continues wi
 
 ## Why
 
-`askUserQuestionTimeout` is not measured and not read. The four recordings that this ticket named before, `tests/fixtures/authorization/ask-user-question-digits-120x40.json`, `ask-user-question-edit-ctrlg-120x40.json`, `ask-user-question-other-navigation-120x40.json` and `ask-user-question-stopped-120x40.json`, are already compared, by `apps/cli/src/adapters/input/tui/tests/question_recordings.rs` (`question_digits`, `question_edit_ctrlg`, `question_other_navigation`, `question_stopped`), and the ledger row of R20 lists those tests. Spec: f08-actions-and-tools R20.
+`askUserQuestionTimeout` is not measured and not read. The four recordings that this ticket named before, `tests/fixtures/authorization/ask-user-question-digits-120x40.json`, `ask-user-question-edit-ctrlg-120x40.json`, `ask-user-question-other-navigation-120x40.json` and `ask-user-question-stopped-120x40.json`, are already compared, by `apps/cli/src/adapters/input/tui/tests/question_recordings.rs` (`question_digits`, `question_edit_ctrlg`, `question_other_navigation`, `question_stopped`), and the ledger row of R20 lists those tests. They hold the dialog of 2.1.337; 32 brings the dialog of 2.1.358, which the countdown is drawn in, so this ticket waits for it. Spec: f08-actions-and-tools R20.
 
 The comparator's description of the setting (`chunk-w5hzhzjk.js`): the idle time before the questions in the terminal auto-continue with any answers selected so far, `60s`, `5m`, `10m` or `never`, and with it unset the terminal does not auto-continue. When a question auto-resolves, the tool's result carries `afkTimeoutMs`, the number of milliseconds of idle (`chunk-8a0csnnw.js`). The comparator also draws a countdown over the last 20 seconds (`chunk-7efwbsvy.js`, the default of `countdownThresholdMs`).
 
@@ -34,7 +34,7 @@ Words, by [ADR 0025](../../../adr/0025-keep-the-tool-interface-and-offer-modes-w
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The question dialog and its four recordings (`apps/cli/src/adapters/input/tui/tests/question_recordings.rs`, existing).
+- `the question dialog of 2.1.358, without previews and without the chat row` (from 32)
 - The setting key `askUserQuestionTimeout`, which Ryuzi's settings reader already accepts (`crates/ryuzi-engine/src/adapters/output/settings.rs`, existing).
 
 Produces:
@@ -55,7 +55,7 @@ The shell at AS2 of the root spec: a pseudo-console at 120x40, keys in, the cell
 
 Owns: tools/ask-user-question.
 Touches shared: none.
-Out of scope: the keys that drive the dialog (F02), the settings panel row for the timeout, and the extended question kinds.
+Out of scope: the form of the dialog and a typed answer (32), the keys that drive the dialog (F02), the settings panel row for the timeout, and the extended question kinds.
 
 ## Open questions
 

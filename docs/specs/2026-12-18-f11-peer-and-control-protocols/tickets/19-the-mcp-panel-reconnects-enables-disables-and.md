@@ -41,7 +41,7 @@ Produces:
 - [ ] AC3 Given a disabled server in the panel's details, then Enable acts and draws as recorded. Verify: a test at AS2 compares the fixture.
 - [ ] AC4 Given a remote server that answers 401 at start-up, then the shell shows the notice above the transcript and `/mcp` lists the server as needing sign-in, as `steps[0]` to `steps[2]` of `mcp-panel-authenticate-120x40.json` record, and the requests to the peer equal its `startupExchange` with `User-Agent: ryuzi/<version>` in place of the reference's value (ADR 0050, part 1). Verify: a test at AS2 and AS5 compares the fixture.
 - [ ] AC5 Given Authenticate on that server, then the screens of `steps[3]` to `steps[7]` of the same fixture appear: the sign-in screen with the address and the field for a pasted redirect address, and Esc back to the menu. The registration sends `client_name` `Ryuzi (<server name>)` (ADR 0050, part 5), and the address is handed to the opener of ticket 20, which starts the command named by `BROWSER`, as the fixture records. The pasted-redirect path and a completed sign-in are not recorded and are not compared. Verify: a test at AS2 compares the fixture.
-- [ ] AC6 The ledger row of R21 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 The ledger row of R21 in `ledger.md` names the new tests as proof, and its gap names only what ticket 58 builds. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -51,7 +51,7 @@ AS2 of the root spec: the shell on conhost with recorded keys, observed through 
 
 Owns: mcp/panel.
 Touches shared: the shell's start-up of servers (one more case: an `http` entry that answers 401).
-Out of scope: the sign-in flow behind Authenticate (tickets 20 and 21), and the row of the reference's documentation link, which Ryuzi does not draw.
+Out of scope: the sign-in flow behind Authenticate (tickets 20 and 21), Re-authenticate, Clear authentication and the project's waiting and rejected servers (58), `View skills` (61), and the row of the reference's documentation link, which Ryuzi does not draw.
 
 ## Open questions
 

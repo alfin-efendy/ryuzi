@@ -36,7 +36,7 @@ Produces (exact, because no other ticket builds on it):
 
 - [ ] AC1 Given `tests/fixtures/discovery/plugin-contributions-120x40.json`, when its steps are replayed after `plugin marketplace add` of a directory marketplace and `plugin install probe-plugin@probe-market`, then the menu rows for `/probe`, `/hello` (with Tab) and the @ list rows for `@plugin` equal the recording: `/probe-plugin:hello` and `/probe-plugin:plugin-skill` as `(probe-plugin) <description>`, and `* probe-plugin:plugin-agent (agent)`. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC2 Given the plugin of AC1 and `{"enabledPlugins": {"probe-plugin@probe-market": false}}` in the user settings, when the menu is opened with `/probe` and the @ list with `@plugin`, then none of the plugin's commands, skills or agents is listed (no `/probe-plugin:hello` or `/probe-plugin:plugin-skill` entry, and no `probe-plugin:plugin-agent (agent)` row). The comparator's print mode does not load such a plugin (`tests/fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json`, case `enabledPlugins false for the --plugin-dir plugin`); its interactive menu for it is not recorded. Verify: a test at the terminal seam.
-- [ ] AC3 The ledger row of R15 names the new tests as proof, and its gap says only what waits for F10 (the plugin entries' place among the 21 bundled prompt commands) and F12 (the built-in agent rows of the @ list). Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC3 The ledger row of R15 names the new tests as proof, and its gap says only what waits for f10-extensions-and-hooks/25 (the plugin entries' place among the bundled prompt commands that Ryuzi does not ship). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -45,8 +45,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 Names: the recorded plugin has the manifest `.claude-plugin/plugin.json`. Ryuzi's test writes it as `.ryuzi-plugin/plugin.json`, and Ryuzi reads `.claude-plugin/` only when `.ryuzi-plugin/` lacks the file (ADR 0046). The profile's `plugins/` records and the settings keys `enabledPlugins` and `extraKnownMarketplaces` keep the recorded names (ADR 0046).
 
 What a replay cannot compare, by decision:
-- The bundled prompt commands (F10). The fixture holds their descriptions as `{bundledSkillDescription '/name'}`, because ADR 0025 makes bundled prompt text Ryuzi's own, so the replay leaves those entries out and compares the plugin rows.
-- The built-in agent rows of the @ list (F12), left out the same way.
+- The bundled prompt commands that Ryuzi does not ship (f10-extensions-and-hooks/25). The replay leaves their entries out. `/debug`, `/batch`, `/loop` and `/deep-research`, which Ryuzi ships, stay in it and are compared by name, hint and place. Their descriptions are not compared: the fixtures hold them as `{bundledSkillDescription '/name'}`, because ADR 0025 makes bundled prompt text Ryuzi's own.
 - The `/connect` entry (F04), and the footer row, which is Ryuzi's default mode footer because Ryuzi has no auto mode (ADR 0025; `tests/fixtures/authorization/mode-cycle-no-auto-120x40.json`).
 - The vendor's own marketplace, which Ryuzi never installs or contacts (ADR 0046).
 

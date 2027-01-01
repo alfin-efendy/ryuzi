@@ -44,6 +44,12 @@ Produces:
 
 AS1 of the root spec: print runs with pipes and a fresh profile, observed through the requests. The managed-folder cases run inside the container image.
 
+## Edge cases to pin
+
+- The set that the open question fixes is read from 2.1.358, which adds `/eval-builder` (2.1.347, "beta on paid Claude plans"). When it is in the set, it is offered for every Provider.
+- When `/code-review` is in the set, it is the one of 2.1.358 and not of 2.1.337. Its argument hint is `[--fix] [--comment] [<pr#>|<branch>|<path>] [--stack] [--max-findings <n>|all] [--include-nits] [--include-pre-existing]`. `--stack` reviews a branch with those it is stacked on and groups the findings by branch (2.1.352). Below the highest effort it hides minor findings and older bugs unless the two `--include` flags are given (2.1.348, 2.1.352). The entries name Opus 5.5 and Fable, and in Ryuzi the rule holds for every Model. A mistyped flag is named with the list of the valid ones (2.1.349). Without a target it reviews only the current branch of a stack (2.1.347). Findings about security or the repository's `REVIEW.md` have a label, and none is called important (2.1.347).
+- A switch that names a bundled skill which Ryuzi does not ship changes nothing and gives no error.
+
 ## Scope
 
 Owns: skills/bundled-and-managed.
