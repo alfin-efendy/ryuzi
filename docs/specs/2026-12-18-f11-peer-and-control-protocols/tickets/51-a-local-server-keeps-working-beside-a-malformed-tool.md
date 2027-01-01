@@ -33,7 +33,7 @@ Read in `crates/ryuzi-engine/src/adapters/output/mcp.rs` and `crates/ryuzi-engin
 - The process starts with a hidden console of its own and a pipe as stdin. A program that the server starts inherits that pipe while the server reads from it. No test shows that such a call is answered on Windows.
 - A server's stderr is kept as a tail for the message of a failed start. No line of it reaches the debug log of `--debug`.
 
-To reproduce the first: let a test peer answer `tools/list` with `[{"name":"good","inputSchema":{"type":"object"}},{"name":"bad"}]` and read the tools of the next request.
+To reproduce the first: let a test peer answer `"tools/list"` with `[{"name":"good","inputSchema":{"type":"object"}},{"name":"bad"}]` and read the tools of the next request.
 
 ## Interfaces
 
