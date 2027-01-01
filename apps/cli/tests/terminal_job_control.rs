@@ -212,7 +212,8 @@ fn continuing_a_dialog_restores_single_key_input() {
 fn a_key_typed_in_line_mode_reaches_the_dialog_that_continues() {
     for _ in 0..5 {
         let dirs = FreshDirs::new();
-        let launch = r#""$RYUZI_EXE" --yolo && echo closed"#;
+        // The shell lives on, so that its last output can still be read.
+        let launch = r#""$RYUZI_EXE" --yolo && echo closed && read -r line"#;
         let mut shell = dirs.command_of("/bin/sh", &["-c", launch]);
         shell.env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"));
         let mut tty = Terminal::launch(&dirs, shell, true);

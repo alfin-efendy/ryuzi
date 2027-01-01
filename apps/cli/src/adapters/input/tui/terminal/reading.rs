@@ -615,8 +615,8 @@ impl Console {
                     if self.modes.continued()? {
                         // On macOS, a key typed in line mode does not wake a wait that began
                         // before raw mode, and would stay unread until the next key.
-                        if let Some(mut reader) = self.rewait.as_ref() {
-                            io::Write::write_all(&mut reader, &[reader::REWAIT])?;
+                        if let Some(mut rewait) = self.rewait.as_ref() {
+                            io::Write::write_all(&mut rewait, &[reader::REWAIT])?;
                         }
                         self.resume()?;
                         return Ok(Some(Event::Resize));
