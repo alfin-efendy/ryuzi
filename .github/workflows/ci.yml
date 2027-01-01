@@ -4,16 +4,17 @@
 # windows-suite and macos-suite run the default lane on those systems. A run started by hand names
 # one of them or both, and runs no other job. They run beside linux-suite when the repository
 # variable CI_ALL_SYSTEMS is `true`, or only the one that it names with `windows` or `macos`. For a
-# pull request from a fork of the public repository both always run.
+# pull request from a fork of the public repository both run whenever linux-suite does.
 #
 # `classify` says for each other job whether it has to run. A new job needs an entry in the list
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
 # tools/ci/test/workflows.test.mjs fails when one of them is missing.
 #
 # The caches: lint, windows-code and the jobs of the three suites keep what cargo built for the crates
-# that Ryuzi depends on. Only a push to main writes them, and every run reads them. The key names
-# the job, the image, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this file and the script
-# that builds: a change to one of them builds afresh, and the next push keeps the result.
+# that Ryuzi depends on. A push to main writes them, a pull request never does, and every run reads
+# them. The key names the job, the image, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this
+# file and the script that builds: a change to one of them builds afresh, and the next push keeps
+# the result.
 # It does not name the sources, so each job has cargo read Ryuzi's own again after the restore.
 # Nor does it name what the image and apt install, such as the C compiler and the system
 # libraries: a cache is never written again under its key, so what was built with the older ones
@@ -297,7 +298,7 @@ jobs:
       matrix:
         part: [stream-json, background, cli-root, rest]
     env:
-      # Most programs spend their time waiting, so more threads than the runner's 2 processors
+      # Most programs spend their time waiting, so more threads than the runner has processors
       # shorten them. Past 16 none gains.
       RUST_TEST_THREADS: "16"
       # Smaller and faster to build, and nobody debugs or rebuilds here.

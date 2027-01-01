@@ -20,7 +20,7 @@ The suite refuses a test root inside the home directory, at a drive root, or bel
 
 A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
 
-A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job but the Windows and macOS suites below, and it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and each job of the Linux suite, which pull requests restore and never write.
+A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs the same jobs as a pull request with a code change, but it only compiles the tests. It also saves the build caches, which pull requests restore and never write.
 
 rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
 
@@ -88,7 +88,7 @@ Use `expect`, never `allow`: once the function is at 25 or less, Clippy says tha
 
 ### The Windows and macOS suites
 
-The repository variable `CI_ALL_SYSTEMS` says which of these two suites a pull request runs beside the Linux suite: `true` for both, `windows` or `macos` for that one, and neither with any other value. "CI Gate" needs each suite that runs. A fork's pull request always runs both. To start them for a branch, use the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or the GitHub CLI:
+The repository variable `CI_ALL_SYSTEMS` says which of these two suites a pull request runs beside the Linux suite: `true` for both, `windows` or `macos` for that one, and neither with any other value. "CI Gate" needs each suite that runs. A fork's pull request runs both whenever it runs the Linux suite. To start them for a branch, use the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or the GitHub CLI:
 
 ```bash
 gh workflow run ci.yml --ref <branch> -f systems=windows   # or macos, or both

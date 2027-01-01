@@ -16,7 +16,7 @@ const code = facts => !byHand(facts) && !specsOnly(facts)
 
 // The Windows and macOS suites. They run beside the Linux suite when the variable CI_ALL_SYSTEMS
 // asks for it: `true` for both, `windows` or `macos` for that one. GitHub hides the variable from a
-// fork's pull request, so one into the public repository always runs both.
+// fork's pull request, so one into the public repository runs both whenever it runs the Linux suite.
 const suite = system => facts => byHand(facts)
   ? facts.systems === system || facts.systems === 'both'
   : code(facts) && (['true', system].includes(facts.allSystems) || (facts.fromFork && !facts.privateRepository))
