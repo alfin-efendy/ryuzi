@@ -808,9 +808,12 @@ impl Server {
 
     fn event(&self, seq: u64, w: &mut TcpStream, event: &str, data: &str) -> io::Result<()> {
         let payload = format!("event: {event}\ndata: {data}\n\n");
+        // Held from before the event goes out: whatever a client asks for because of it is logged
+        // after it.
+        let mut log = lock(&self.log);
         w.write_all(format!("{:x}\r\n{payload}\r\n", payload.len()).as_bytes())?;
         w.flush()?;
-        self.record("event", json!({"seq": seq, "event": event, "data": data}));
+        log.record("event", json!({"seq": seq, "event": event, "data": data}));
         Ok(())
     }
 
@@ -947,7 +950,10 @@ fn peer_closed(stream: &TcpStream) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+    use crate::peer::Options;
 
     fn request(target: &str, headers: &[(&str, &str)]) -> Request {
         Request {
@@ -995,6 +1001,42 @@ mod tests {
             &json!({"jsonrpc": "2.0", "id": 1, "result": {}})
         ));
         assert!(expects_answer(&json!([1, 2])));
+    }
+
+    /// A client may answer an event at once with a request on another connection. The log has that
+    /// request after the event, so an event does not go out while something else is being logged.
+    #[test]
+    fn nothing_is_logged_between_an_event_and_its_record() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut writer, _) = listener.accept().unwrap();
+        let server = Server {
+            base: String::new(),
+            options: HttpOptions::new(([127, 0, 0, 1], 0).into()),
+            peer: Mutex::new(Peer::new(Options::default())),
+            log: Mutex::new(Log {
+                out: Box::new(io::sink()),
+                started: Instant::now(),
+            }),
+            seq: AtomicU64::new(0),
+            conns: AtomicU64::new(0),
+            next_session: AtomicU64::new(0),
+            sessions: Mutex::default(),
+            streams: Mutex::default(),
+            changed: AtomicBool::new(false),
+        };
+        let arrives = |within: Duration| {
+            client.set_read_timeout(Some(within)).unwrap();
+            client.peek(&mut [0]).is_ok()
+        };
+        thread::scope(|scope| {
+            let another = lock(&server.log);
+            scope.spawn(|| server.event(1, &mut writer, "message", "{}"));
+            let early = arrives(Duration::from_millis(500));
+            drop(another);
+            assert!(!early, "the event went out before it could be logged");
+            assert!(arrives(Duration::from_secs(20)));
+        });
     }
 
     #[test]

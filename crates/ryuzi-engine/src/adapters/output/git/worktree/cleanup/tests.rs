@@ -1569,7 +1569,11 @@ fn an_agent_that_comes_after_an_interrupted_cleanup_has_its_worktree() {
 fn an_agent_that_comes_during_a_long_look_has_its_worktree_at_once() {
     let bench = Bench::new("cleanup-comes-during");
     let moved = Interrupted::new(&bench).moved();
-    bench.filtered(&moved.aside, "sleep 600");
+    // Before the long look, the cleanup asks the system whether a process has the folder open. This
+    // one has while it marks the folder, so it comes only once git is at the file.
+    let asked = bench.root.join(".git").join("asked");
+    let begun = asked.display().to_string().replace('\\', "/");
+    bench.filtered(&moved.aside, &format!(": > '{begun}'; sleep 600"));
     let (root, path) = (&bench.root, &moved.path);
     let log = thread::scope(|scope| {
         let run = scope.spawn(move || {
@@ -1578,8 +1582,7 @@ fn an_agent_that_comes_during_a_long_look_has_its_worktree_at_once() {
             remove_old(root, days(30), &tell).unwrap();
             log.into_inner().unwrap()
         });
-        let entering = root.join(".git").join(ENTERING);
-        while lock(&entering, Duration::ZERO).unwrap().is_some() {
+        while !asked.is_file() {
             assert!(!run.is_finished());
             thread::sleep(Duration::from_millis(5));
         }
