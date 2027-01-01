@@ -71,6 +71,11 @@ mod tests {
     const CANDIDATES: [&str; 6] = ["--bare", "--name", "--file", "--ide", "--version", "--x"];
 
     #[test]
+    fn proof_of_the_gate_fails() {
+        assert_eq!("gate".len(), 5, "made to fail by ticket 13");
+    }
+
+    #[test]
     fn lists_every_candidate_at_the_smallest_distance_in_order() {
         assert_eq!(closest("--bame", CANDIDATES), ["--bare", "--name"]);
         assert_eq!(closest("--fide", CANDIDATES), ["--file", "--ide"]);
