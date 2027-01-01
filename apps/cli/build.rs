@@ -7,6 +7,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
+    // native-tls needs the system's libssl, which the BoringSSL archives of btls-sys hide from the
+    // linker by the same name. Their names end in `.a`, so the shared libraries' whole names do
+    // not match them.
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "linux") {
+        println!("cargo::rustc-link-arg-bins=-l:libssl.so");
+        println!("cargo::rustc-link-arg-bins=-l:libcrypto.so");
+    }
+
     let package = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let root = package.ancestors().nth(2).expect("workspace root");
     println!("cargo::rerun-if-changed=build.rs");
