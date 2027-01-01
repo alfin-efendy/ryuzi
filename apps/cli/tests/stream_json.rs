@@ -4719,8 +4719,7 @@ fn connections_closed_or_reset_before_the_status_line_are_retried() {
 #[test]
 fn a_refused_connection_is_retried_ten_times() {
     let fixture = common::fixture("print/connection-error-before-response.json");
-    let (port, _client, _server) = common::held_refused_port();
-    assert!(common::refused(port), "port {port} before the runs");
+    let (port, _client, _server) = common::refused_port::held();
     thread::scope(|scope| {
         let runs: Vec<_> = ["refused-text", "refused-sj"]
             .iter()
@@ -4768,7 +4767,10 @@ fn a_refused_connection_is_retried_ten_times() {
             }
         }
     });
-    assert!(common::refused(port), "port {port} after the runs");
+    assert!(
+        common::refused_port::refused(port),
+        "port {port} after the runs"
+    );
 }
 
 /// `print/retry-notice-terminal-stderr.json`, 529x3, with stderr piped (evidence
