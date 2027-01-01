@@ -10566,9 +10566,8 @@ fn print_webfetch_applies_the_domain_rule_fixtures_before_transport() {
 
 #[test]
 fn print_webfetch_ignores_an_unavailable_extra_ca_file() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
+    let (port, _client, _server) = common::refused_port::held();
+    let address = format!("127.0.0.1:{port}");
     let setup = Setup {
         env: vec![
             ("NO_PROXY", "127.0.0.1".into()),

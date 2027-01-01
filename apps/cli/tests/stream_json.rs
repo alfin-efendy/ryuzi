@@ -4711,23 +4711,6 @@ fn connections_closed_or_reset_before_the_status_line_are_retried() {
     }
 }
 
-/// A loopback port that refuses every connection while the returned pair lives: the client end of
-/// a connection the test holds. Nothing listens on it, and the system hands a port in use to no
-/// other socket that binds port 0, as the mocks of the same run do. A port taken and closed again
-/// is free for them: one was handed out again within some 13,000 binds.
-fn held_refused_port() -> (u16, std::net::TcpStream, std::net::TcpStream) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let (server, _) = listener.accept().unwrap();
-    (client.local_addr().unwrap().port(), client, server)
-}
-
-/// Whether a connection to `port` on loopback is refused.
-fn refused(port: u16) -> bool {
-    std::net::TcpStream::connect(("127.0.0.1", port))
-        .is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionRefused)
-}
-
 /// `print/connection-error-before-response.json`, refused: nothing listens on the port, so no
 /// request arrives; each of the 11 attempts is refused and the Turn ends with 'API Error:
 /// Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)' and exit 1, after
@@ -4736,8 +4719,7 @@ fn refused(port: u16) -> bool {
 #[test]
 fn a_refused_connection_is_retried_ten_times() {
     let fixture = common::fixture("print/connection-error-before-response.json");
-    let (port, _client, _server) = held_refused_port();
-    assert!(refused(port), "port {port} before the runs");
+    let (port, _client, _server) = common::refused_port::held();
     thread::scope(|scope| {
         let runs: Vec<_> = ["refused-text", "refused-sj"]
             .iter()
@@ -4785,7 +4767,10 @@ fn a_refused_connection_is_retried_ten_times() {
             }
         }
     });
-    assert!(refused(port), "port {port} after the runs");
+    assert!(
+        common::refused_port::refused(port),
+        "port {port} after the runs"
+    );
 }
 
 /// `print/retry-notice-terminal-stderr.json`, 529x3, with stderr piped (evidence

@@ -223,6 +223,9 @@ pub struct Console {
     _resize_handler: Handler,
     #[cfg(unix)]
     _continue_handler: Option<Handler>,
+    /// Has the reader thread begin its wait for input anew.
+    #[cfg(unix)]
+    rewait: Option<std::os::unix::net::UnixStream>,
     pub(super) partial_char: bool,
     pub(super) wake: Sender<Received>,
     pub(super) parser: Parser,
@@ -277,6 +280,8 @@ impl Console {
         #[cfg(unix)]
         let (continued, notify) = std::os::unix::net::UnixStream::pair()?;
         #[cfg(unix)]
+        let rewait = Some(notify.try_clone()?);
+        #[cfg(unix)]
         let continue_handler = Handler(signal_hook::low_level::pipe::register(
             libc::SIGCONT,
             notify,
@@ -308,6 +313,8 @@ impl Console {
             _resize_handler: resize_handler,
             #[cfg(unix)]
             _continue_handler: Some(continue_handler),
+            #[cfg(unix)]
+            rewait,
             partial_char: false,
             wake,
             parser: Parser::default(),
@@ -606,6 +613,11 @@ impl Console {
                 #[cfg(unix)]
                 Ok(Received::Continued) => {
                     if self.modes.continued()? {
+                        // On macOS, a key typed in line mode does not wake a wait that began
+                        // before raw mode, and would stay unread until the next key.
+                        if let Some(mut rewait) = self.rewait.as_ref() {
+                            io::Write::write_all(&mut rewait, &[reader::REWAIT])?;
+                        }
                         self.resume()?;
                         return Ok(Some(Event::Resize));
                     }
@@ -1005,6 +1017,8 @@ pub(super) fn console() -> Console {
         ),
         #[cfg(unix)]
         _continue_handler: None,
+        #[cfg(unix)]
+        rewait: None,
         #[cfg(unix)]
         resize_flag,
         partial_char: false,

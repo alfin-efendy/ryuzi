@@ -1359,10 +1359,7 @@ impl Drop for Tree {
         #[cfg(windows)]
         self.job.end();
         #[cfg(unix)]
-        // SAFETY: process_group(0) made the child's PID its own group ID.
-        unsafe {
-            libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL);
-        }
+        let _ = tools::job::end_group(self.child.id() as libc::pid_t);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -2280,6 +2277,33 @@ exit 2
             (output.stdout.len(), output.stderr.len()),
             (1 << 20, 1 << 20)
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_interrupt_ends_what_a_hook_starts_at_that_moment() {
+        use tools::job::tests::{assert_ended, starting, STARTING};
+        let scratch = Scratch::new("hook-starting");
+        let mut command = std::process::Command::new("/bin/sh");
+        command
+            .args(["-c", STARTING])
+            .current_dir(&scratch.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let interrupt = Interrupt::default();
+        let group = thread::scope(|scope| {
+            let group = scope.spawn(|| {
+                let group = starting(&scratch.0);
+                interrupt.set();
+                group
+            });
+            let limit = Duration::from_secs(60);
+            let error = invoke(command, b"", limit, &interrupt, None).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+            group.join().unwrap()
+        });
+        assert_ended(group);
     }
 
     #[test]

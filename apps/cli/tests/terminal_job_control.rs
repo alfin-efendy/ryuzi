@@ -92,6 +92,8 @@ impl Terminal {
         };
         let end = Instant::now() + Duration::from_secs(10);
         while Instant::now() < end {
+            // Asked before the read: what the job wrote before it ended is still to be read.
+            let ended = self.job.0.try_wait().unwrap().is_some();
             // SAFETY: fd describes one open descriptor.
             if unsafe { libc::poll(&mut fd, 1, 100) } > 0 {
                 let mut buffer = [0; 4096];
@@ -108,8 +110,7 @@ impl Terminal {
                 if text.ends_with("\x1b[6n") {
                     self.master.write_all(b"\x1b[1;1R").unwrap();
                 }
-            }
-            if self.job.0.try_wait().unwrap().is_some() {
+            } else if ended {
                 break;
             }
         }
@@ -204,6 +205,32 @@ fn continuing_a_dialog_restores_single_key_input() {
     tty.master.write_all(b"\x1b").unwrap();
     tty.read_until("closed");
     assert_eq!(tty.modes().c_lflag & cooked, cooked);
+}
+
+/// A key typed after `fg` can arrive before Ryuzi has the terminal back from the shell's line mode.
+/// Whether Ryuzi already waits for input by then is a race, so several launches try it.
+#[test]
+fn a_key_typed_in_line_mode_reaches_the_dialog_that_continues() {
+    for _ in 0..5 {
+        let dirs = FreshDirs::new();
+        let launch = r#""$RYUZI_EXE" --yolo && echo closed"#;
+        let mut shell = dirs.command_of("/bin/sh", &["-c", launch]);
+        shell.env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"));
+        let mut tty = Terminal::launch(&dirs, shell, true);
+        tty.read_until("cancel");
+        let mut modes = tty.modes();
+        modes.c_lflag |= libc::ICANON | libc::ECHO | libc::ISIG;
+        // SAFETY: modes came from this slave.
+        let set = unsafe { libc::tcsetattr(tty.slave.as_raw_fd(), libc::TCSANOW, &modes) };
+        assert_eq!(set, 0);
+        tty.master.write_all(b"\x1b").unwrap();
+        // SAFETY: setsid isolated the child process group.
+        assert_eq!(
+            unsafe { libc::killpg(tty.job.0.id() as _, libc::SIGCONT) },
+            0
+        );
+        tty.read_until("closed");
+    }
 }
 
 #[cfg(target_os = "macos")]

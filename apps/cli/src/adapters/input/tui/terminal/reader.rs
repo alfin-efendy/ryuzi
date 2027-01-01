@@ -7,6 +7,8 @@ use super::super::keys::is_interrupt;
 use super::reading::Arrival;
 use super::reading::{Read, Reader, Received};
 
+#[cfg(unix)]
+pub(super) use other::REWAIT;
 #[cfg(not(windows))]
 pub(super) use other::{available, spawn};
 #[cfg(windows)]
@@ -501,6 +503,9 @@ mod other {
 
     use super::{Arc, Mutex, Reader, Received};
 
+    /// The byte that only ends the reader's wait. The handler of SIGCONT writes another one.
+    pub const REWAIT: u8 = 0;
+
     pub fn available() -> io::Result<usize> {
         let mut count: libc::c_int = 0;
         loop {
@@ -546,12 +551,14 @@ mod other {
                 return;
             }
             if fds[1].revents != 0 {
-                match continued.read(&mut [0; 64]) {
+                let mut bytes = [REWAIT; 64];
+                match continued.read(&mut bytes) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                    // Unregistering the handler closes the writer.
+                    // The end of the Console closes both writers.
                     Ok(0) | Err(_) => return,
                     Ok(_) => {
-                        if sender.send(Received::Continued).is_err() {
+                        let signalled = bytes.iter().any(|&byte| byte != REWAIT);
+                        if signalled && sender.send(Received::Continued).is_err() {
                             return;
                         }
                         continue;

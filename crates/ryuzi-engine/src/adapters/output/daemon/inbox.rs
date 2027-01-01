@@ -526,15 +526,7 @@ fn publish(sessions: &Path, path: &str, token: &str) -> io::Result<PathBuf> {
     }
     let stage = sessions.join(format!("{name}.tmp.{}", random_hex(4)?));
     let written = (|| {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
-        const WRITE_DAC: u32 = 0x0004_0000;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
-            .create_new(true)
-            .open(&stage)?;
-        super::private::protect_lock(&file)?;
+        let mut file = super::private::create_new(&stage)?;
         file.write_all(record.to_string().as_bytes())?;
         file.sync_all()?;
         drop(file);

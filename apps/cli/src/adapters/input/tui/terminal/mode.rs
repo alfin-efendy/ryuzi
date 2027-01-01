@@ -95,6 +95,29 @@ mod other {
         }
     }
 
+    /// Crossterm remembers its first enable and skips a second one. To disable it first would put
+    /// the terminal in line mode for a moment, in which a key can arrive.
+    #[cfg(unix)]
+    fn set_raw() -> io::Result<()> {
+        let mut modes = std::mem::MaybeUninit::uninit();
+        // SAFETY: tcgetattr initializes the modes when it succeeds, and cfmakeraw changes them only.
+        let modes = unsafe {
+            if libc::tcgetattr(libc::STDIN_FILENO, modes.as_mut_ptr()) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            libc::cfmakeraw(modes.as_mut_ptr());
+            modes.assume_init()
+        };
+        // SAFETY: tcsetattr reads the modes only.
+        while unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &modes) } != 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
     impl Saved {
         pub fn raw() -> io::Result<Saved> {
             resume_raw()?;
@@ -114,9 +137,7 @@ mod other {
             if foreground != unsafe { libc::getpgrp() } {
                 return Ok(false);
             }
-            // Crossterm remembers the first enable and would skip a second one.
-            crossterm::terminal::disable_raw_mode()?;
-            resume_raw()?;
+            set_raw()?;
             Ok(true)
         }
 

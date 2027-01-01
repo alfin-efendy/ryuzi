@@ -1125,6 +1125,10 @@ fn login_with(
 #[cfg(any(test, feature = "testing"))]
 pub use tests::with_panel_revoke;
 
+#[cfg(test)]
+#[path = "../../../../../apps/cli/tests/common/refused_port.rs"]
+mod refused_port;
+
 #[cfg(any(test, feature = "testing"))]
 pub(super) mod tests {
     use super::*;
@@ -1944,9 +1948,8 @@ pub(super) mod tests {
     fn chatgpt_logout_deletes_and_warns_when_the_service_is_unreachable() {
         let (_scratch, _, mut store) = scratch_store("chatgpt-logout-unreachable");
         save_account(&mut store, "openai", "work", fake_codex());
-        let closed = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let issuer = format!("http://127.0.0.1:{}", closed.local_addr().unwrap().port());
-        drop(closed);
+        let (port, _client, _server) = refused_port::held();
+        let issuer = format!("http://127.0.0.1:{port}");
         let warning = logout_with(&[codex_at(&issuer)], &mut store, "openai", "work")
             .unwrap()
             .unwrap();

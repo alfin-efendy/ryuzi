@@ -3,6 +3,9 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, Write};
 
+#[path = "../../../../../tests/common/refused_port.rs"]
+mod refused_port;
+
 // Re-enter the test executable with its stdin and stdout connected to the real MCP client.
 fn probe() -> mcp::StdioConfig {
     let test = concat!(module_path!(), "::recorded_peer");
@@ -481,10 +484,8 @@ fn http_servers_of_every_scope_start_in_the_shell() {
 #[test]
 fn a_saved_http_server_that_refuses_the_connection_leaves_a_notice() {
     let scratch = Scratch::new("http-refused");
-    // The port of a listener that is gone again.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-    drop(listener);
+    let (port, _client, _server) = refused_port::held();
+    let url = format!("http://127.0.0.1:{port}/mcp");
     let scopes = [
         json!({"gone":{"type":"http","url":url}}),
         json!({}),

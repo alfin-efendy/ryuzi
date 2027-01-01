@@ -1955,11 +1955,15 @@ pub(super) mod job {
 }
 
 #[cfg(unix)]
-mod job {
+pub(super) mod job {
     use std::io::{self, Write};
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
     use std::sync::Mutex;
+    #[cfg(target_os = "macos")]
+    use std::thread;
+    #[cfg(target_os = "macos")]
+    use std::time::{Duration, Instant};
 
     pub fn suspended(command: &mut Command) -> &mut Command {
         // A separate process group still shares Ryuzi's controlling terminal.
@@ -1978,6 +1982,28 @@ mod job {
 
     pub fn suspended_without_window(command: &mut Command) {
         suspended(command);
+    }
+
+    /// Ends every process of `group`, which a child of Ryuzi leads or led.
+    ///
+    /// On macOS, a signal to a group misses a process that one of its members starts at that
+    /// moment. So the signal is sent again until the group has no process left that takes it, or
+    /// for one second. A process that is stuck in the system can end later.
+    pub fn end_group(group: libc::pid_t) -> io::Result<()> {
+        // SAFETY: a signal to a group touches no memory.
+        let signal = || match unsafe { libc::killpg(group, libc::SIGKILL) } {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        };
+        signal()?;
+        #[cfg(target_os = "macos")]
+        {
+            let until = Instant::now() + Duration::from_secs(1);
+            while signal().is_ok() && Instant::now() < until {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+        Ok(())
     }
 
     /// A separate process group lets a stop reach the shell and its pipeline.
@@ -2006,9 +2032,7 @@ mod job {
             let Some(group) = *active else {
                 return;
             };
-            // SAFETY: setsid made the child the leader of its own process group.
-            if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
-                let error = io::Error::last_os_error();
+            if let Err(error) = end_group(group) {
                 if error.raw_os_error() != Some(libc::ESRCH) {
                     // The waiter still owns the child and can retry the stop.
                     let _ = writeln!(io::stderr(), "Could not stop shell group {group}: {error}");
@@ -2016,6 +2040,63 @@ mod job {
                 }
             }
             *active = None;
+        }
+    }
+
+    #[cfg(test)]
+    pub mod tests {
+        use super::*;
+        use crate::adapters::output::profile::tests::Scratch;
+        use std::fs;
+        use std::path::Path;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        /// A shell command that names its process group in the file `group` and then starts
+        /// more than a hundred programs as fast as it can. None of them holds its output open.
+        pub const STARTING: &str = "echo $$ > named; mv named group; exec > /dev/null 2>&1; i=0; \
+            while [ $i -lt 12 ]; do (j=0; while [ $j -lt 12 ]; do sleep 30 & j=$((j+1)); done; \
+            wait) & i=$((i+1)); done; wait";
+
+        /// Waits until [`STARTING`] starts its programs in `folder`, and returns its group.
+        pub fn starting(folder: &Path) -> libc::pid_t {
+            let until = Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Ok(group) = fs::read_to_string(folder.join("group")) {
+                    thread::sleep(Duration::from_millis(5));
+                    return group.trim().parse().unwrap();
+                }
+                assert!(Instant::now() < until, "the command did not start");
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// Fails when a process of `group` lives on. One that is ended can take a moment to go.
+        pub fn assert_ended(group: libc::pid_t) {
+            // SAFETY: a signal to a group touches no memory.
+            let lives = || unsafe { libc::killpg(group, 0) } == 0;
+            let until = Instant::now() + Duration::from_secs(5);
+            while lives() {
+                if Instant::now() > until {
+                    let _ = end_group(group);
+                    panic!("a process of the group lives on");
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        #[test]
+        fn a_stop_ends_what_the_shell_starts_at_that_moment() {
+            let scratch = Scratch::new("job-starting");
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", STARTING]).current_dir(&scratch.0);
+            let mut child = suspended(&mut command).spawn().unwrap();
+            let job = Job::new();
+            job.start(&child).unwrap();
+            let group = starting(&scratch.0);
+            job.end();
+            child.wait().unwrap();
+            assert_ended(group);
         }
     }
 }

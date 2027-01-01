@@ -10,7 +10,7 @@ use common::FreshDirs;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, ToSocketAddrs};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -1108,11 +1108,7 @@ fn mcp_http_refused_retries_print() {
     ))
     .unwrap();
     let replay = |case: &Value| {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let (port, _client, _server) = common::refused_port::held();
         let config = f["cases"][0]["config"]
             .to_string()
             .replace("{refusedPort}", &port.to_string());
@@ -1137,6 +1133,10 @@ fn mcp_http_refused_retries_print() {
             &case["expect"]["result"],
             r#"peer (ECONNREFUSED): "ECONNREFUSED: Unable to connect. Is the computer able to access the url?""#,
             None,
+        );
+        assert!(
+            common::refused_port::refused(port),
+            "port {port} after the run"
         );
         for body in &run.bodies {
             assert!(body["messages"][0].to_string().contains("MCP_RETRY_PROMPT"));
@@ -1236,11 +1236,25 @@ fn mcp_http_proxy_print() {
             ),
         )
         .unwrap();
-        let mock = MockProvider::start_with(root, &["--queue-events", queue.to_str().unwrap()]);
-        let base = case["environment"]["ANTHROPIC_BASE_URL"]
-            .as_str()
-            .unwrap()
-            .replace("{mockPort}", &mock.port().to_string());
+        let base = case["environment"]["ANTHROPIC_BASE_URL"].as_str().unwrap();
+        // A client tries the first address of "localhost" first, often ::1. There the port of a
+        // mock on 127.0.0.1 is free for another test, which would get this run's requests.
+        let host = if base.contains("localhost") {
+            "localhost"
+        } else {
+            "127.0.0.1"
+        };
+        let address = (host, 0).to_socket_addrs().unwrap().next().unwrap();
+        let mock = MockProvider::start_with(
+            root,
+            &[
+                "--addr",
+                &address.to_string(),
+                "--queue-events",
+                queue.to_str().unwrap(),
+            ],
+        );
+        let base = base.replace("{mockPort}", &mock.port().to_string());
         let mut argv: Vec<String> = serde_json::from_value(f["argv"].clone()).unwrap();
         argv[3] = config.display().to_string();
         let mut command = dirs.command(&argv);
