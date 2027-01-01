@@ -181,13 +181,18 @@ pub(super) fn write(path: &Path, text: &str) -> io::Result<()> {
         })
 }
 
-/// Gives `file` to the process user alone. It must belong to that user, or to the group that owns
-/// what this process makes as an administrator.
+/// Whether `user` becomes the owner of a file of `owner`. `default` owns what this process makes:
+/// for an administrator, that is a group, and only a file of that group is taken over.
+fn takes_over(owner: PSID, user: PSID, default: PSID) -> bool {
+    !equal(user, default) && equal(owner, default)
+}
+
+/// Gives `file` to the process user alone. It must belong to that user, or be one that
+/// [`takes_over`] names.
 fn protect(file: &File) -> io::Result<()> {
-    let taken = makes_for_another()?
-        && with_owner(file, |owner| {
-            with_default_owner(|default| Ok(equal(owner, default)))
-        })?;
+    let taken = with_owner(file, |owner| {
+        with_user(|user| with_default_owner(|default| Ok(takes_over(owner, user, default))))
+    })?;
     if !taken {
         check_owner(file)?;
     }
@@ -288,16 +293,44 @@ fn a_file_of_this_process_becomes_the_users_own() {
     check_private(&create_new(&scratch.0.join("new")).unwrap());
 }
 
+#[cfg(test)]
+fn well_known(kind: windows_sys::Win32::Security::WELL_KNOWN_SID_TYPE) -> [u32; 20] {
+    use windows_sys::Win32::Security::CreateWellKnownSid;
+    let mut sid = [0u32; 20];
+    let mut size = size_of_val(&sid) as u32;
+    // SAFETY: these well-known SIDs need no domain, and the buffer holds size bytes.
+    let made =
+        unsafe { CreateWellKnownSid(kind, ptr::null_mut(), sid.as_mut_ptr().cast(), &mut size) };
+    assert_ne!(made, 0);
+    sid
+}
+
 #[test]
 fn a_foreign_lock_owner_is_refused() {
-    use windows_sys::Win32::Security::{CreateWellKnownSid, WinNullSid};
-    let mut other = [0u32; 20];
-    let mut size = size_of_val(&other) as u32;
-    // SAFETY: a well-known SID needs no domain, and the buffer holds size bytes.
-    let sid = other.as_mut_ptr().cast();
-    assert_ne!(
-        unsafe { CreateWellKnownSid(WinNullSid, std::ptr::null_mut(), sid, &mut size) },
-        0
-    );
-    assert!(require_user(sid).is_err());
+    use windows_sys::Win32::Security::WinNullSid;
+    assert!(require_user(well_known(WinNullSid).as_mut_ptr().cast()).is_err());
+}
+
+#[test]
+fn only_a_file_of_an_administrators_own_group_is_taken_over() {
+    use windows_sys::Win32::Security::{
+        WinBuiltinAdministratorsSid, WinLocalServiceSid, WinLocalSystemSid,
+    };
+    let takes_over = |owner, user, default| {
+        let [mut owner, mut user, mut default] = [owner, user, default].map(well_known);
+        takes_over(
+            owner.as_mut_ptr().cast(),
+            user.as_mut_ptr().cast(),
+            default.as_mut_ptr().cast(),
+        )
+    };
+    let (user, other) = (WinLocalServiceSid, WinLocalSystemSid);
+    let group = WinBuiltinAdministratorsSid;
+    assert!(takes_over(group, user, group));
+    assert!(!takes_over(user, user, group));
+    assert!(!takes_over(other, user, group));
+    // Without an administrator's token, the user owns what the process makes.
+    for owner in [user, other, group] {
+        assert!(!takes_over(owner, user, user));
+    }
 }
