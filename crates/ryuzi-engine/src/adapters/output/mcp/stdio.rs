@@ -15,7 +15,6 @@ use super::{Error, StdioConfig};
 use crate::adapters::output::{plugins, profile, tools};
 use crate::domain::plugin::Plugin;
 use crate::domain::secret;
-#[cfg(windows)]
 use tools::job;
 
 const STDERR_LIMIT: usize = 2_000;
@@ -456,9 +455,9 @@ impl Process {
         #[cfg(windows)]
         self.job.end();
         #[cfg(unix)]
-        // SAFETY: process_group(0) gave the peer its own group with its PID as group ID.
-        unsafe {
-            libc::killpg(self.child().id() as libc::pid_t, libc::SIGKILL);
+        {
+            let group = self.child().id() as libc::pid_t;
+            let _ = job::end_group(group);
         }
     }
 }
@@ -2366,6 +2365,23 @@ mod tests {
         process.end_tree();
         Arc::new(process).reap(thread::Builder::new().stack_size(1 << 60));
         assert!(process::gone(pid));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_end_of_a_server_ends_what_it_starts_at_that_moment() {
+        use crate::adapters::output::tools::job::tests::{assert_ended, starting, STARTING};
+        let scratch = Scratch::new("mcp-starting");
+        let config = StdioConfig {
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), STARTING.into()],
+            env: Default::default(),
+        };
+        let (process, _reader, _writer) = start(&config, &scratch.0, None).unwrap();
+        let group = starting(&scratch.0);
+        process.end_tree();
+        wait_for_peer(|| process.child().try_wait().unwrap().is_some());
+        assert_ended(group);
     }
 
     #[test]

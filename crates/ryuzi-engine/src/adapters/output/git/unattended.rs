@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[cfg(windows)]
 use crate::adapters::output::tools;
 
 /// How long a run goes on at most before it is looked at again.
@@ -159,10 +158,7 @@ fn run_to_end(
         #[cfg(windows)]
         job.end();
         #[cfg(unix)]
-        // SAFETY: process_group(0) made the child's PID its own group ID.
-        unsafe {
-            libc::killpg(group, libc::SIGKILL);
-        }
+        let _ = tools::job::end_group(group);
     };
     let overflowed = Arc::new(AtomicBool::new(false));
     let stdout = drain(child.stdout.take(), most, overflowed.clone());
@@ -334,5 +330,31 @@ fn shell_word(word: &str) -> String {
         word.to_owned()
     } else {
         format!("'{}'", word.replace('\'', r#"'"'"'"#))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+    use crate::adapters::output::tools::job::tests::{assert_ended, starting, STARTING};
+
+    #[test]
+    fn a_stopped_run_ends_what_it_starts_at_that_moment() {
+        let scratch = Scratch::new("unattended-starting");
+        let command = command(Path::new("/bin/sh"), &scratch.0, &["-c", STARTING]);
+        let stop = AtomicBool::new(false);
+        let group = thread::scope(|scope| {
+            let group = scope.spawn(|| {
+                let group = starting(&scratch.0);
+                stop.store(true, Ordering::SeqCst);
+                group
+            });
+            let limit = Duration::from_secs(60);
+            let ended = run(command, limit, &|| stop.load(Ordering::SeqCst));
+            assert!(matches!(ended, Err(Unfinished::Stopped)), "{ended:?}");
+            group.join().unwrap()
+        });
+        assert_ended(group);
     }
 }
