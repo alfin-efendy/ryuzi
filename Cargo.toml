@@ -14,7 +14,7 @@ flate2 = "1.1.11"
 oxiarc-lzw = "0.4.2"
 libc = "0.2"
 signal-hook = "0.3"
-rcgen = "0.13.2"
+rcgen = "0.14.12"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 # The highlighter's QuickJS (ADR 0085) is optimised in test builds too, so that the tests run its
