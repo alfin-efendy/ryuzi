@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-30 by alfin-efendy (delegated to the orchestrator)"
-approved_digest: "sha256:229836340ad5d72d8b96c7e5be6a33cae534a956e2423e56aeea6d6e85c7e702"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:35b72c4292852b22caf3b1601f6c91b07c50656b8e03d163eb90722fd01529e3"
 language: id
 published: []
 tickets: ""

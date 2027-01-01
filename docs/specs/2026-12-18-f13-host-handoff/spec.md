@@ -4,8 +4,8 @@ spec_id: f13-host-handoff
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:39c097131f848d644e025824f82c497f9d4fb203a683e5dc2770269071120d83"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:d0bf03ca793e43aa668e08de964fbebf05a1f566ae791a2f2f9b9f68bdf50976"
 language: id
 published: []
 tickets: ""

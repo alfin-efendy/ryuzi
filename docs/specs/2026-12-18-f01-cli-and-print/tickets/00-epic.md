@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: in-progress
 approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:ac6cf6d176f7721f191ad259cfb214e6a2fe0ded73f882b35589447d01e82967"
+approved_digest: "sha256:b80dfa06c29e01b6ea37478a1c38623daac2ed20cdb42b688d9456a256ac93a4"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
-spec_digest: "sha256:1b48e8f1f81767082b02ea02f741d085e1146c06639a1356cadf7544faff3ee8"
+spec_digest: "sha256:fd1cd8be2b134a1cc178220fa0ece670e4e814f5eb594e6efbdb87067f1c6315"
 method: flow
 tracker: local
 tracker_container: ""

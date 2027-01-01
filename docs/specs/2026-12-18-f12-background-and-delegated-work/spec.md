@@ -4,8 +4,8 @@ spec_id: f12-background-and-delegated-work
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator: R1, R10, R12, R14 to R16, R18, R30, R46, R51, R55, R61, R62, R66 and R71 say what was recorded, ruled and built; R10, R30, R39, R40, R56, R59 and R66 name the ADRs they deviate by; the current state is short; D14 and D24 carry a note, 2026-12-29)"
-approved_digest: "sha256:b8ac4b885c1ea083023921e23bf0ce80c56511de410ec8c61d064237d08fb85f"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:5f81e5e487b1fe3ae65f2b2dac80497d791a8398b58b589d8c3fd23e5ff2ad2c"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/

@@ -4,8 +4,8 @@ spec_id: f15-distribution-and-support
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:de311d1cbc1eaec02704375695417663fa64a6a71a2a60120b816010a3537d69"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:dbbe99d927dd1891dba9a5f5152dd6d810e5de25cf5f7ae66771c7164e6c82e3"
 language: id
 published: []
 tickets: ""

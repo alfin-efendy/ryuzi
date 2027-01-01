@@ -4,8 +4,8 @@ spec_id: f14-hosted-capabilities
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:17d85a8a62e73c9c34052c369854a9b16035ff41c65708e7e6d08354248d8fd2"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:341ad7d699c862c3bc7250ebeea76cf95d43604a68b9bda3b2785d1c78fe542f"
 language: id
 published: []
 tickets: ""

@@ -4,8 +4,8 @@ spec_id: f09-settings-and-policy
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:112a630483f6eb1544243007ddec1a28f9b445720055a6c943d8a28b1076aee0"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:f539132f86222df5e64590c2647ff162855bbf887fa73ca67f89aca5099e5cba"
 language: id
 published: []
 tickets: ""

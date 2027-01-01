@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:56d67e88fbe7bc269bae46d0431157740a0e29e120110f06ebe8016b9f274c3d"
+approved_digest: "sha256:0c40a548d81e7396600c5699426b8e697788b6d56250a55d934d6d0771411c03"
 language: id
 published: []
 tickets: ""

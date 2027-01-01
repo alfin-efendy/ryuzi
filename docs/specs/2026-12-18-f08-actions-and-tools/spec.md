@@ -4,8 +4,8 @@ spec_id: f08-actions-and-tools
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (path-only change under D45)"
-approved_digest: "sha256:aab18f807def77534c56c7cba0054400831cd325b4cb28b79a1e97157a2c1b74"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:08c87784f219423f05dc58e5833285007ad7aab2c5aa918839c14d4c59ee4381"
 language: id
 published: []
 tickets: ""

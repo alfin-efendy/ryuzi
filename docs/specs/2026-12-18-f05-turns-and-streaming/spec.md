@@ -4,8 +4,8 @@ spec_id: f05-turns-and-streaming
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:5009f67b0c76faadcc8b5915931bf72e87e843f76a848bd90be754aaaa234b4c"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:ec22f139900d2df6bdbe55a4aab652544ba4845f02c4d0c9886022cb827c4e3f"
 language: id
 published: []
 tickets: ""

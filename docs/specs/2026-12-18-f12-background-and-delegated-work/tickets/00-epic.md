@@ -3,10 +3,10 @@ id: f12-background-and-delegated-work/00
 type: epic
 title: "F12 background and delegated work"
 status: in-progress
-approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator)"
-approved_digest: "sha256:e61f386ff54fb919312b85d04c4b1ef8fb1f93b2f7e743a972984e15766dbf34"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:a852433b2b5e37e750aa1b86c0f0a470b6de6f979dca7611907354928ac8f4b7"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
-spec_digest: "sha256:b8ac4b885c1ea083023921e23bf0ce80c56511de410ec8c61d064237d08fb85f"
+spec_digest: "sha256:5f81e5e487b1fe3ae65f2b2dac80497d791a8398b58b589d8c3fd23e5ff2ad2c"
 method: flow
 tracker: local
 tracker_container: ""

@@ -4,8 +4,8 @@ spec_id: f01-cli-and-print
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: the wording follows the recordings after the final review of the run: R26 and D40, R38 and D39)"
-approved_digest: "sha256:1b48e8f1f81767082b02ea02f741d085e1146c06639a1356cadf7544faff3ee8"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:fd1cd8be2b134a1cc178220fa0ece670e4e814f5eb594e6efbdb87067f1c6315"
 language: id
 published: []
 tickets: ""
