@@ -64,6 +64,11 @@ fn distance(a: &[u16], b: &[u16]) -> usize {
     previous[b.len()]
 }
 
+/// Proof of the gate: nobody calls this.
+fn proof_of_the_gate() -> u32 {
+    4
+}
+
 #[cfg(test)]
 mod tests {
     use super::closest;
