@@ -72,6 +72,12 @@ fn takes_value_always(word: &str) -> bool {
         .is_some_and(|term| term.contains('<'))
 }
 
+/// Proof of the gate: a type error that only a build for Windows sees.
+#[cfg(windows)]
+pub fn proof_of_the_gate() -> u32 {
+    "gate"
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
