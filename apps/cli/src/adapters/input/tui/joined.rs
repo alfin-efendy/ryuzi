@@ -52,9 +52,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use ratatui::backend::{Backend, ClearType, WindowSize};
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::layout::{Position, Size};
-use ratatui::Terminal;
+use ratatui::{CompletedFrame, Frame, Terminal};
 use unicode_width::UnicodeWidthStr;
 
 use super::draft;
@@ -179,28 +179,45 @@ fn within(mut cell: Cell, room: u16) -> Cell {
     cell
 }
 
-/// The cells to write for a frame whose changed cells are `content`, where `shown` is what the
-/// screen holds: a cell a wide one of the frame covers is not written, and a cell a wide one
-/// covered before is written once more, blank, when nothing covers it any longer.
+/// Marks each cell that a wide one of `frame` covers. A frame's changes are found by comparing it
+/// with the last one, where a covered cell holds what it will hold once nothing covers it, its
+/// style included; marked, it differs then and is written.
+pub(super) fn mark_covered(frame: &mut Buffer) {
+    let mut covered = 0;
+    for cell in &mut frame.content {
+        if covered > 0 {
+            cell.set_diff_option(CellDiffOption::AlwaysUpdate);
+            covered -= 1;
+        } else {
+            covered = cell.cell_width().saturating_sub(1);
+        }
+    }
+}
+
+/// [`Terminal::draw`], with the frame's covered cells marked. Every frame of a `Terminal` is drawn
+/// through this.
+pub(super) fn draw_frame<B: Backend>(
+    terminal: &mut Terminal<B>,
+    render: impl FnOnce(&mut Frame),
+) -> Result<CompletedFrame<'_>, B::Error> {
+    terminal.draw(|frame| {
+        render(frame);
+        mark_covered(frame.buffer_mut());
+    })
+}
+
+/// The changed cells of a frame by row and column, without those a wide one of them covers.
 fn frame_cells<'a>(
-    shown: &BTreeMap<(u16, u16), Cell>,
     content: impl Iterator<Item = (u16, u16, &'a Cell)>,
 ) -> BTreeMap<(u16, u16), Cell> {
     let mut frame: BTreeMap<_, _> = content.map(|(x, y, cell)| ((y, x), cell.clone())).collect();
-    let covers = |(&(y, x), cell): (&(u16, u16), &Cell)| {
-        (1..cells(cell.symbol())).map(move |n| (y, x.saturating_add(n)))
-    };
-    let covered: BTreeSet<(u16, u16)> = frame.iter().flat_map(covers).collect();
-    frame.retain(|at, _| !covered.contains(at));
-    let uncovered: Vec<(u16, u16)> = shown
+    let covered: BTreeSet<(u16, u16)> = frame
         .iter()
-        .filter(|(at, _)| frame.contains_key(at) || covered.contains(at))
-        .flat_map(covers)
-        .filter(|at| !covered.contains(at))
+        .flat_map(|(&(y, x), cell)| {
+            (1..cells(cell.symbol())).map(move |n| (y, x.saturating_add(n)))
+        })
         .collect();
-    for at in uncovered {
-        frame.entry(at).or_insert(Cell::EMPTY);
-    }
+    frame.retain(|at, _| !covered.contains(at));
     frame
 }
 
@@ -230,7 +247,7 @@ impl<B: Backend<Error = io::Error>> Backend for Joined<B> {
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
-        let mut pending = frame_cells(&self.shown, content);
+        let mut pending = frame_cells(content);
         let rows: BTreeSet<u16> = pending.keys().map(|(y, _)| *y).collect();
         let drawn = self.showing(&rows, true);
         let mut whole = self.showing(&rows, false);
@@ -377,6 +394,8 @@ impl<B: Backend<Error = io::Error>> Backend for Joined<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::input::tui::tests::TestBackend;
+    use ratatui::style::{Color, Style};
     use ratatui::text::Line;
 
     /// A backend that records what it is asked to write, in order.
@@ -697,9 +716,10 @@ mod tests {
         rows.iter()
             .map(|row| {
                 terminal.backend_mut().inner.written.clear();
-                terminal
-                    .draw(|frame| frame.render_widget(Line::raw(*row), frame.area()))
-                    .unwrap();
+                draw_frame(&mut terminal, |frame| {
+                    frame.render_widget(Line::raw(*row), frame.area());
+                })
+                .unwrap();
                 let written = terminal.backend().inner.written.iter();
                 written.map(|(x, _, symbol)| (*x, symbol.clone())).collect()
             })
@@ -719,6 +739,23 @@ mod tests {
         let heart = "\u{2764}\u{fe0f}";
         let covered = frames(&["ab", heart]);
         assert_eq!(covered[1], cells_of(&[(0, heart)]));
+    }
+
+    #[test]
+    fn a_cell_a_wide_character_leaves_keeps_its_style() {
+        let mut terminal = Terminal::new(Joined::new(TestBackend::new(8, 1))).unwrap();
+        for row in ["a\u{6f22}", "\u{6f22}"] {
+            draw_frame(&mut terminal, |frame| {
+                let area = frame.area();
+                frame.render_widget(Line::raw(row), area);
+                // As the shell's rows are styled: after the text, over the covered cells too.
+                let grey = Style::new().bg(Color::Gray);
+                frame.buffer_mut().set_style(area, grey);
+            })
+            .unwrap();
+        }
+        let screen = terminal.backend().inner.buffer();
+        assert_eq!(screen[(2, 0)].bg, Color::Gray);
     }
 
     #[test]

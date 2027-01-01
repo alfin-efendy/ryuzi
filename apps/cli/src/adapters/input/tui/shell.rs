@@ -17,7 +17,7 @@ use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, HandedOff, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::grouped;
-use super::joined::{erase, Joined};
+use super::joined::{draw_frame, erase, Joined};
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
@@ -1986,7 +1986,7 @@ impl Shell<'_> {
         frame.panel = Some(rows);
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
-                terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+                draw_frame(terminal, |area| area.render_widget(&frame, area.area()))?;
             }
             Screen::Classic(drawn) => {
                 let held = self.release_held(&frame, width);
@@ -4268,7 +4268,7 @@ impl Shell<'_> {
             Screen::Fullscreen(terminal) => {
                 let caret = self.caret;
                 let dialog = frame.panel.is_some();
-                let drawn = terminal.draw(|area| {
+                let drawn = draw_frame(terminal, |area| {
                     let rendering = Instant::now();
                     let rect = area.area();
                     painted = (usize::from(rect.width), usize::from(rect.height));

@@ -6,6 +6,8 @@ use ratatui::backend::{Backend, ClearType};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect, Size};
 
+use super::joined::mark_covered;
+
 pub(super) struct Inline<B: Backend> {
     backend: B,
     /// The rows asked for; a lower terminal gets fewer.
@@ -54,6 +56,7 @@ impl<B: Backend> Inline<B> {
         }
         let mut next = Buffer::empty(self.area);
         render(self.area, &mut next);
+        mark_covered(&mut next);
         let mut last = None;
         let changes = self.shown.diff_iter(&next);
         self.backend
@@ -67,10 +70,10 @@ impl<B: Backend> Inline<B> {
 
     /// Erases from the viewport's top down and forgets the last frame.
     pub(super) fn erase(&mut self) -> Result<(), B::Error> {
-        self.backend.set_cursor_position(self.area.as_position())?;
-        self.backend.clear_region(ClearType::AfterCursor)?;
+        // First, so that a failed call leaves no frame of another area.
         self.shown = Buffer::empty(self.area);
-        Ok(())
+        self.backend.set_cursor_position(self.area.as_position())?;
+        self.backend.clear_region(ClearType::AfterCursor)
     }
 
     pub(super) fn set_cursor_position(&mut self, position: Position) -> Result<(), B::Error> {

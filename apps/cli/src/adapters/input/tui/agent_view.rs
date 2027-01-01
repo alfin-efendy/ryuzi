@@ -24,6 +24,7 @@ use super::building::confirm_bypass;
 use super::conversation::{spinner_frame, SPIN};
 use super::dialogs::{self, Dialog};
 use super::draft::Draft;
+use super::joined::draw_frame;
 use super::keys::{Input, Key};
 use super::shell::backend;
 use super::terminal::{self, Console, Event};
@@ -1250,7 +1251,7 @@ fn run(
             terminal::write(&terminal::title(&named))?;
             titled = named;
         }
-        terminal.draw(|frame| {
+        draw_frame(&mut terminal, |frame| {
             let area = frame.area();
             let rows = screen(view, area.width.into(), area.height.into(), at_ms, now);
             let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
