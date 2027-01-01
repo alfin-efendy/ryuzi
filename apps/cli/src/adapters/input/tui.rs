@@ -128,4 +128,7 @@ fn quit(code: u8) -> Ending {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/common/refused_port.rs"]
+mod refused_port;
+#[cfg(test)]
 mod tests;

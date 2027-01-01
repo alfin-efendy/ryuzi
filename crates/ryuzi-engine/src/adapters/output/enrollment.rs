@@ -1533,8 +1533,7 @@ pub(super) mod tests {
             "new-access"
         );
         assert!(send.send("late".into()).is_err());
-        let socket = ([127, 0, 0, 1], redirect.port().unwrap()).into();
-        assert!(std::net::TcpStream::connect_timeout(&socket, Duration::from_millis(200)).is_err());
+        refused_port::wait(redirect.port().unwrap());
         let requests = served(server);
         assert_eq!(requests.len(), 1);
         let body = &requests[0].1;
