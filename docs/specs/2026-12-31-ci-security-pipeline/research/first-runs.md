@@ -1,6 +1,6 @@
 # first-runs: do both gates turn red, and how long and how many minutes does a pull request need?
 
-Read from GitHub on 2027-01-01, the day after pull request 230 brought both workflows to `main`.
+Read from GitHub on 2027-01-01, the day on which pull request 230 brought both workflows to `main`.
 
 ## Answer
 - Both gates turn red for every fault they stand for, and green without one (SC1, SC2, SC3).
@@ -36,7 +36,14 @@ Seconds from the start of the run to the end of the gate. These are three pull r
 | 239 | 445 | 50 | Linux suite (rest), 415 |
 | 240 | 410 | 61 | Linux suite (cli-units), 380 |
 
-A change of the root's `Cargo.lock` finds no cache, and every job builds the dependencies again. The first run of this kind on `main`, after the update of `base64`, ended after 573 seconds ([CI](https://github.com/alfin-efendy/ryuzi/actions/runs/53071711058)). Its slowest job was "Windows code" with 538 seconds.
+A change of the root's `Cargo.lock` finds no cache, and every job builds the dependencies again. Such a run takes about 10 minutes and can take more, so the limit does not count for it (R25). Four of them, in seconds:
+
+| Run | Reason | CI Gate | Slowest job |
+|---|---|---|---|
+| [53060479059](https://github.com/alfin-efendy/ryuzi/actions/runs/53060479059) | Merge of 230 into `main` | 640 | 435 |
+| [53071711058](https://github.com/alfin-efendy/ryuzi/actions/runs/53071711058) | Merge of 232 into `main` | 572 | 538 |
+| [53071956082](https://github.com/alfin-efendy/ryuzi/actions/runs/53071956082) | Pull request 234 | 617 | 588 |
+| [53072015771](https://github.com/alfin-efendy/ryuzi/actions/runs/53072015771) | Pull request 231 | 636 | 597 |
 
 ## Billed minutes
 The first pull request with a code change that ran with the caches of `main` was 238. GitHub rounds each job up to a whole minute.
@@ -70,7 +77,7 @@ The first pull request with a code change that ran with the caches of `main` was
 
 ## Dependabot and the Saturday run
 - The first Dependabot runs took place on 2027-01-01 and succeeded ([cargo](https://github.com/alfin-efendy/ryuzi/actions/runs/53060480826), [GitHub Actions](https://github.com/alfin-efendy/ryuzi/actions/runs/53060480794)). They opened the pull requests 231 to 235.
-- After each merge that changes `Cargo.lock`, Dependabot rebases its other pull requests, and each of them runs both workflows again without a cache.
+- After the merge of 232, which changed `Cargo.lock`, Dependabot rebased two of the four pull requests that were left (231 and 234). Both workflows ran again for each, without a cache.
 - The first Saturday run of the Security workflow is due on 2027-01-02.
 
 ## Still open
