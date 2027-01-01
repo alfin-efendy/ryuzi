@@ -43,7 +43,7 @@ rustup installs the Rust version that `rust-toolchain.toml` names when you first
 | Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
 | Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
 
-The Linux suite, and each of [the other two](#the-windows-and-macos-suites), runs as four jobs side by side, `stream-json`, `background`, `cli-root` and `rest`, so that "CI Gate" answers sooner. Each job runs its part of the tests of the root, and `rest` also runs what the suite has besides them. To run one part on the system you work on (needs Node.js):
+The Linux suite runs as four jobs side by side, so that "CI Gate" answers sooner. Each job runs a part of the tests of the root, `stream-json`, `background`, `cli-root` or `rest`, and `rest` also runs the tests of the tools. [The Windows suite](#the-windows-and-macos-suites) is divided in the same way, and the macOS suite into two jobs of two parts each. To run one part on the system you work on (needs Node.js):
 
 ```bash
 node tools/ci/suite.mjs <part>   # arguments after the part go to cargo test

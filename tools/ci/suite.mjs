@@ -1,10 +1,11 @@
-// Runs one part of the default lane of the root: node tools/ci/suite.mjs <part> [flags]
-// The flags go to `cargo test`. Each job of the Linux, Windows and macOS suites in ci.yml runs one part.
+// Runs one part of the default lane of the root, or several: node tools/ci/suite.mjs <part>[+<part>] [flags]
+// The flags go to `cargo test`. Each job of the Linux, Windows and macOS suites in ci.yml runs its parts.
 
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 
-const [part, ...flags] = process.argv.slice(2)
+const [given = '', ...flags] = process.argv.slice(2)
+const parts = given.split('+')
 
 // Each part names what it runs, and `rest` takes every other program, of which `print` is the longest.
 // They are divided so that no part takes much longer than another on Windows and on macOS, where
@@ -30,8 +31,9 @@ function rest() {
   return [others, ...flags.includes('--no-run') ? [] : [['--doc']]]
 }
 
-if (part !== 'rest' && !Object.hasOwn(named, part ?? '')) throw new Error(`no part is named ${part}`)
-const runs = part === 'rest' ? rest() : [named[part]]
+const unknown = parts.find(part => part !== 'rest' && !Object.hasOwn(named, part))
+if (unknown !== undefined) throw new Error(`no part is named ${unknown}`)
+const runs = parts.flatMap(part => part === 'rest' ? rest() : [named[part]])
 
 const script = name => join(import.meta.dirname, '../test', name)
 const [shell, ...lane] = process.platform === 'win32' ? ['pwsh', '-File', script('test.ps1')] : ['bash', script('test.sh')]

@@ -441,11 +441,12 @@ jobs:
     if: needs.classify.outputs.macos-suite == 'true'
     runs-on: macos-26
     timeout-minutes: 120
-    # As windows-suite. An account on GitHub's free plan runs at most five macOS jobs at a time.
+    # As windows-suite, but two parts to a job: GitHub is short of these runners, and cancels a job
+    # that got none within about 15 minutes.
     strategy:
       fail-fast: false
       matrix:
-        part: [stream-json, background, cli-root, rest]
+        part: [stream-json+background, cli-root+rest]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -478,14 +479,14 @@ jobs:
           node tools/ci/suite.mjs "$PART" "${flags[@]}"
       # Only here does the code for macOS alone compile. Also after a failing test.
       - name: Clippy for the root
-        if: ${{ !cancelled() && matrix.part == 'rest' }}
+        if: ${{ !cancelled() && matrix.part == 'cli-root+rest' }}
         run: cargo clippy --all-targets --locked -- -D warnings
       # Cargo builds Ryuzi's own crates again after every checkout.
       - name: Leave Ryuzi's own crates out of the build cache
-        if: github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && matrix.part == 'cli-root+rest' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean -p ryuzi -p ryuzi-engine
       - name: Save the build cache
-        if: github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && matrix.part == 'cli-root+rest' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

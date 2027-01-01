@@ -524,7 +524,7 @@ function selected(call, all) {
 // Whether the job of a part runs a step that builds or tests. Only these two conditions are understood.
 function stepRuns(step, part) {
   if (step.if === undefined || step.if === '${{ !cancelled() }}') return true
-  const [, only] = /^\$\{\{ !cancelled\(\) && matrix\.part == '([\w-]+)' \}\}$/.exec(step.if) ?? assert.fail(step.if)
+  const [, only] = /^\$\{\{ !cancelled\(\) && matrix\.part == '([\w+-]+)' \}\}$/.exec(step.if) ?? assert.fail(step.if)
   return only === part
 }
 
@@ -626,7 +626,7 @@ test('suite.mjs gives cargo the arguments after what the part selects, those aft
   const file = join(home, 'metadata.json')
   writeFileSync(file, JSON.stringify(metadata()))
   const env = { HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp'), METADATA: file }
-  for (const part of partsOf('linux-suite')) {
+  for (const part of [...partsOf('linux-suite'), 'cli-root+rest']) {
     const run = args => runWithCargo(t, `node tools/ci/suite.mjs ${part}${args}`, 'nothing fails', env)
     const [alone, given] = [run(''), run(' -- --nocapture')]
     assert.equal(given.status, 0, part)
@@ -635,10 +635,10 @@ test('suite.mjs gives cargo the arguments after what the part selects, those aft
 })
 
 test('suite.mjs refuses a part that it does not have, and names it', () => {
-  for (const part of ['nothing', 'constructor']) {
-    const { status, stderr } = spawnSync(process.execPath, [join(root, 'tools/ci/suite.mjs'), part], { encoding: 'utf8' })
+  for (const [given, named] of [['nothing', 'nothing'], ['constructor', 'constructor'], ['rest+nothing', 'nothing'], ['', '']]) {
+    const { status, stderr } = spawnSync(process.execPath, [join(root, 'tools/ci/suite.mjs'), given], { encoding: 'utf8' })
     assert.equal(status, 1)
-    assert.match(stderr, new RegExp(`no part is named ${part}`))
+    assert.match(stderr, new RegExp(`no part is named ${named}\\n`))
   }
 })
 
@@ -662,13 +662,13 @@ test('suite.mjs starts test.ps1 in PowerShell on Windows, and fails when it fail
 // those that every job reads. One part of the Windows suite and of the macOS suite keeps what all parts
 // of it read. A run by hand, which is the only one of those two before the variable is set, keeps it too.
 const onPush = "github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'"
-const byRest = "github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'"
+const by = part => `github.event_name != 'pull_request' && matrix.part == '${part}' && steps.cache.outputs.cache-hit != 'true'`
 const built = {
   lint: { image: 'ubuntu-26.04', files: ['tools/test/test.sh'], saves: onPush },
   'windows-code': { image: 'ubuntu-26.04', files: ['tools/test/test.sh'], saves: onPush },
   'linux-suite': { image: 'ubuntu-26.04', files: ['tools/test/test.sh'], saves: onPush, ownForEachPart: true },
-  'windows-suite': { image: 'windows-2025', files: ['tools/test/test.ps1', 'tools/cmake/no-asm-toolchain.cmake'], saves: byRest },
-  'macos-suite': { image: 'macos-26', files: ['tools/test/test.sh'], saves: byRest },
+  'windows-suite': { image: 'windows-2025', files: ['tools/test/test.ps1', 'tools/cmake/no-asm-toolchain.cmake'], saves: by('rest') },
+  'macos-suite': { image: 'macos-26', files: ['tools/test/test.sh'], saves: by('cli-root+rest') },
 }
 
 for (const [id, { image, files, saves, ownForEachPart = false }] of Object.entries(built)) {
@@ -756,8 +756,8 @@ test('ci.yml: each step of windows-suite that tests takes a temporary folder out
 // Only on macOS does the code for macOS alone compile.
 test('ci.yml: one job of macos-suite runs Clippy for the root, also after a failing test and on a push', t => {
   const steps = stepsOf('macos-suite').filter(step => step.run?.includes('cargo clippy'))
-  assert.deepEqual(steps.map(step => step.if), ["${{ !cancelled() && matrix.part == 'rest' }}"])
-  assert.ok(partsOf('macos-suite').includes('rest'))
+  assert.deepEqual(steps.map(step => step.if), ["${{ !cancelled() && matrix.part == 'cli-root+rest' }}"])
+  assert.ok(partsOf('macos-suite').includes('cli-root+rest'))
   const [{ run }] = steps
   assert.deepEqual(runWithCargo(t, run, 'nothing fails'), { status: 0, calls: ['clippy --all-targets --locked -- -D warnings'] })
   assert.equal(runWithCargo(t, run, '').status, 101)
