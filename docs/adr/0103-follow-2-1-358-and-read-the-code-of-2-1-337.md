@@ -19,7 +19,7 @@ The two versions cannot be read in the same way:
 - The modules of 2.1.337 can be extracted from its executable and searched. The specs quote them.
 - The executable of 2.1.358 is compiled ahead of time, and its modules are empty. What can be read is the vendor's changelog, the strings of the executable (among them the prompt texts and the names of settings and variables), and the tool types in `sdk-tools.d.ts` of its package.
 
-The changelog from 2.1.339 to 2.1.358 holds 1186 entries. Of these, 931 concern the terminal program. Read against the specs, 396 of the 931 have no effect on Ryuzi, 187 fix a fault that Ryuzi has to be checked for, and the others add a requirement or change one, an open ticket or a delivered behaviour.
+The changelog from 2.1.339 to 2.1.358 holds 1186 entries that say what changed. Of these, 931 concern the terminal program. Read against the specs, 396 of the 931 have no effect on Ryuzi, 187 fix a fault that Ryuzi has to be checked for, and the others add a requirement or change one, an open ticket or a delivered behaviour.
 
 The measuring harness runs both versions. It starts the executable offline against the mock Provider and needs none of its code.
 
@@ -46,7 +46,7 @@ The harness starts private copies of the two executables, because an installed o
 ## Consequences
 
 - The family specs keep the words "the reference build 2.1.337" in their summaries, and their quotes name its modules. Both stay true: they say where the quote was read.
-- A change that the changelog does not mention is not noticed until a run of 2.1.358 shows it. The versions 2.1.342 to 2.1.344, 2.1.350, 2.1.351 and 2.1.355 to 2.1.357 have no entry at all.
+- A change that the changelog does not mention is not noticed until a run of 2.1.358 shows it. The versions 2.1.338 and 2.1.342 to 2.1.344 have no section in it, and the sections of 2.1.350, 2.1.351 and 2.1.355 to 2.1.357 say only "Bug fixes and reliability improvements".
 - A requirement taken from the changelog cites it in the form that the root spec gives.
 - Some entries change what Ryuzi has delivered. Each gets a ticket, and the behaviour stays as it is until that ticket lands.
 - D50 of the [root spec](../specs/2026-12-17-product-parity/spec.md) records this decision.
