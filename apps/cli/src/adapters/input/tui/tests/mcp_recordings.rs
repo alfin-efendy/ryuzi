@@ -1,10 +1,8 @@
 use super::*;
+use crate::adapters::input::tui::refused_port;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, Write};
-
-#[path = "../../../../../tests/common/refused_port.rs"]
-mod refused_port;
 
 // Re-enter the test executable with its stdin and stdout connected to the real MCP client.
 fn probe() -> mcp::StdioConfig {

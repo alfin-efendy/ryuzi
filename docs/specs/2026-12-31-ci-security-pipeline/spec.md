@@ -4,8 +4,8 @@ spec_id: ci-security-pipeline
 status: in-progress
 size: standard
 created: 2026-12-31
-approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:8c20d17c46c6d6c62ad53dd66a882c4556bfc50830c68a1419d856044d96e5a3"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:326a5e0d76f5ba8244d6161317fa699cc150f48a7211dd1c0dcc54ad563ff802"
 language: id
 published: []
 tickets: docs/specs/2026-12-31-ci-security-pipeline/tickets/
@@ -34,7 +34,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 
 - Goal: a merge into `main` without a person having run the checks by hand.
 - Goal: the same workflows before and after the repository becomes public.
-- Non-goal: speed beyond SC6, and speed of the Windows and macOS suites. Both run by hand while the repository is private.
+- Non-goal: speed beyond SC6, and an answer of the Windows and macOS suites within 10 minutes. They are split into jobs, but their tests take longer than those on Linux.
 - Anti-goal: a green gate that did not run what it stands for.
 - Anti-goal: an automatic retry of a failed test. It hides the failure and keeps its cause.
 
@@ -56,12 +56,12 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
   - Classify runs in every run and says `true` or `false` for each other job. It decides from the event, the changed paths, the input of a run started by hand and the variable of R5. It also takes into account whether the repository is private and whether the pull request comes from a fork.
   - A skipped job is accepted only when Classify said exactly `false` for it.
   - A failed or cancelled job turns the gate red, and so does a job that the gate does not know.
-- **R4** The owner can start the full default test lane on Windows, on macOS, or on both, for any branch, from the Actions page or with `gh workflow run`. After its tests, also when they failed, the macOS suite runs the Clippy command for the root workspace. Only a Mac can compile the code that is for macOS alone. The Windows suite also runs the tests of `tools/conpty-capture`, which link on no other system.
-- **R5** With the repository variable `CI_ALL_SYSTEMS` set to `true`, every pull request that runs the Linux suite also runs the Windows and macOS suites, and "CI Gate" needs both. Without it they do not run on a pull request. Switching needs no change to a file. GitHub does not pass the variable to a pull request from a fork. For a fork's pull request into the public repository, both suites run whenever the Linux suite runs.
+- **R4** The owner can start the full default test lane on Windows, on macOS, or on both, for any branch, from the Actions page or with `gh workflow run`. Each suite is split into jobs that run side by side. After its tests, also when they failed, the macOS suite runs the Clippy command for the root workspace. Only a Mac can compile the code that is for macOS alone. The Windows suite also runs the tests of `tools/conpty-capture`, which link on no other system.
+- **R5** With the repository variable `CI_ALL_SYSTEMS` set to `true`, every pull request that runs the Linux suite also runs the Windows and macOS suites, and "CI Gate" needs both. With `windows` or `macos` this holds for that one alone. With any other value neither runs on a pull request. Switching needs no change to a file. GitHub does not pass the variable to a pull request from a fork. For a fork's pull request into the public repository, both suites run whenever the Linux suite runs.
 - **R6** No workflow retries a test. No workflow leaves out a test that the default lane runs on a developer's computer.
-- **R7** A push to `main` runs everything of R1 except the tests, which it only compiles. It does so for every push, also when only documents changed. It saves the build caches that pull requests read.
+- **R7** A push to `main` runs everything of R1 except the tests, which it only compiles. It does so for every push, also when only documents changed. It also compiles the tests of each suite that `CI_ALL_SYSTEMS` adds to pull requests. It saves the build caches that pull requests read.
 - **R8** The Rust version is pinned to 1.101.0 in `rust-toolchain.toml`, with `rustfmt` and `clippy`. The owner moves to a new version with a pull request of its own.
-- **R25** A pull request gets the answer of "CI Gate" at most 10 minutes after the run starts. The Linux suite is split into jobs that run side by side, and each test program of the default lane belongs to exactly one of them. A test program that nobody assigned still runs.
+- **R25** A pull request gets the answer of "CI Gate" at most 10 minutes after the run starts. The Linux suite is split into jobs that run side by side, and each test program of the default lane belongs to exactly one of them. A test program that nobody assigned still runs. The Windows and macOS suites are split by the same rule.
   - The limit counts when the caches of `main` fit, which means that the pull request changes no `Cargo.toml`, no `Cargo.lock`, not `rust-toolchain.toml`, not `tools/test/test.sh` and not the CI workflow. A pull request that does builds the dependencies again and may take longer.
   - It does not count for a run with the Windows or macOS suite in it (R5).
 - **R26** Duplicated lines make up at most 1% of the product code in Rust. A copy counts from 5 lines and 70 tokens on, and comments do not count. Test files are left out, which are `tests/` folders, `tests.rs` and `*_tests.rs`. A test module inside a product file counts. Above 1% the check is red and names both places of each copy.
@@ -101,7 +101,10 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - **R21** CodeQL checks the Rust code and the workflows on every pull request and every week, and "Security Gate" needs it. While the repository is private the job is skipped, and the gate accepts that only then.
 - **R22** A ruleset on `main` requires a pull request and both gates. It refuses a force push and the deletion of the branch.
 - **R23** Secret scanning, push protection and private vulnerability reporting are on.
-- **R24** `CI_ALL_SYSTEMS` is `true`. It must not be set before the Windows and macOS suites have passed on `main` at least once. Their time and that of CodeQL are measured by then, and the owner decides whether the 10 minutes of SC6 shall hold for them too.
+- **R24** `CI_ALL_SYSTEMS` is `windows`, and later `true`. Both suites have passed on `main` before it is set.
+  - It must not become `windows` before the two Windows tests are repaired that failed by chance. [The measurements](research/suites-in-parts.md) name them.
+  - It must not become `true` while GitHub is short of macOS runners. The shortage counts as over when each macOS job of three runs, started on three different days, got a runner.
+  - The 10 minutes of SC6 and R25 do not hold for a run with one of these suites or with CodeQL.
 
 ## Current state
 
@@ -163,8 +166,8 @@ CI starts on a pull request into `main`, on a push to `main`, and by hand with o
 | Lint | Linux | Clippy for the root and the tools with the limit of R28, jscpd (R26), cargo-machete (R27), and the tests of the CI scripts | R2, R7 |
 | Windows code | Linux | Clippy for `x86_64-pc-windows-gnu`, root and tools, with the limit of R28 | R2, R7 |
 | Linux suite, several jobs | Linux | Each runs its part of `tools/test/test.sh --no-fail-fast` or of the tests of the tools (R25); on a push it only compiles | R2, R7 |
-| Windows suite | Windows | `tools/test/test.ps1 --no-fail-fast`, then the tests of `tools/conpty-capture` | R4, R5 |
-| macOS suite | macOS | `tools/test/test.sh --no-fail-fast`, then Clippy for the root | R4, R5 |
+| Windows suite, several jobs | Windows | Each runs its part of `tools/test/test.ps1 --no-fail-fast`, and one also the tests of `tools/conpty-capture`; on a push they only compile | R4, R5, R7 |
+| macOS suite, several jobs | macOS | Each runs its part of `tools/test/test.sh --no-fail-fast`, and one also Clippy for the root; on a push the tests are only compiled | R4, R5, R7 |
 | CI Gate | Linux | R3 | always |
 
 A run started by hand runs only Classify, the suites that its input names, and the gate.
@@ -180,7 +183,7 @@ Security starts on a pull request into `main`, on a push to `main`, every Saturd
 | CodeQL | Rust and GitHub Actions | R21 |
 | Security Gate | R14 | always |
 
-A new push to a pull request cancels the older run of the same workflow. Each job of the Linux suite ends after 90 minutes at the latest, the Windows and macOS suites after 120, and every other job after 60. A job that reaches its limit has failed.
+A new push to a pull request cancels the older run of the same workflow. Each job of the Linux suite ends after 90 minutes at the latest, each job of the Windows and macOS suites after 120, and every other job after 60. A job that reaches its limit has failed.
 
 ### Policies in the repository
 
@@ -215,7 +218,8 @@ No API contract, no data model and no user interface are part of this work.
 - cargo-machete takes a dependency for unused that a build script or a macro uses. It is listed in that package's `Cargo.toml` as an exception, with the reason.
 - A new function is above the limit of R28 and cannot be split without harm. It gets the mark with a reason, and the reviewer decides whether the reason is good enough.
 - The first Windows or macOS run reaches its limit. The builder splits that suite into several jobs, so that the list of SC4 is complete.
-- A pull request changes code that only macOS has, while the repository is private. "CI Gate" does not cover it. The owner starts the macOS suite by hand for such a branch.
+- A pull request changes code that only macOS has, while `CI_ALL_SYSTEMS` does not ask for the macOS suite. "CI Gate" does not cover it. The owner starts the macOS suite by hand for such a branch.
+- GitHub has no macOS runner free. It cancels the job after about 15 minutes, and the gate turns red. A person starts the job again. This is no retry of a test, because none ran.
 - A pull request adds a secret in one commit and removes it in a later one. "Security Gate" stays red, because the value is still in the commits. The author revokes the secret and rewrites the branch.
 - A download fails, such as the advisory database or a tool's release file. The job fails, and a person starts it again.
 - A new version of cargo-deny, Gitleaks, zizmor, actionlint, jscpd or cargo-machete appears. Dependabot does not see these programs, so a person changes the version and the SHA-256 by hand.
@@ -272,6 +276,10 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 | D24 | Complexity is limited to 25, and the 38 functions above it stay | reject only new ones, simplify the 38 first, no limit | reject only new ones: the 38 hold the turn loop and the key handling, and rewriting them is work of its own with a risk of its own | agent's call |
 | D25 | The limit counts cognitive complexity by Clippy, not cyclomatic complexity as in medicore | Clippy, lizard | Clippy: lizard counts each arm of a `match` and each `?`, and finds 303 functions above 20 | agent's call |
 | D26 | No check for `pub` items that nobody uses | with, without | without: the compiler finds unused private items already, and 1,232 items would have to change first | agent's call |
+| D27 | The Windows and macOS suites are split into jobs | split, one job each | split: one job took 53 minutes on Windows and 38 on macOS. [The measurements](research/suites-in-parts.md) name each part | user: "ya" |
+| D28 | macOS has two jobs, Windows four | two, four | two: with four, GitHub gave runners to all of them in one run of three | agent's call |
+| D29 | While GitHub is short of macOS runners, a pull request from a branch of this repository runs Linux and Windows | Windows first, all three, neither | Windows first: a macOS job without a runner turns "CI Gate" red | user: "Windows dulu" |
+| D30 | The Windows and macOS suites use as many test threads as the runner has processors | as many, 8, 16 as on Linux | as many: with 8 and with 16, tests failed that passed on `main` | agent's call |
 
 ## Left to the builder
 
@@ -279,7 +287,7 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 - The names of the jobs, except "CI Gate" and "Security Gate".
 - The language and place of the classifier and gate scripts.
 - Whether build steps shared by jobs become a composite action.
-- The number of test threads on a runner, and how many jobs the Linux suite has, as long as R25 and SC5 hold.
+- The number of test threads on a runner, and how many jobs each suite has, as long as R25 and SC5 hold.
 
 ## Out of scope
 
@@ -297,5 +305,5 @@ None.
 
 - [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md): the checks that the root crate and the tools must pass
 - [Product parity](../2026-12-17-product-parity/spec.md): the release gates
-- Research notes: [GitHub's limits](research/github-limits.md), [security tools](research/rust-security-tools.md), [test readiness](research/test-readiness.md), [speed and code quality](research/speed-and-code-quality.md)
+- Research notes: [GitHub's limits](research/github-limits.md), [security tools](research/rust-security-tools.md), [test readiness](research/test-readiness.md), [speed and code quality](research/speed-and-code-quality.md), [the suites in parts](research/suites-in-parts.md)
 - Published copy: none yet

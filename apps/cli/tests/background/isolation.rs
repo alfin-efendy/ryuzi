@@ -198,7 +198,11 @@ fn check(case: &str) {
         script.push(common::mock::tool_use_script(id, id, name, &input));
     }
     // A sub-agent's requests come beside its caller's, so each reply names the conversation it
-    // is for: only the caller's carries the prompt.
+    // is for: only the caller's carries the prompt. The sub-agent's end wakes its caller for one
+    // more Turn, so the last reply of each waits for its file: then the listings are read after
+    // that Turn, never during it.
+    let ends = ["sub-agent", "caller"].map(|whose| scripts.join(format!("{whose}-ends")));
+    let held = |end: &Path, reply: &str| format!("@hold {}\n\n{reply}", path(end));
     if case == "sub" {
         let [seed, agent, write] = &script[..] else {
             panic!("the recorded calls: {script:?}");
@@ -215,13 +219,20 @@ fn check(case: &str) {
             to("@match", agent),
             to("@match", &common::mock::text_script("msg_wait", "Waiting.")),
             to("@unless", write),
-            to(
-                "@unless",
-                &common::mock::text_script("msg_sub", "Not written."),
+            format!(
+                "@unless {PROMPT}\n{}",
+                held(
+                    &ends[0],
+                    &common::mock::text_script("msg_sub", "Not written.")
+                )
             ),
         ];
     }
-    script.push(common::mock::text_script("msg_done", "Done."));
+    let done = common::mock::text_script("msg_done", "Done.");
+    script.push(match case {
+        "sub" => held(&ends[1], &done),
+        _ => done,
+    });
     let mut args = vec![
         "--target-model".to_owned(),
         MAIN_MODEL.to_owned(),
@@ -264,7 +275,6 @@ fn check(case: &str) {
     assert_eq!(short, SESSION[..8]);
     let service = service_of(&repo.probe);
     wait_for(Duration::from_secs(90), "the scripted calls", || {
-        // The sub-agent's notification can reach its caller within a request or as one more.
         let asked = match case {
             "sub" => results(&mock).contains_key("toolu_s_write"),
             _ => main_requests(&mock).len() == script.len(),
@@ -272,6 +282,16 @@ fn check(case: &str) {
         asked.then_some(())
     });
     idle_session(&repo.probe, &short, &mut owned);
+    if case == "sub" {
+        fs::write(&ends[0], "").unwrap();
+        wait_for(
+            Duration::from_secs(90),
+            "the Turn of the notification",
+            || (repo.probe.session(&short)).filter(|record| record["status"] == "busy"),
+        );
+        fs::write(&ends[1], "").unwrap();
+        idle_session(&repo.probe, &short, &mut owned);
+    }
 
     let found = results(&mock);
     for call in calls {

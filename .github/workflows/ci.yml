@@ -2,22 +2,25 @@
 # the same way, except that its tests are only compiled. It also leaves the build caches.
 #
 # windows-suite and macos-suite run the default lane on those systems. A run started by hand names
-# one of them or both, and runs no other job. A pull request that runs the Linux suite runs them
-# too when the repository variable CI_ALL_SYSTEMS is `true`, or when it comes from a fork of the
-# public repository. They keep no build cache.
+# one of them or both, and runs no other job. They run beside linux-suite when the repository
+# variable CI_ALL_SYSTEMS is `true`, or only the one that it names with `windows` or `macos`. For a
+# pull request from a fork of the public repository both run whenever linux-suite does.
 #
 # `classify` says for each other job whether it has to run. A new job needs an entry in the list
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
 # tools/ci/test/workflows.test.mjs fails when one of them is missing.
 #
-# The caches: lint, windows-code and each job of linux-suite keep what cargo built for the crates
-# that Ryuzi depends on. Only a push to main writes them, and every run reads them. The key names
-# the job, the image ubuntu-26.04, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this file and
-# tools/test/test.sh: a change to one of them builds afresh, and the next push keeps the result.
+# The caches: lint, windows-code and the jobs of the three suites keep what cargo built for the crates
+# that Ryuzi depends on. A push to main writes them, a pull request never does, and every run reads
+# them. The key names the job, the image, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this
+# file and the script that builds: a change to one of them builds afresh, and the next push keeps
+# the result.
 # It does not name the sources, so each job has cargo read Ryuzi's own again after the restore.
 # Nor does it name what the image and apt install, such as the C compiler and the system
 # libraries: a cache is never written again under its key, so what was built with the older ones
-# stays in use until one of those files changes. GitHub removes the oldest caches above 10 GB.
+# stays in use until one of those files changes. GitHub removes the oldest caches above 10 GB, so
+# the jobs of windows-suite share one, and those of macos-suite too. A run of these two that is
+# started by hand also writes it. GitHub shows what a run on another branch wrote to that branch alone.
 name: CI
 
 on:
@@ -288,14 +291,14 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     # One job for each part of the default lane, so that "CI Gate" answers within 10 minutes. A new
-    # test program needs no entry: the part `rest` of tools/ci/linux-suite.mjs runs what no other names.
+    # test program needs no entry: the part `rest` of tools/ci/suite.mjs runs what no other names.
     strategy:
       # A failing test in one part does not cancel the others, so that one run names every failing test.
       fail-fast: false
       matrix:
-        part: [cli-units, print, cli-root, rest]
+        part: [stream-json, background, cli-root, rest]
     env:
-      # Most programs spend their time waiting, so more threads than the runner's 2 processors
+      # Most programs spend their time waiting, so more threads than the runner has processors
       # shorten them. Past 16 none gains.
       RUST_TEST_THREADS: "16"
       # Smaller and faster to build, and nobody debugs or rebuilds here.
@@ -332,7 +335,7 @@ jobs:
         run: |
           flags=()
           if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
-          node tools/ci/linux-suite.mjs "$PART" "${flags[@]}"
+          node tools/ci/suite.mjs "$PART" "${flags[@]}"
       # Also after a failure above, so that one run names every failing test.
       - name: Tests of the tools
         if: ${{ !cancelled() && matrix.part == 'rest' }}
@@ -363,11 +366,17 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   windows-suite:
-    name: Windows suite
+    name: Windows suite (${{ matrix.part }})
     needs: classify
     if: needs.classify.outputs.windows-suite == 'true'
     runs-on: windows-2025
     timeout-minutes: 120
+    # As linux-suite, with one build cache for all parts: each of them needs nearly the same crates.
+    # The tests run with one thread for each processor. With 8 or 16, a few fail here by chance.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [stream-json, background, cli-root, rest]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -378,28 +387,68 @@ jobs:
           persist-credentials: false
       - name: Install the Rust of rust-toolchain.toml
         run: rustup toolchain install
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: windows-suite-windows-2025-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.ps1', 'tools/cmake/no-asm-toolchain.cmake') }}
+      # Cargo takes a result for current when it is newer than its sources, and the restored cache
+      # can hold results for Ryuzi's own crates that are newer than this checkout.
+      - name: Give the sources the time of now
+        run: git ls-files -z | xargs -0 touch --
       # The runner's own temporary folder lies in the home folder, on C:, under a short name that
       # test.ps1 does not recognise. The tests refuse it, so both steps take the job's.
-      - name: Default lane of the root
-        shell: pwsh
+      - name: Default lane of the root, the part of this job
         env:
+          PART: ${{ matrix.part }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: ./tools/test/test.ps1 --no-fail-fast
+        # On a push to main the tests are only compiled. The first git in Git Bash finds its `sh` only
+        # through the PATH, and some tests give git a PATH without one. The git for other shells
+        # brings its own.
+        run: |
+          PATH="/c/Program Files/Git/cmd:$PATH"
+          flags=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
+          node tools/ci/suite.mjs "$PART" "${flags[@]}"
       # This package links on Windows only. Also after a failure above.
       - name: Tests of conpty-capture
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
+        run: |
+          flags=(--no-fail-fast)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
+          cargo test --locked "${flags[@]}" --manifest-path tools/conpty-capture/Cargo.toml
+      # Cargo builds Ryuzi's own crates again after every checkout.
+      - name: Leave Ryuzi's own crates out of the build cache
+        if: github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean -p ryuzi -p ryuzi-engine
+      - name: Save the build cache
+        if: github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   macos-suite:
-    name: macOS suite
+    name: macOS suite (${{ matrix.part }})
     needs: classify
     if: needs.classify.outputs.macos-suite == 'true'
     runs-on: macos-26
     timeout-minutes: 120
+    # As windows-suite, but two parts to a job: GitHub is short of these runners, and cancels a job
+    # that got none within about 15 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [stream-json+background, cli-root+rest]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -410,12 +459,42 @@ jobs:
           persist-credentials: false
       - name: Install the Rust of rust-toolchain.toml
         run: rustup toolchain install
-      - name: Default lane of the root
-        run: bash tools/test/test.sh --no-fail-fast
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: macos-suite-macos-26-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.sh') }}
+      # Cargo takes a result for current when it is newer than its sources, and the restored cache
+      # can hold results for Ryuzi's own crates that are newer than this checkout.
+      - name: Give the sources the time of now
+        run: git ls-files -z | xargs -0 touch --
+      - name: Default lane of the root, the part of this job
+        env:
+          PART: ${{ matrix.part }}
+        # On a push to main the tests are only compiled.
+        run: |
+          flags=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
+          node tools/ci/suite.mjs "$PART" "${flags[@]}"
       # Only here does the code for macOS alone compile. Also after a failing test.
       - name: Clippy for the root
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'cli-root+rest' }}
         run: cargo clippy --all-targets --locked -- -D warnings
+      # Cargo builds Ryuzi's own crates again after every checkout.
+      - name: Leave Ryuzi's own crates out of the build cache
+        if: github.event_name != 'pull_request' && matrix.part == 'cli-root+rest' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean -p ryuzi -p ryuzi-engine
+      - name: Save the build cache
+        if: github.event_name != 'pull_request' && matrix.part == 'cli-root+rest' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   ci-gate:
     name: CI Gate
