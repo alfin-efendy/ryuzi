@@ -20,6 +20,8 @@ pub mod worktree;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::ErrorKind;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,6 +29,23 @@ use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
+
+/// A loopback port that refuses every connection while the returned pair lives: the client end of
+/// a connection the test holds. Nothing listens on it, and the system hands a port in use to no
+/// other socket that binds port 0, as the mocks of the same run do. A port taken and closed again
+/// is free for them: one was handed out again within some 13,000 binds.
+pub fn held_refused_port() -> (u16, TcpStream, TcpStream) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    (client.local_addr().unwrap().port(), client, server)
+}
+
+/// Whether a connection to `port` on loopback is refused.
+pub fn refused(port: u16) -> bool {
+    TcpStream::connect(("127.0.0.1", port))
+        .is_err_and(|error| error.kind() == ErrorKind::ConnectionRefused)
+}
 
 /// The Model ID Ryuzi sends for a family where the comparator's request names `recorded`: the
 /// recordings' `sonnet` is Sonnet 5.5, Ryuzi's the newest Sonnet (ADR 0099). No recorded case names
