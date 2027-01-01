@@ -1,116 +1,124 @@
-# Temporary: measures the causes of the last red Windows tests. Removed before the pull request.
+# Temporary: measures why CMake fails in the copy that one test builds. Removed before the pull
+# request.
 name: Probe
 on:
   push:
     branches: [fix/windows-suite]
 permissions:
   contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  quick:
+  cmake:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The first cmdlet of a PowerShell with an almost empty environment
+      - name: BoringSSL in long and short folders
         shell: pwsh
         run: |
-          $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-          "PSModuleAnalysisCachePath=$env:PSModuleAnalysisCachePath"
-          function Measure-Child($sleep, $names) {
-            $start = [Diagnostics.ProcessStartInfo]::new($exe)
-            $start.Arguments = "-NoProfile -NoLogo -Command `"`$w=[Diagnostics.Stopwatch]::StartNew();$sleep;`$w.ElapsedMilliseconds`""
-            $start.UseShellExecute = $false
-            $start.RedirectStandardOutput = $true
-            $start.EnvironmentVariables.Clear()
-            foreach ($name in @('SystemRoot') + $names) { $start.EnvironmentVariables[$name] = [Environment]::GetEnvironmentVariable($name) }
-            "$sleep with SystemRoot $names : " + [Diagnostics.Process]::Start($start).StandardOutput.ReadToEnd().Trim() + ' ms'
-          }
-          foreach ($round in 1..2) {
-            Measure-Child 'Start-Sleep -Milliseconds 1' @()
-            Measure-Child '[Threading.Thread]::Sleep(1)' @()
-            Measure-Child 'Start-Sleep -Milliseconds 1' @('PSModuleAnalysisCachePath')
-            Measure-Child 'Start-Sleep -Milliseconds 1' @('LOCALAPPDATA', 'USERPROFILE')
-            Measure-Child 'Start-Sleep -Milliseconds 1' @('PSModulePath')
-          }
-      - name: CMake in build folders of growing length
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          cmake --version
-          (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled
-          $src = 'D:\p\src'; New-Item -ItemType Directory -Force $src | Out-Null
-          Set-Content "$src\CMakeLists.txt" "cmake_minimum_required(VERSION 3.22)`nproject(probe NONE)`nenable_language(C)"
+          rustup toolchain install
+          cargo fetch --locked --quiet
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -property installationPath | Select-Object -First 1
+          & (Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+          $root = 'D:\a\ryuzi\ryuzi-test-root'
+          $long = "$root\ryuzi-cli-5136-0-1798799653274457600"
+          New-Item -ItemType Directory -Force "$long\package" | Out-Null
+          git archive --format=tar --output "$root\package.tar" HEAD
+          & "$env:SystemRoot\System32\tar.exe" -xf "$root\package.tar" -C "$long\package"
           $plain = "$pwd\tools\cmake\no-asm-toolchain.cmake"
           $odd = "$pwd\apps\cli\../../tools/cmake/no-asm-toolchain.cmake"
-          function Try-Build($length, $toolchain, $what) {
-            $build = 'D:\p\'; while ($build.Length -lt $length) { $build += if (($build.Length % 30) -eq 29 -and $build.Length -lt $length - 1) { '\' } else { 'b' } }
-            $out = cmake $src -B $build -G 'Visual Studio 18 2026' -Thost=x64 -Ax64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" 2>&1
-            "length $($build.Length), $what : exit $LASTEXITCODE"
-            if ($LASTEXITCODE) { $out | Select-Object -Last 12; Get-Content "$build\CMakeFiles\CMakeConfigureLog.yaml" -ErrorAction Ignore | Select-Object -Last 25 }
+
+          function Show-Scratch($build) {
+            Get-ChildItem -Recurse -Force "$build\CMakeFiles\CMakeScratch" -ErrorAction Ignore | ForEach-Object { "    $($_.FullName.Length) $($_.FullName)" }
+            Get-Content "$build\CMakeFiles\CMakeConfigureLog.yaml" -ErrorAction Ignore | Select-Object -Last 40 | ForEach-Object { "    | $_" }
           }
-          Try-Build 60 $plain 'plain toolchain path'
-          Try-Build 60 $odd 'the test''s toolchain path'
-          foreach ($length in 80, 90, 100, 105, 110, 115, 120, 125, 130) { Try-Build $length $plain 'plain toolchain path' }
-      - name: The mock's own tests, 30 times with the code before and after the repair
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          rustup toolchain install
-          git fetch --quiet --depth 1 origin 177a1f218bd5fa10d2fbd06f0f752016231a2152
-          foreach ($side in 'FETCH_HEAD', 'HEAD') {
-            git checkout --quiet $side -- tools/mock-provider
-            $red = 0
-            foreach ($n in 1..30) {
-              $out = cargo test --quiet --locked --manifest-path tools/mock-provider/Cargo.toml 2>&1
-              if ($LASTEXITCODE) { $red++; $out | Select-String 'panicked|orderly|FAILED|error' -Context 0, 1 | Select-Object -First 6 }
+          function Build-Crate($what, $target, $toolchain) {
+            $env:CMAKE_TOOLCHAIN_FILE = $toolchain
+            $out = cargo build --locked --offline --manifest-path "$long\package\Cargo.toml" -p btls-sys --target-dir $target 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            "### crate, ${what}: exit $code"
+            if ($code) {
+              $out | Select-String 'CMake (Error|Warning)|Failed to|error:' -Context 0, 2 | Select-Object -First 12
+              $script:command = ($out | Select-String 'running: "cmake"' | Select-Object -First 1).Line
+              $script:command
+              $build = Get-ChildItem -Recurse -Depth 6 -Directory $target -Filter build | Where-Object { Test-Path "$($_.FullName)\CMakeCache.txt" } | Select-Object -First 1
+              if ($build) { Show-Scratch $build.FullName }
             }
-            "### mock-provider of ${side}: $red of 30 runs red"
           }
-          git checkout --quiet HEAD -- tools/mock-provider
-      - name: Tests of conpty-capture, twice
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-        run: |
-          rustup toolchain install
-          cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
-          $first = $LASTEXITCODE
-          cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
-          exit $first + $LASTEXITCODE
-  tests:
+          $command = ''
+          Build-Crate 'long folder, toolchain as the test writes it' "$long\target" $odd
+          Remove-Item -Recurse -Force "$long\target" -ErrorAction Ignore
+          Build-Crate 'long folder, plain toolchain' "$long\target" $plain
+          Build-Crate 'short folder, toolchain as the test writes it' "$root\g1" $odd
+          Build-Crate 'short folder, plain toolchain' "$root\g2" $plain
+          Remove-Item Env:CMAKE_TOOLCHAIN_FILE
+
+          # The same configure by hand, without cargo's environment.
+          $source = (Get-ChildItem -Recurse -Depth 6 -Directory "$root\g2" -Filter boringssl | Select-Object -First 1).FullName
+          if (-not $source) { 'no BoringSSL sources'; exit 0 }
+          "sources: $source"
+          $flags = ' -nologo -MD -Brepro -W0'
+          function Configure($what, $length, $toolchain, $src, $with) {
+            $build = "$root\h"; while ($build.Length -lt $length) { $build += if (($build.Length % 30) -eq 29 -and $build.Length -lt $length - 1) { '\' } else { 'b' } }
+            Remove-Item -Recurse -Force $build -ErrorAction Ignore
+            New-Item -ItemType Directory -Force $build | Out-Null
+            $words = @($src, '-B', $build, '-G', 'Visual Studio 18 2026', '-Thost=x64', '-Ax64', "-DCMAKE_TOOLCHAIN_FILE=$toolchain", '-DCMAKE_BUILD_TYPE=Debug')
+            if ($with) { foreach ($l in 'C', 'CXX', 'ASM') { $words += "-DCMAKE_${l}_FLAGS=$flags", "-DCMAKE_${l}_FLAGS_DEBUG=$flags" } }
+            $out = cmake @words --debug-trycompile 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            "### by hand, $what, $($build.Length): exit $code"
+            if ($code -and -not $script:shown) { $script:shown = $true; $out | Select-Object -Last 25; Show-Scratch $build }
+          }
+          $shown = $false
+          foreach ($length in 70, 90, 105, 118, 125) {
+            Configure 'flags, odd toolchain' $length $odd $source $true
+            Configure 'flags, plain toolchain' $length $plain $source $true
+          }
+          Configure 'no flags, odd toolchain' 118 $odd $source $false
+          Configure 'no flags, plain toolchain' 118 $plain $source $false
+          Copy-Item -Recurse $source "$long\boringssl-in-a-folder-with-a-long-name-as-in-the-copy"
+          Configure 'flags, plain toolchain, long sources' 118 $plain "$long\boringssl-in-a-folder-with-a-long-name-as-in-the-copy" $true
+          exit 0
+  test:
     runs-on: windows-2025
     timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Install the Rust of rust-toolchain.toml
-        run: rustup toolchain install
-      - name: The tests one by one
+      - name: The test with each half of a repair, and with both
         shell: pwsh
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
-          function Run($what, $times, $words) {
-            foreach ($n in 1..$times) { & ./tools/test/test.ps1 @words; "### $what, run ${n}: exit $LASTEXITCODE" }
+          rustup toolchain install
+          $file = "$pwd\apps\cli\tests\cli_root.rs"
+          $before = [IO.File]::ReadAllText($file)
+          function Use-Short($text) {
+            $old = 'let target = build.harness().join("target");'
+            if (-not $text.Contains($old)) { throw 'target not found' }
+            $at = $text.IndexOf($old)
+            $text.Remove($at, $old.Length).Insert($at, 'let target = common::test_root().join(format!("g{}", std::process::id()));')
           }
-          git checkout 177a1f218bd5fa10d2fbd06f0f752016231a2152 -- tools/mock-provider
-          Run 'late client, mock before the repair' 2 @('-p', 'ryuzi', '--test', 'stream_json', '--', 'a_late_client')
-          git checkout HEAD -- tools/mock-provider
-          Run 'late client, mock repaired' 3 @('-p', 'ryuzi', '--test', 'stream_json', '--', 'a_late_client')
-          Run 'cut after the status line' 2 @('-p', 'ryuzi', '--test', 'stream_json', '--', 'a_cut_after_the_status_line')
-          Run 'sub-agent without isolation' 5 @('-p', 'ryuzi', '--test', 'background', '--', 'a_sub_agent_cannot_write')
-          Run 'bash shapes and signals' 1 @('-p', 'ryuzi', '--test', 'tool_loop', '--', 'print_bash_shapes', 'print_bash_unrelated_rules', 'print_bash_ended_by_a_signal')
-          Run 'refused clone' 1 @('-p', 'ryuzi', '--test', 'plugin_marketplaces', '--', 'a_refused_sign_in')
-          Run 'copy without git metadata' 1 @('-p', 'ryuzi', '--test', 'cli_root', '--', 'version_verbose_without')
+          function Use-Plain($text) {
+            $old = 'Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/cmake/no-asm-toolchain.cmake")'
+            if (-not $text.Contains($old)) { throw 'toolchain not found' }
+            $text.Replace($old, 'workspace_root().join("tools").join("cmake").join("no-asm-toolchain.cmake")')
+          }
+          function Run($what, $text) {
+            [IO.File]::WriteAllText($file, $text)
+            & ./tools/test/test.ps1 -p ryuzi --test cli_root -- version_verbose_without
+            "### test, ${what}: exit $LASTEXITCODE"
+          }
+          Run 'plain toolchain' (Use-Plain $before)
+          Run 'short folder' (Use-Short $before)
+          Run 'both' (Use-Short (Use-Plain $before))
           exit 0
