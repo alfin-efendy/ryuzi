@@ -9,21 +9,27 @@ use std::time::{Duration, Instant};
 /// is free for them: one was handed out again within some 13,000 binds. The client end is no
 /// substitute: on Linux, a connection to its port can take that same port as its source, and then
 /// connects to itself.
-///
-/// A program that another test starts at this moment holds the listener too, until it runs. So
-/// this waits until the port refuses.
 pub fn held() -> (u16, TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (server, _) = listener.accept().unwrap();
     drop(listener);
     let port = server.local_addr().unwrap().port();
+    wait(port);
+    (port, client, server)
+}
+
+/// Waits until `port` refuses connections, once its listener is closed. A program that another
+/// test starts at this moment holds the listener too, until it runs.
+///
+/// A listener that stays open queues each of these connections, and Windows refuses them once 128
+/// are waiting. So this looks at most a hundred times.
+pub fn wait(port: u16) {
     let end = Instant::now() + Duration::from_secs(10);
     while !refused(port) {
         assert!(Instant::now() < end, "port {port} refuses no connection");
-        thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(100));
     }
-    (port, client, server)
 }
 
 /// Whether a connection to `port` on loopback is refused.

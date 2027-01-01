@@ -155,8 +155,9 @@ fn browser_activates_once() {
 
 #[test]
 fn escape_before_address_or_during_exchange_closes_the_listener_without_saving() {
+    use crate::adapters::input::tui::refused_port;
     use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::{TcpListener, TcpStream};
+    use std::net::TcpListener;
 
     for exchange in [false, true] {
         let (_scratch, provider, mut view) = session(&format!("escape-exchange-{exchange}"));
@@ -176,7 +177,6 @@ fn escape_before_address_or_during_exchange_closes_the_listener_without_saving()
             form_urlencoded::parse(address.split_once('?').unwrap().1.as_bytes()).collect();
         let redirect = &fields["redirect_uri"];
         let callback = url::Url::parse(redirect).unwrap().port().unwrap();
-        let socket = ([127, 0, 0, 1], callback).into();
         // The address is queued but has not reached the waiting screen yet.
         assert!(!view.panel(120).unwrap().join("").contains("https://"));
         if exchange {
@@ -212,7 +212,7 @@ fn escape_before_address_or_during_exchange_closes_the_listener_without_saving()
         }
         assert!(stop.is_set());
         view.interrupted.pop().unwrap().join().unwrap();
-        assert!(TcpStream::connect_timeout(&socket, Duration::from_millis(200)).is_err());
+        refused_port::wait(callback);
         view.poll_sign_in(&mut log);
         assert!(log.is_empty());
         assert!(view
