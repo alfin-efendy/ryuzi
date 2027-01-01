@@ -20,7 +20,7 @@ The suite refuses a test root inside the home directory, at a drive root, or bel
 
 A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
 
-A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job but the Windows and macOS suites below, and it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and each job of the Linux suite, which pull requests restore and never write.
+A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs the same jobs as a pull request with a code change, but it only compiles the tests of the suites. It also saves the build caches, which pull requests restore and never write.
 
 rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
 
@@ -43,13 +43,13 @@ rustup installs the Rust version that `rust-toolchain.toml` names when you first
 | Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
 | Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
 
-The Linux suite runs as four jobs side by side, `cli-units`, `print`, `cli-root` and `rest`, so that "CI Gate" answers sooner. Each runs its part of the first command of the Linux suite above, with 16 test threads, and `rest` also runs the tests of the tools. To run what one job runs from that command (needs Node.js):
+The Linux suite runs as four jobs side by side, so that "CI Gate" answers sooner. Each job runs a part of the tests of the root, `stream-json`, `background`, `cli-root` or `rest`, and `rest` also runs the tests of the tools. [The Windows suite](#the-windows-and-macos-suites) is divided in the same way, and the macOS suite into two jobs of two parts each. To run one part on the system you work on (needs Node.js):
 
 ```bash
-RUST_TEST_THREADS=16 node tools/ci/linux-suite.mjs <part>   # arguments after the part go to cargo test
+node tools/ci/suite.mjs <part>   # arguments after the part go to cargo test
 ```
 
-`tools/ci/linux-suite.mjs` says which programs each part runs. A new test program needs no entry there: `rest` runs what no other part names. A test must pass with other tests running beside it.
+`tools/ci/suite.mjs` says which programs each part runs. A new test program needs no entry there: `rest` runs what no other part names. A test must pass with other tests running beside it: the Linux suite runs 16 at once (`RUST_TEST_THREADS=16`), the other two as many as the runner has processors.
 
 Clippy checks the code of the system that it builds for. The commands for the Windows code need `rustup target add x86_64-pc-windows-gnu` and a MinGW-w64 compiler with nasm; on Ubuntu these are the packages `gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm`. `--all-targets` turns the engine's feature `testing` on, so only the command without it compiles what the shipped build alone has. CI adds `--keep-going`, so that one run names more faults, and checks the cli alone (`-p ryuzi --no-deps`) when a command for the root fails.
 
@@ -88,15 +88,15 @@ Use `expect`, never `allow`: once the function is at 25 or less, Clippy says tha
 
 ### The Windows and macOS suites
 
-A pull request does not run these two suites by itself: while the repository is private, its minutes do not cover them. Start them for a branch on the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or with the GitHub CLI:
+The repository variable `CI_ALL_SYSTEMS` says which of these two suites a pull request runs beside the Linux suite: `true` for both, `windows` or `macos` for that one, and neither with any other value. "CI Gate" needs each suite that runs. A fork's pull request runs both whenever it runs the Linux suite. To start them for a branch, use the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or the GitHub CLI:
 
 ```bash
 gh workflow run ci.yml --ref <branch> -f systems=windows   # or macos, or both
 ```
 
-GitHub offers this once the workflow with this input is on `main`, and the branch has to hold that workflow too. The run has only the chosen suites and "CI Gate". Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
+The run has only the chosen suites and "CI Gate". A macOS job that GitHub cancels after about 15 minutes, with "The job was not acquired by Runner", got no runner: start it again. Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
 
-Code for macOS alone (`cfg(target_os = "macos")`) is compiled by no job of a pull request, so while the repository is private a branch that changes it needs a run with `systems=macos`. With the repository variable `CI_ALL_SYSTEMS` set to `true`, each pull request that runs the Linux suite runs both suites too, and "CI Gate" needs both. A fork's pull request into the public repository always does.
+Only the macOS suite compiles code for macOS alone (`cfg(target_os = "macos")`). A branch that changes such code needs a run with `systems=macos` when its pull request does not run that suite.
 
 ### The security checks
 
