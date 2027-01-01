@@ -2,7 +2,7 @@
 id: ci-security-pipeline/13
 type: task
 title: "Five faulty pull requests show both gates red on GitHub"
-status: ready-for-agent
+status: done
 blocked_by: [03, 11, 18]
 covers: [SC1, SC2, SC3]
 areas: [proof/gates]
