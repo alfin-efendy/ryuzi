@@ -1,0 +1,116 @@
+# Temporary: measures the causes of the last red Windows tests. Removed before the pull request.
+name: Probe
+on:
+  push:
+    branches: [fix/windows-suite]
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The first cmdlet of a PowerShell with an almost empty environment
+        shell: pwsh
+        run: |
+          $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          "PSModuleAnalysisCachePath=$env:PSModuleAnalysisCachePath"
+          function Measure-Child($sleep, $names) {
+            $start = [Diagnostics.ProcessStartInfo]::new($exe)
+            $start.Arguments = "-NoProfile -NoLogo -Command `"`$w=[Diagnostics.Stopwatch]::StartNew();$sleep;`$w.ElapsedMilliseconds`""
+            $start.UseShellExecute = $false
+            $start.RedirectStandardOutput = $true
+            $start.EnvironmentVariables.Clear()
+            foreach ($name in @('SystemRoot') + $names) { $start.EnvironmentVariables[$name] = [Environment]::GetEnvironmentVariable($name) }
+            "$sleep with SystemRoot $names : " + [Diagnostics.Process]::Start($start).StandardOutput.ReadToEnd().Trim() + ' ms'
+          }
+          foreach ($round in 1..2) {
+            Measure-Child 'Start-Sleep -Milliseconds 1' @()
+            Measure-Child '[Threading.Thread]::Sleep(1)' @()
+            Measure-Child 'Start-Sleep -Milliseconds 1' @('PSModuleAnalysisCachePath')
+            Measure-Child 'Start-Sleep -Milliseconds 1' @('LOCALAPPDATA', 'USERPROFILE')
+            Measure-Child 'Start-Sleep -Milliseconds 1' @('PSModulePath')
+          }
+      - name: CMake in build folders of growing length
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cmake --version
+          (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled
+          $src = 'D:\p\src'; New-Item -ItemType Directory -Force $src | Out-Null
+          Set-Content "$src\CMakeLists.txt" "cmake_minimum_required(VERSION 3.22)`nproject(probe NONE)`nenable_language(C)"
+          $plain = "$pwd\tools\cmake\no-asm-toolchain.cmake"
+          $odd = "$pwd\apps\cli\../../tools/cmake/no-asm-toolchain.cmake"
+          function Try-Build($length, $toolchain, $what) {
+            $build = 'D:\p\'; while ($build.Length -lt $length) { $build += if (($build.Length % 30) -eq 29 -and $build.Length -lt $length - 1) { '\' } else { 'b' } }
+            $out = cmake $src -B $build -G 'Visual Studio 18 2026' -Thost=x64 -Ax64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" 2>&1
+            "length $($build.Length), $what : exit $LASTEXITCODE"
+            if ($LASTEXITCODE) { $out | Select-Object -Last 12; Get-Content "$build\CMakeFiles\CMakeConfigureLog.yaml" -ErrorAction Ignore | Select-Object -Last 25 }
+          }
+          Try-Build 60 $plain 'plain toolchain path'
+          Try-Build 60 $odd 'the test''s toolchain path'
+          foreach ($length in 80, 90, 100, 105, 110, 115, 120, 125, 130) { Try-Build $length $plain 'plain toolchain path' }
+      - name: The mock's own tests, 30 times with the code before and after the repair
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          git fetch --quiet --depth 1 origin 177a1f218bd5fa10d2fbd06f0f752016231a2152
+          foreach ($side in 'FETCH_HEAD', 'HEAD') {
+            git checkout --quiet $side -- tools/mock-provider
+            $red = 0
+            foreach ($n in 1..30) {
+              $out = cargo test --quiet --locked --manifest-path tools/mock-provider/Cargo.toml 2>&1
+              if ($LASTEXITCODE) { $red++; $out | Select-String 'panicked|orderly|FAILED|error' -Context 0, 1 | Select-Object -First 6 }
+            }
+            "### mock-provider of ${side}: $red of 30 runs red"
+          }
+          git checkout --quiet HEAD -- tools/mock-provider
+      - name: Tests of conpty-capture, twice
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          rustup toolchain install
+          cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
+          $first = $LASTEXITCODE
+          cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
+          exit $first + $LASTEXITCODE
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: The tests one by one
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          function Run($what, $times, $words) {
+            foreach ($n in 1..$times) { & ./tools/test/test.ps1 @words; "### $what, run ${n}: exit $LASTEXITCODE" }
+          }
+          git checkout 177a1f218bd5fa10d2fbd06f0f752016231a2152 -- tools/mock-provider
+          Run 'late client, mock before the repair' 2 @('-p', 'ryuzi', '--test', 'stream_json', '--', 'a_late_client')
+          git checkout HEAD -- tools/mock-provider
+          Run 'late client, mock repaired' 3 @('-p', 'ryuzi', '--test', 'stream_json', '--', 'a_late_client')
+          Run 'cut after the status line' 2 @('-p', 'ryuzi', '--test', 'stream_json', '--', 'a_cut_after_the_status_line')
+          Run 'sub-agent without isolation' 5 @('-p', 'ryuzi', '--test', 'background', '--', 'a_sub_agent_cannot_write')
+          Run 'bash shapes and signals' 1 @('-p', 'ryuzi', '--test', 'tool_loop', '--', 'print_bash_shapes', 'print_bash_unrelated_rules', 'print_bash_ended_by_a_signal')
+          Run 'refused clone' 1 @('-p', 'ryuzi', '--test', 'plugin_marketplaces', '--', 'a_refused_sign_in')
+          Run 'copy without git metadata' 1 @('-p', 'ryuzi', '--test', 'cli_root', '--', 'version_verbose_without')
+          exit 0
