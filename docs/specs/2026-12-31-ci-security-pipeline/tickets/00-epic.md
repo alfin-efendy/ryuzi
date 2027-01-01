@@ -3,10 +3,10 @@ id: ci-security-pipeline/00
 type: epic
 title: "CI and security pipeline on GitHub Actions"
 status: in-progress
-approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:a1151190e31c6e664a33ffc8e1e55c70e553182917d9adc31b2837132132ba46"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:aa7ec4b0dc7658f39451da69b077e9979b3d38a0963ea5330df3bd21163ec5fa"
 spec: docs/specs/2026-12-31-ci-security-pipeline/spec.md
-spec_digest: "sha256:8c20d17c46c6d6c62ad53dd66a882c4556bfc50830c68a1419d856044d96e5a3"
+spec_digest: "sha256:326a5e0d76f5ba8244d6161317fa699cc150f48a7211dd1c0dcc54ad563ff802"
 method: flow
 tracker: local
 tracker_container: ""
@@ -124,7 +124,7 @@ Today the repository has no workflow, so every check depends on somebody running
 - 04 and 08 decide what may reach `main` and what a workflow may do with the repository: risk high, and a person reviews each of them.
 - 14 deletes three secrets that cannot be read back: risk high. The owner says for each that it may go.
 - 13, 14, 15 and 16 change things on GitHub. An agent prepares them, and the owner carries them out or agrees to each step. 15 also needs the work of this set on `main`.
-- 16 stays `draft`. It waits until the repository is public, which a later spec settles, and until the Windows and macOS suites passed once.
+- 16 stays `draft`. It waits until the tests of R24 are repaired, and for AC5 until GitHub has enough macOS runners.
 - Agent's call: the CI tickets 04 to 07 follow one another, and so do the Security tickets 08 to 11, because each changes the same workflow file.
 - Agent's call: 17 and 18 were added on 2026-12-31, while the first tickets were being built. 17 follows 11, so that the workflow files are complete, and 18 follows 17, because both change `ci.yml`.
 - Agent's call: the names of the jobs and of the environment variable that the gate reads are fixed in 04 and 08, because the later tickets build on them.
