@@ -4,7 +4,7 @@
 //! no result yet drawn as running (fixtures/background/subagent-view-activity-120x40.json and
 //! teammate-view-tools-120x40.json).
 
-use super::super::view::Laid;
+use super::super::view::{Laid, Revision};
 use super::background::SaidBy;
 use super::running::Calls;
 use super::*;
@@ -294,7 +294,7 @@ pub(super) struct Viewed {
     resting: bool,
     /// Counts the rebuilds, so that the screen is drawn again.
     revision: u64,
-    entries: Vec<Entry>,
+    entries: Entries,
     calls: Calls,
     since: Option<Instant>,
 }
@@ -430,7 +430,7 @@ impl Conversation {
         if (&old.id, old.records, old.resting) == (id, records, resting) {
             return false;
         }
-        let mut entries = Vec::new();
+        let mut entries = Entries::default();
         // The records of a teammate and of an observer hold what started each of its Turns
         // (observer-120x40.json, view-report).
         if !mate && !watcher {
@@ -441,9 +441,9 @@ impl Conversation {
         }
         let mut calls = Calls::default();
         if let Some(said) = &said {
-            let mut rows;
+            let rows;
             (rows, calls) = self.said_so_far(said, mate, !resting);
-            entries.append(&mut rows);
+            entries.extend(rows);
         }
         // The report is the last reply, which is drawn already; what was added to it is not.
         let last = said.as_ref().map_or_else(String::new, |s| s.last_reply());
@@ -525,7 +525,7 @@ impl Conversation {
         }
         let (entries, calls) = self.said_so_far(&said, mate, true);
         self.agents.viewed = Viewed {
-            entries,
+            entries: entries.into(),
             calls,
             since: Some(since),
             ..Viewed::default()
@@ -557,6 +557,10 @@ impl Conversation {
     /// The viewed agent's entries, without the last where the running call's rows count it.
     pub(in super::super) fn agent_entries(&self, counted: bool) -> &[Entry] {
         self.agents.viewed.entries(counted)
+    }
+
+    pub(in super::super) fn agent_entries_revision(&self) -> Revision {
+        self.agents.viewed.entries.revision()
     }
 
     /// The spinner row of the viewed agent at `now` and the tip row under it, while it works: the

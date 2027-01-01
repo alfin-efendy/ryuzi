@@ -484,12 +484,12 @@ fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
     };
     let clear = "  enter to view · x to clear";
     let stop = "  enter to view · x to stop";
-    let mut transcript = vec![Entry::Workflow {
+    let mut transcript = Entries::from(vec![Entry::Workflow {
         title: "Workflow(a)".into(),
         detail: "Workflow(a)".into(),
         task: Some("w2".into()),
         result: Vec::new(),
-    }];
+    }]);
 
     // The second of three: the next one takes its place.
     assert!(press(&mut conversation, Key::Down));
@@ -499,6 +499,9 @@ fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
     let left = runs(&["done-run", ">going-run"]);
     assert_eq!(shown(&conversation), (stop.to_owned(), left.clone()));
     conversation.workflows.refresh(now, &mut transcript);
+    let revision = transcript.revision();
+    conversation.workflows.refresh(now, &mut transcript);
+    assert_eq!(transcript.revision(), revision, "nothing changed");
     assert_eq!(
         rows_of(transcript.remove(0)),
         ["/workflows to view dynamic workflow runs"]
@@ -549,23 +552,23 @@ fn the_row_after_one_that_left_is_selected() {
 
     assert!(runs.close_selected().is_some());
     let later = Instant::now() + KEPT;
-    runs.refresh(later, &mut []);
+    runs.refresh(later, &mut Entries::default());
     assert_eq!(row(&runs), selected(1, "w2"), "its agents still end");
     assert!(runs.deadline(later).is_some_and(|at| at > later));
     watches[1].exit();
-    runs.refresh(later, &mut []);
+    runs.refresh(later, &mut Entries::default());
     assert_eq!(row(&runs), selected(1, "w3"));
 
     assert!(runs.close_selected().is_some());
     watches[2].exit();
     let later = Instant::now() + KEPT;
-    runs.refresh(later, &mut []);
+    runs.refresh(later, &mut Entries::default());
     assert_eq!(row(&runs), selected(0, "w1"));
 
     assert!(runs.close_selected().is_some());
     watches[0].exit();
     let later = Instant::now() + KEPT;
-    runs.refresh(later, &mut []);
+    runs.refresh(later, &mut Entries::default());
     assert_eq!(row(&runs), None);
     assert_eq!(runs.deadline(later), None);
 }

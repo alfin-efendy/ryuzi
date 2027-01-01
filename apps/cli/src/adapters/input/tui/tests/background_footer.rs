@@ -541,6 +541,22 @@ fn the_completion_row_counts_down_the_shells() {
     assert_eq!(tails(&shell.screen()), [None]);
 }
 
+/// What runs is counted at every poll and frame: only a count that changed has the transcript laid
+/// out again.
+#[test]
+fn an_unchanged_count_keeps_the_layout() {
+    let mut boot = Boot::default();
+    let (mut shell, ..) = replay(&mut boot, TWO);
+    shell.screen();
+    let layouts = view::LAYOUTS.get();
+    for letter in "abc".chars() {
+        shell.key(Key::Char(letter));
+        shell.tick(Instant::now());
+        assert_eq!(tails(&shell.screen()), [Some("2 shells")]);
+    }
+    assert_eq!(view::LAYOUTS.get() - layouts, 0);
+}
+
 /// Only a completion row that nothing follows counts what runs: a later prompt takes the count
 /// from it (shell-turn-footer-120x40.json, turn-running), a prompt taken back gives it back, and
 /// the later Turn's own row counts the shell that an earlier Turn started (idle-draft;
@@ -678,6 +694,12 @@ fn a_running_shell_mode_command_leaves_the_count() {
             let rows = shown(&mut shell);
             assert_eq!(tails(&rows), [Some("1 shell")], "classic {classic}");
             assert_eq!(typed(&rows), 1);
+            // Polled within the same second its row stays, and with it the layout.
+            let now = Instant::now();
+            shell.tick(now);
+            let revision = shell.transcript.revision();
+            shell.tick(now);
+            assert_eq!(shell.transcript.revision(), revision, "classic {classic}");
             if runs == 2 {
                 shell.key(Key::Esc);
                 shell.wait(|shell| !shell.conversation.busy());

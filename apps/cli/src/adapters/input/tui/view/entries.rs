@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::ops::{Bound, Deref, DerefMut, RangeBounds};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{joined_parts, Entry};
 
@@ -15,9 +16,28 @@ pub struct Entries {
     printed: Cell<usize>,
     /// The parts that had joined the last printed entry when it was printed ([`joined_parts`]).
     joined: Cell<usize>,
+    revision: Revision,
+}
+
+/// Names what a transcript holds: where two transcripts, or one at two times, have the same
+/// revision, they have the same entries. The layout of a long one is kept by it, as comparing its
+/// entries would take most of a frame's time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Revision(u64);
+
+impl Revision {
+    /// One that no transcript had before. The default one is that of no entries.
+    fn next() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed) + 1)
+    }
 }
 
 impl Entries {
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+
     /// How many entries, from the first on, are printed. The other renderers print none.
     pub fn printed(&self) -> usize {
         self.printed.get()
@@ -36,7 +56,7 @@ impl Entries {
     }
 
     pub fn push(&mut self, entry: Entry) {
-        self.entries.push(entry);
+        self.extend([entry]);
     }
 
     pub fn pop(&mut self) -> Option<Entry> {
@@ -78,8 +98,12 @@ impl Entries {
             Bound::Excluded(at) => *at,
             Bound::Unbounded => self.len(),
         };
-        let below = self.len() - end;
-        let removed = self.entries.splice(start..end, with).collect();
+        let before = self.len();
+        let below = before - end;
+        let removed: Vec<_> = self.entries.splice(start..end, with).collect();
+        if !removed.is_empty() || self.len() != before {
+            self.revision = Revision::next();
+        }
         let printed = self.printed();
         if printed > end {
             // The printed entries below the range stay the last ones.
@@ -100,15 +124,22 @@ impl Deref for Entries {
     }
 }
 
+/// Whoever takes them so may change them, which has the transcript laid out again: what looks at
+/// every frame or poll whether there is something to change looks without.
 impl DerefMut for Entries {
     fn deref_mut(&mut self) -> &mut [Entry] {
+        self.revision = Revision::next();
         &mut self.entries
     }
 }
 
 impl Extend<Entry> for Entries {
     fn extend<T: IntoIterator<Item = Entry>>(&mut self, entries: T) {
+        let before = self.len();
         self.entries.extend(entries);
+        if self.len() != before {
+            self.revision = Revision::next();
+        }
     }
 }
 
@@ -116,6 +147,7 @@ impl From<Vec<Entry>> for Entries {
     fn from(entries: Vec<Entry>) -> Self {
         Self {
             entries,
+            revision: Revision::next(),
             ..Self::default()
         }
     }
@@ -166,6 +198,47 @@ mod tests {
 
     fn left(entries: &Entries) -> &[Entry] {
         &entries[entries.printed()..]
+    }
+
+    /// Each change of the entries gives a revision that none had before, and nothing else gives
+    /// one: a layout is kept as long as the revision stays.
+    #[test]
+    fn the_revision_follows_the_entries() {
+        type Case = (&'static str, bool, fn(&mut Entries));
+        let cases: [Case; 14] = [
+            ("push", true, |e| e.push(row("x"))),
+            ("pop", true, |e| drop(e.pop())),
+            ("insert", true, |e| e.insert(0, row("x"))),
+            ("remove", true, |e| drop(e.remove(0))),
+            ("truncate", true, |e| e.truncate(1)),
+            ("clear", true, Entries::clear),
+            ("splice", true, |e| drop(e.splice(..1, [row("x")]))),
+            ("extend", true, |e| e.extend([row("x")])),
+            ("one replaced", true, |e| e[1] = row("x")),
+            ("the last changed", true, |e| {
+                *e.last_mut().unwrap() = row("x");
+            }),
+            ("extend by none", false, |e| e.extend([])),
+            ("truncate to more", false, |e| e.truncate(9)),
+            ("read", false, |e| {
+                assert!(e.iter().len() == 5 && e.last() == Some(&row("e")) && e[0] == row("a"));
+            }),
+            ("printed", false, |e| e.print_to(5)),
+        ];
+        assert_eq!(Entries::default().revision(), Entries::default().revision());
+        for (name, changes, change) in cases {
+            let mut entries = printed();
+            let (before, copy) = (entries.revision(), entries.clone());
+            assert_ne!(before, Entries::default().revision());
+            change(&mut entries);
+            assert_eq!(entries.revision() != before, changes, "{name}");
+            assert_eq!(copy.revision(), before, "{name}: of the copy");
+            let other = copy.clone();
+            let mut copy = copy;
+            change(&mut copy);
+            assert_eq!(other.revision() != copy.revision(), changes, "{name}");
+            assert_eq!(copy.revision() != entries.revision(), changes, "{name}");
+        }
     }
 
     /// Whatever leaves the printed entries takes none of the others with it, and nothing printed

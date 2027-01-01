@@ -39,7 +39,7 @@ use crate::application::tools::team::Part;
 use crate::domain::cross_session;
 use crate::domain::working_diff::Edited;
 use crate::domain::workspace::{SettingsError, TrustRoot};
-pub(super) use entries::Entries;
+pub(super) use entries::{Entries, Revision};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
 pub use shell_change::ShellChange;
@@ -2398,7 +2398,7 @@ pub struct Frame<'a> {
     /// transcript draws them, with a blank row under them.
     pub(super) opened: Vec<usize>,
     pub(super) hover: Hover,
-    pub(super) layout: Option<&'a LayoutCache>,
+    pub(super) layout: Option<KeptLayout<'a>>,
     /// The panel of /diff, which stands above the composer with a blank row after it.
     pub(super) diff: Option<super::diff_panel::Boxed>,
     /// How many of the screen's cells, on its right, the changes beside the transcript take, and
@@ -3117,9 +3117,17 @@ impl<Inputs: PartialEq, Rows: Clone> LaidTexts<Inputs, Rows> {
     }
 }
 
+/// The last layout and the revision of the entries `transcript` starts: by it and their count the
+/// layout still holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct KeptLayout<'a> {
+    pub(super) cache: &'a LayoutCache,
+    pub(super) entries: Revision,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct CachedLayout {
-    entries: Vec<Entry>,
+    entries: (Revision, usize),
     inputs: LayoutInputs,
     above: Rc<Above>,
 }
@@ -3183,9 +3191,10 @@ impl Frame<'_> {
     fn kept_above(&self, width: usize) -> Rc<Above> {
         let width = self.column(width);
         let reveal = hidden::shown();
-        let Some(cache) = self.layout else {
+        let Some(KeptLayout { cache, entries }) = self.layout else {
             return Rc::new(self.above_with(width, reveal, false));
         };
+        let entries = (entries, self.transcript.len());
         let inputs = LayoutInputs {
             width,
             prose: MAX_PROSE_WIDTH.get(),
@@ -3217,7 +3226,7 @@ impl Frame<'_> {
             tip: self.tip.is_some(),
         };
         if let Some(last) = cache.last.borrow().as_ref() {
-            if last.inputs == inputs && last.entries == self.transcript {
+            if last.entries == entries && last.inputs == inputs {
                 return Rc::clone(&last.above);
             }
         }
@@ -3229,7 +3238,7 @@ impl Frame<'_> {
         cache.submitted.borrow_mut().end();
         cache.slash_prompts.borrow_mut().end();
         cache.last.replace(Some(CachedLayout {
-            entries: self.transcript.to_vec(),
+            entries,
             inputs,
             above: Rc::clone(&above),
         }));
@@ -3443,7 +3452,7 @@ impl Frame<'_> {
                             markdown::layout(text, width, prose, struck, code, tables)
                         };
                         match self.layout {
-                            Some(cache) => {
+                            Some(KeptLayout { cache, .. }) => {
                                 let inputs = (width, prose, struck, code);
                                 cache.replies.borrow_mut().rows(inputs, text, rows)
                             }
@@ -3511,6 +3520,7 @@ impl Frame<'_> {
                         Entry::FileChange { rows, .. } => results::joined_errors(rows).len(),
                         _ => 0,
                     };
+                    let cache = self.layout.map(|kept| kept.cache);
                     let lay = |entry: &Entry| {
                         // Only the classic detailed transcript names a group's Task calls.
                         // Only the classic transcript names the key that shows a diff's rest.
@@ -3527,7 +3537,7 @@ impl Frame<'_> {
                             Entry::Submitted { line, result }
                             | Entry::SlashPrompt { line, result } => {
                                 let command = matches!(entry, Entry::Submitted { .. });
-                                let echo = echoed(line, command, width, self.layout);
+                                let echo = echoed(line, command, width, cache);
                                 submitted_rows(&echo, line, result, width)
                             }
                             _ => entry.laid_held(width, verbose, named, alone),
@@ -3545,8 +3555,7 @@ impl Frame<'_> {
                     };
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
                         let laid = lay(entry);
-                        let mut entry_roles =
-                            entry_roles(entry, laid.rows.len(), width, self.layout);
+                        let mut entry_roles = entry_roles(entry, laid.rows.len(), width, cache);
                         match entry {
                             Entry::PeerMessage { .. } if verbose => {
                                 entry_roles.fill(Role::Plain);
