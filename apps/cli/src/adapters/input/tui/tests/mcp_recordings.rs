@@ -481,10 +481,12 @@ fn http_servers_of_every_scope_start_in_the_shell() {
 #[test]
 fn a_saved_http_server_that_refuses_the_connection_leaves_a_notice() {
     let scratch = Scratch::new("http-refused");
-    // The client's port of an open connection: nothing listens on it, and no other test gets it.
+    // The server's port of an open connection: nothing listens on it, and no other test gets it.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let url = format!("http://{}/mcp", client.local_addr().unwrap());
+    let _client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    drop(listener);
+    let url = format!("http://{}/mcp", server.local_addr().unwrap());
     let scopes = [
         json!({"gone":{"type":"http","url":url}}),
         json!({}),
