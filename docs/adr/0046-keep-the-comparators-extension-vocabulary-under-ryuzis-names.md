@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity, with identity substitution by [ADR 0003](0003-substitute-identity-in-root-help.md), [ADR 0004](0004-own-profile-and-environment-namespace.md), [ADR 0005](0005-project-settings-under-ryuzi-directory.md) and [ADR 0037](0037-keep-protocol-keys-and-substitute-product-values.md). Deliberate difference for a timed-out hook's process tree and for the vendor-hosted marketplace.
 - Deviates from reference: yes: a timed-out hook's whole process tree is ended, and no vendor-hosted marketplace is used
-- Spec: f10/R2; f10/R69; f11/R6
+- Spec: f10/R2; f10/R52; f10/R69; f11/R6
 - Amends: 0004, 0037
 - Amended by: none
 - Superseded by: none
@@ -52,6 +52,8 @@ Rationale: hook scripts, plugin manifests and marketplaces written for the compa
 - **A sub-agent's rounds** run PostToolUse only after a successful Bash call (static reading, not measured).
 
 Evidence: `tests/fixtures/extensions/posttooluse-other-tools-print.json` and `tests/fixtures/extensions/posttooluse-two-tool-calls-print.json`, replayed by `apps/cli/tests/print/post_tool.rs`. Open: the recording keeps a hook's added context as two attachment records in the journal, where Ryuzi keeps one system message record; a first attempt at the recorded form lost a Session's saved permission mode on reopening and was withdrawn, and the recorded form needs a design for records first. PostToolUseFailure covers only a failed Bash call. The `tool_response` of a Grep in content or count mode and of an image Read is Ryuzi's own form, not recorded. The other tools and the other members of a command hook's answer are not measured.
+
+**Amended 2027-01-01 (`engines`).** A plugin's manifest can name the versions of its host in `engines`. The comparator reads the key `claude-code` and compares its range with its own version. Ryuzi reads the same key and compares the range with the parity version that the root spec names (product-parity/D50), not with Ryuzi's own version. Ryuzi's version is 0.1.0, so a range such as `>=2.1.320` would otherwise refuse plugins that the amendment of 2026-12-16 lets run unchanged. Every other key is ignored, as the comparator ignores it. Kind: parity.
 
 ## Options not chosen
 

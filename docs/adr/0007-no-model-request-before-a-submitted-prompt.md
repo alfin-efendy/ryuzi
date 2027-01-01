@@ -5,7 +5,7 @@
 - Decided by: under owner delegation
 - Kind: deliberate difference.
 - Deviates from reference: yes: no session-naming or other model request before an explicitly submitted prompt
-- Spec: f03/R8; f06/R16
+- Spec: f03/R8; f04/R25; f06/R16
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -28,6 +28,12 @@ Rationale: the acceptance spec says an unsubmitted prompt is never permission fo
 
 The title request still goes only after a submitted prompt and only to the Provider the Turn used.
 
+**Amended 2027-01-01 (the check of `/model <id>`).** The user who submits `/model <id>` asks for that Model, so the comparator's check of the ID is a command whose purpose is a request, as `/compact` is. Ryuzi sends it, under these limits:
+- It is one request with an output limit of one token and the text `Hi`. It carries nothing of the conversation.
+- It goes only to the Active Model's Provider, and only for an ID of that Provider.
+- It is not sent where the Provider's wire takes no limit of one token, or where the Session has no Active Model. The command then works as it does without a check.
+- The picker, an alias and a Combo send none.
+
 ## Options not chosen
 
 None recorded.
@@ -38,7 +44,7 @@ None recorded.
 - The title helper obeys the design's history dispatch rule. After a protected selection, it cannot be sent before the first prompt's dispatch.
 - Where a Provider has no configured helper model, a fixture's request count differs from Ryuzi's by the title request.
 - No helper request goes to a Provider other than the Active Model's.
-- Commands whose purpose is a request are outside this decision: `/compact`'s model request and `/context`'s token counting are sent when the user submits the command ([ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md)).
+- Commands whose purpose is a request are outside this decision: `/compact`'s model request and `/context`'s token counting are sent when the user submits the command ([ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md)). The check of `/model <id>` is one of them, under the limits of the amendment of 2027-01-01.
 
 ## Evidence
 
