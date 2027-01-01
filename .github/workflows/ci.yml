@@ -370,12 +370,13 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 120
     # As linux-suite, with one build cache for all parts: each of them needs nearly the same crates.
+    # With 16 threads at once, tests that wait for a program they started fail here by chance.
     strategy:
       fail-fast: false
       matrix:
         part: [cli-units, print, cli-root, rest]
     env:
-      RUST_TEST_THREADS: "16"
+      RUST_TEST_THREADS: "8"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -404,8 +405,11 @@ jobs:
           PART: ${{ matrix.part }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        # On a push to main the tests are only compiled.
+        # On a push to main the tests are only compiled. The first git in Git Bash finds its `sh` only
+        # through the PATH, and some tests give git a PATH without one. The git for other shells
+        # brings its own.
         run: |
+          PATH="/c/Program Files/Git/cmd:$PATH"
           flags=()
           if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
           node tools/ci/suite.mjs "$PART" "${flags[@]}"
