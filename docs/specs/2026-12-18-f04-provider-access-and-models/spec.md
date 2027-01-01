@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-22 by alfin-efendy"
-approved_digest: "sha256:cd11165d1889ab8b57a3d0da9003e4c5d4578988c219fc97732bbc49849134f6"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:217556f5d16362149737f19310765cd049c544c058970e4fa66927f3ae1eadbd"
 language: id
 published: []
 tickets: ""

@@ -4,8 +4,8 @@ spec_id: f06-sessions-and-history
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:921764b3e62fb5ce5a6e232e1a3c978b8c43dda34ce50024189212a8e04b15d4"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:88dbb70d2db5e9756c17f1199a18eaa0ec53e48e31e6d11ec97f9e0b9eb48d2b"
 language: id
 published: []
 tickets: ""

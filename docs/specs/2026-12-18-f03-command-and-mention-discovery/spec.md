@@ -4,8 +4,8 @@ spec_id: f03-command-and-mention-discovery
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:c06a191b416510f2315d7305cdc3f5359c85f4bb10d9eaf578005b966a002a61"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:56d67e88fbe7bc269bae46d0431157740a0e29e120110f06ebe8016b9f274c3d"
 language: id
 published: []
 tickets: ""

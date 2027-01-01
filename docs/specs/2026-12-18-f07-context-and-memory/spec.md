@@ -4,8 +4,8 @@ spec_id: f07-context-and-memory
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-25 by alfin-efendy (delegated to the orchestrator: R35 per renderer and tickets 35 to 38, 2026-12-25)"
-approved_digest: "sha256:ac7d0a6c0f1ab10541405d73b00880d23b5d81f94bea191e64f9f6ff0ad88076"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:1caabc243d40d13da7f2db2bec89c65a85cb8b4240f3fecdd5d67c635acfb365"
 language: id
 published: []
 tickets: ""

@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:6feaf1d05adeeadc89b2a12fb097c2db4178b55b8822272cb4acd4f1a6a3f80a"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:904e4ef03f8a782393c741b5afdbb5704b8d494f9e9f85de25e0c27dc06c63b1"
 language: id
 published: []
 tickets: ""

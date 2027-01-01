@@ -3,8 +3,8 @@ id: f15-distribution-and-support/00
 type: epic
 title: "Cut the open work of F15 Distribution and support into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:f8c260736101c1c9253b5b7dde00d670eb16bb85b8517de373086751d7971a9f"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:3de36b288f9e7d1c0c7888185f54d2a49452333bf1a40f78087ba4bf14531be5"
 spec_digest: "sha256:de311d1cbc1eaec02704375695417663fa64a6a71a2a60120b816010a3537d69"
 spec: docs/specs/2026-12-18-f15-distribution-and-support/spec.md
 method: flow

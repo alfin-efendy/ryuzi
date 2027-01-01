@@ -3,10 +3,10 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-20 by alfin-efendy (owner 2026-12-20: \"pecah saja tiketnya biar bisa pararel\"; key and account work split into tickets 44 and 45 by the orchestrator)"
-approved_digest: "sha256:e8ccbced48d834355acc8b69a45269b3701b0b78dadc3fbe8ccc2ef6cbe71f00"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:79086d0a7f087f5717031c86df5dacb5679821727e52e82e3210bd18e00f9406"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
-spec_digest: "sha256:c13a0a98d16c002b0490609c830bb032d0b222bde01f27c9b9639a4b988bd84e"
+spec_digest: "sha256:217556f5d16362149737f19310765cd049c544c058970e4fa66927f3ae1eadbd"
 method: flow
 tracker: local
 tracker_container: ""

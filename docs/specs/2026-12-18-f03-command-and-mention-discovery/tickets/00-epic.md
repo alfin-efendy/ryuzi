@@ -3,10 +3,10 @@ id: f03-command-and-mention-discovery/00
 type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:c006ba51f6f4b2a2c89d76f2bb1ce24e275aeba17a46a7439237b5bc3b2b3a8a"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:fd1eac067a64abcad9e6c53c2aa1602d0731f3bada8daf68e4902d667dc9f3e4"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md
-spec_digest: "sha256:c06a191b416510f2315d7305cdc3f5359c85f4bb10d9eaf578005b966a002a61"
+spec_digest: "sha256:56d67e88fbe7bc269bae46d0431157740a0e29e120110f06ebe8016b9f274c3d"
 method: flow
 tracker: local
 tracker_container: ""

@@ -4,8 +4,8 @@ spec_id: f10-extensions-and-hooks
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:a6924a67840b037471370448ecdfdd1f9860a07ffd8099fa525c636b73097ca8"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:c5ed8a05e07655aa798a3886db63be3c7f5e6a7d141d156592626709cd464d96"
 language: id
 published: []
 tickets: ""

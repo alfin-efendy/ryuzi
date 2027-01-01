@@ -3,8 +3,8 @@ id: f05-turns-and-streaming/00
 type: epic
 title: "Cut the open work of F05 Turns and streaming into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:2dfb68e613b34805ea2472282a6bd268a95218c8b2b6c16bc25a12590b0d1f1a"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:30f26d9f04a5b04357de328635ebc4092c1c6ee35f58c57202f8a0179e478a83"
 spec: docs/specs/2026-12-18-f05-turns-and-streaming/spec.md
 spec_digest: "sha256:5009f67b0c76faadcc8b5915931bf72e87e843f76a848bd90be754aaaa234b4c"
 method: flow
