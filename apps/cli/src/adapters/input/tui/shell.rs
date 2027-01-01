@@ -3737,7 +3737,7 @@ impl Shell<'_> {
             }
         }
         // A viewed sub-agent's conversation stands in the transcript's place.
-        let mut viewed_entries: (&[Entry], view::Revision) = Default::default();
+        let mut viewed_entries: (&[Entry], &[view::Revision]) = Default::default();
         let focus = !self.composer.classic && self.conversation.preferences.focus;
         let live = match focus
             && !self.conversation.detailed()
@@ -3842,7 +3842,7 @@ impl Shell<'_> {
                     }
                     group = Some(rows);
                 } else {
-                    viewed_entries = (entries, self.conversation.agent_entries_revision());
+                    viewed_entries = (entries, self.conversation.agent_entries_revisions());
                     group = running;
                 }
             }
@@ -3974,11 +3974,11 @@ impl Shell<'_> {
             };
             conversation::web_permission_text(&title, false).into_owned()
         });
-        let (transcript, entries) = if agent.is_some() {
+        let (transcript, revisions) = if agent.is_some() {
             viewed_entries
         } else {
             let drawn = &self.transcript[..self.drawn_entries()];
-            (drawn, self.transcript.revision())
+            (drawn, self.transcript.revisions())
         };
         let mut frame = Frame {
             workspace: &self.shown,
@@ -4027,7 +4027,7 @@ impl Shell<'_> {
             hover: shown.hover,
             layout: Some(view::KeptLayout {
                 cache: &self.expanded.layout,
-                entries,
+                entries: &revisions[..transcript.len()],
             }),
             diff: None,
             side: shown.side,

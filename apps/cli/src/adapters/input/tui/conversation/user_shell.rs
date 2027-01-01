@@ -129,7 +129,7 @@ impl Conversation {
                 if !matches!(shown, Some(Entry::Shell { result, .. }) if *result != rows) {
                     return false;
                 }
-                if let Entry::Shell { result, .. } = &mut transcript[shell.at] {
+                if let Some(Entry::Shell { result, .. }) = transcript.get_mut(shell.at) {
                     *result = rows;
                 }
                 return true;

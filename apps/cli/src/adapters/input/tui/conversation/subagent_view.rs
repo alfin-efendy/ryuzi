@@ -559,8 +559,9 @@ impl Conversation {
         self.agents.viewed.entries(counted)
     }
 
-    pub(in super::super) fn agent_entries_revision(&self) -> Revision {
-        self.agents.viewed.entries.revision()
+    /// The revisions of all the viewed agent's entries.
+    pub(in super::super) fn agent_entries_revisions(&self) -> &[Revision] {
+        self.agents.viewed.entries.revisions()
     }
 
     /// The spinner row of the viewed agent at `now` and the tip row under it, while it works: the

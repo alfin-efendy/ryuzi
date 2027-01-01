@@ -499,9 +499,9 @@ fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
     let left = runs(&["done-run", ">going-run"]);
     assert_eq!(shown(&conversation), (stop.to_owned(), left.clone()));
     conversation.workflows.refresh(now, &mut transcript);
-    let revision = transcript.revision();
+    let revisions = transcript.revisions().to_vec();
     conversation.workflows.refresh(now, &mut transcript);
-    assert_eq!(transcript.revision(), revision, "nothing changed");
+    assert_eq!(transcript.revisions(), revisions, "nothing changed");
     assert_eq!(
         rows_of(transcript.remove(0)),
         ["/workflows to view dynamic workflow runs"]

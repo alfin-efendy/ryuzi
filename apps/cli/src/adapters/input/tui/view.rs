@@ -1381,10 +1381,13 @@ fn echo_rows(line: &str, command: bool, width: usize) -> Laid {
     }
 }
 
+/// Where the texts of the entry being laid out are kept, and its index.
+type Keeping<'a> = Option<(&'a LayoutCache, usize)>;
+
 /// [`echo_rows`], those of the last layout where `layout` holds them.
-fn echoed(line: &str, command: bool, width: usize, layout: Option<&LayoutCache>) -> Rc<Laid> {
+fn echoed(line: &str, command: bool, width: usize, layout: Keeping<'_>) -> Rc<Laid> {
     let lay = || Rc::new(echo_rows(line, command, width));
-    let Some(layout) = layout else {
+    let Some((layout, index)) = layout else {
         return lay();
     };
     let echoes = match command {
@@ -1392,7 +1395,7 @@ fn echoed(line: &str, command: bool, width: usize, layout: Option<&LayoutCache>)
         false => &layout.slash_prompts,
     };
     let inputs = (width, super::glyphs::glyphs().pointer);
-    echoes.borrow_mut().rows(inputs, line, lay)
+    echoes.borrow_mut().rows(inputs, (index, line), lay)
 }
 
 /// A submitted `line`'s rows, `echo`, with those of its result.
@@ -1621,12 +1624,7 @@ fn peer_handle(name: &str) -> String {
 
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
 /// result's, a reply's first row, and the rows of tool calls and the completion row.
-fn entry_roles(
-    entry: &Entry,
-    count: usize,
-    width: usize,
-    layout: Option<&LayoutCache>,
-) -> Vec<Role> {
+fn entry_roles(entry: &Entry, count: usize, width: usize, layout: Keeping<'_>) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
         Entry::Submitted { line, .. }
@@ -1968,6 +1966,8 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
 thread_local! {
     #[cfg(test)]
     pub(super) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
+    pub(super) static ENTRY_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     #[cfg(test)]
     pub(super) static REPLY_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     #[cfg(test)]
@@ -3056,6 +3056,36 @@ impl Above {
         self.marks.truncate(row);
         self.own.truncate(row);
     }
+
+    /// Where an entry after these rows starts.
+    fn start(&self) -> Start {
+        Start {
+            row: self.rows.len(),
+            role: self.roles.last().copied(),
+            prompts: self.prompts.len(),
+            entry_ends: self.entry_ends.len(),
+        }
+    }
+
+    /// Takes the entries from the one that starts at `start` on away.
+    fn cut_entries(&mut self, start: Start) {
+        self.cut(start.row);
+        if let (Some(last), Some(role)) = (self.roles.last_mut(), start.role) {
+            *last = role;
+        }
+        self.prompts.truncate(start.prompts);
+        self.entry_ends.truncate(start.entry_ends);
+    }
+}
+
+/// What is above an entry: how many rows, prompts and entry ends, and what the last row was before
+/// the entry, which can be part of what a click opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Start {
+    row: usize,
+    role: Option<Role>,
+    prompts: usize,
+    entry_ends: usize,
 }
 
 /// The last fullscreen layout. Scroll, selection and hover only change which cells of it
@@ -3079,13 +3109,14 @@ type ReplyInputs = (usize, usize, bool, markdown::Code);
 /// What a submitted line's rows depend on besides its text: the width and the pointer.
 type EchoInputs = (usize, &'static str);
 
-/// The rows of the last layout's texts of one kind. A new entry has the whole transcript laid out
-/// again, and the Markdown of its replies and the wrapping of long prompts take most of that time.
+/// The rows of the last layout's texts of one kind. An entry that changes has those after it laid
+/// out again, and the Markdown of replies and the wrapping of long prompts take most of that time.
 #[derive(Debug, PartialEq, Eq)]
 struct LaidTexts<Inputs, Rows> {
     /// What the rows depend on besides the text.
     inputs: Option<Inputs>,
-    rows: HashMap<String, Rows>,
+    /// Of each text the first entry that has it, and its rows.
+    rows: HashMap<String, (usize, Rows)>,
     /// Those of the layout before, which the running one takes from.
     before: HashMap<String, Rows>,
 }
@@ -3101,12 +3132,20 @@ impl<Inputs, Rows> Default for LaidTexts<Inputs, Rows> {
 }
 
 impl<Inputs: PartialEq, Rows: Clone> LaidTexts<Inputs, Rows> {
-    fn start(&mut self) {
-        self.before = std::mem::take(&mut self.rows);
+    /// The entries from `index` on are laid out again.
+    fn start(&mut self, index: usize) {
+        let again = self.rows.extract_if(|_, (first, _)| *first >= index);
+        self.before = again.map(|(text, (_, rows))| (text, rows)).collect();
     }
 
-    /// The rows of `text` with `inputs`, from `lay` where none are held.
-    fn rows(&mut self, inputs: Inputs, text: &str, lay: impl FnOnce() -> Rows) -> Rows {
+    /// The rows of `text`, which the entry `index` has, with `inputs`, from `lay` where none are
+    /// held.
+    fn rows(
+        &mut self,
+        inputs: Inputs,
+        (index, text): (usize, &str),
+        lay: impl FnOnce() -> Rows,
+    ) -> Rows {
         let inputs = Some(inputs);
         if self.inputs != inputs {
             *self = Self {
@@ -3114,11 +3153,11 @@ impl<Inputs: PartialEq, Rows: Clone> LaidTexts<Inputs, Rows> {
                 ..Self::default()
             };
         }
-        if let Some(rows) = self.rows.get(text) {
+        if let Some((_, rows)) = self.rows.get(text) {
             return rows.clone();
         }
         let rows = self.before.remove(text).unwrap_or_else(lay);
-        self.rows.insert(text.to_owned(), rows.clone());
+        self.rows.insert(text.to_owned(), (index, rows.clone()));
         rows
     }
 
@@ -3128,23 +3167,32 @@ impl<Inputs: PartialEq, Rows: Clone> LaidTexts<Inputs, Rows> {
     }
 }
 
-/// The last layout and the revision of the entries `transcript` starts: by it and their count the
-/// layout still holds.
+/// The last layout and the revision of each entry of `transcript`: as far as those are the same,
+/// the layout still holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct KeptLayout<'a> {
     pub(super) cache: &'a LayoutCache,
-    pub(super) entries: Revision,
+    pub(super) entries: &'a [Revision],
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct CachedLayout {
-    entries: (Revision, usize),
     inputs: LayoutInputs,
-    under: Under,
     above: Rc<Above>,
-    /// Where the entries end: how many rows they and what is above them take, and what the
-    /// summary that the running Turn may still add to counts.
-    end: (usize, Option<grouped::Counts>),
+    entries: Vec<Revision>,
+    places: Places,
+    /// None until they are laid out.
+    under: Option<Under>,
+}
+
+/// Where the entries of a layout stand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Places {
+    starts: Vec<Start>,
+    end: Start,
+    latest_shell: Option<usize>,
+    /// What the summary that the running Turn may still add to counts.
+    calling: Option<grouped::Counts>,
 }
 
 /// What stands under the entries. While a call runs it changes several times a second, and the
@@ -3181,6 +3229,24 @@ struct LayoutInputs {
     panel: bool,
 }
 
+impl Places {
+    /// Those of no entry yet under the rows `above`.
+    fn of_none(above: &Above) -> Self {
+        Self {
+            starts: Vec::new(),
+            end: above.start(),
+            latest_shell: None,
+            calling: None,
+        }
+    }
+
+    /// Takes the entries from `index` on away, also from `above`, where they stand.
+    fn cut(&mut self, above: &mut Above, index: usize) {
+        above.cut_entries(*self.starts.get(index).unwrap_or(&self.end));
+        self.starts.truncate(index);
+    }
+}
+
 impl Frame<'_> {
     /// The rows above the composer on a screen `width` cells wide: a blank row, the header, under
     /// what a teammate's view has over it (fixtures/background/teammate-view-tools-120x40.json), a
@@ -3198,6 +3264,7 @@ impl Frame<'_> {
     #[cfg(test)]
     fn assert_as_fresh(&self, above: &Above, width: usize) {
         let counts = (LAYOUTS.get(), REPLY_LAYOUTS.get(), ECHO_LAYOUTS.get());
+        let entries = ENTRY_LAYOUTS.get();
         let fresh = Frame {
             layout: None,
             ..self.clone()
@@ -3206,6 +3273,7 @@ impl Frame<'_> {
         LAYOUTS.set(counts.0);
         REPLY_LAYOUTS.set(counts.1);
         ECHO_LAYOUTS.set(counts.2);
+        ENTRY_LAYOUTS.set(entries);
         assert!(*above == fresh, "a kept layout is not the one made afresh");
     }
 
@@ -3216,7 +3284,6 @@ impl Frame<'_> {
         let Some(KeptLayout { cache, entries }) = self.layout else {
             return Rc::new(self.above_with(width, reveal, false));
         };
-        let entries = (entries, self.transcript.len());
         let under = Under {
             // Its mark blinks: the rest of a Turn keeps the layout.
             live: self.live.filter(|live| {
@@ -3250,59 +3317,79 @@ impl Frame<'_> {
             opened: self.opened.clone(),
             panel: self.panel.is_some(),
         };
-        if let Some(last) = cache.last.borrow_mut().as_mut() {
-            if last.entries == entries && last.inputs == inputs {
-                if last.under != under {
-                    // No one else holds the last layout: a frame gives it back once it is drawn.
-                    let above = Rc::make_mut(&mut last.above);
-                    above.cut(last.end.0);
-                    self.lay_under(above, last.end.1);
-                    last.under = under;
-                }
-                return Rc::clone(&last.above);
+        let last = cache.last.take().filter(|last| last.inputs == inputs);
+        let mut last = last.unwrap_or_else(|| {
+            let above = self.over_entries(width);
+            CachedLayout {
+                inputs,
+                entries: Vec::new(),
+                places: Places::of_none(&above),
+                above: Rc::new(above),
+                under: None,
             }
+        });
+        let same = self.still_laid(&last, entries);
+        let changed = last.under.is_none() || same < entries.len().max(last.entries.len());
+        if changed || last.under.as_ref() != Some(&under) {
+            // No one else holds the last layout: a frame gives it back once it is drawn.
+            let above = Rc::make_mut(&mut last.above);
+            above.cut(last.places.end.row);
+            if changed {
+                cache.replies.borrow_mut().start(same);
+                cache.submitted.borrow_mut().start(same);
+                cache.slash_prompts.borrow_mut().start(same);
+                last.places.cut(above, same);
+                self.lay_entries(above, &mut last.places, (width, reveal, false));
+                cache.replies.borrow_mut().end();
+                cache.submitted.borrow_mut().end();
+                cache.slash_prompts.borrow_mut().end();
+                last.entries.truncate(same);
+                last.entries.extend(&entries[same..]);
+            }
+            self.lay_under(above, last.places.calling);
+            last.under = Some(under);
         }
-        cache.replies.borrow_mut().start();
-        cache.submitted.borrow_mut().start();
-        cache.slash_prompts.borrow_mut().start();
-        let (mut above, calling) = self.entries_above(width, reveal, false);
-        let end = (above.rows.len(), calling);
-        self.lay_under(&mut above, calling);
-        let above = Rc::new(above);
-        cache.replies.borrow_mut().end();
-        cache.submitted.borrow_mut().end();
-        cache.slash_prompts.borrow_mut().end();
-        cache.last.replace(Some(CachedLayout {
-            entries,
-            inputs,
-            under,
-            above: Rc::clone(&above),
-            end,
-        }));
+        let above = Rc::clone(&last.above);
+        cache.last.replace(Some(last));
         above
+    }
+
+    /// How many of the first entries stand in this frame, whose entries have the revisions
+    /// `entries`, as they do in `last`.
+    fn still_laid(&self, last: &CachedLayout, entries: &[Revision]) -> usize {
+        let pairs = last.entries.iter().zip(entries);
+        let same = pairs.take_while(|(last, entry)| last == entry).count();
+        if same == entries.len().max(last.entries.len()) {
+            return same;
+        }
+        if self.focus || self.detailed {
+            // The summaries of the focus view and the labels of the detailed one go over entries.
+            return 0;
+        }
+        // A shell command before the last one shows less of its output.
+        let shells = [last.places.latest_shell, self.latest_shell()];
+        match shells[0] == shells[1] {
+            true => same,
+            false => shells.into_iter().flatten().fold(same, usize::min),
+        }
+    }
+
+    fn latest_shell(&self) -> Option<usize> {
+        let shell = |entry: &Entry| matches!(entry, Entry::Shell { .. });
+        self.transcript.iter().rposition(shell)
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
     fn above_with(&self, width: usize, reveal: bool, classic: bool) -> Above {
-        let (mut above, calling) = self.entries_above(width, reveal, classic);
-        self.lay_under(&mut above, calling);
+        let mut above = self.over_entries(width);
+        let mut places = Places::of_none(&above);
+        self.lay_entries(&mut above, &mut places, (width, reveal, classic));
+        self.lay_under(&mut above, places.calling);
         above
     }
 
-    /// The rows down to the last entry's, and what the summary that the running Turn may still
-    /// add to counts.
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "Builds all rows down to the last entry's in one pass, which keeps the rows, their roles, marks and copied cells in step."
-    )]
-    fn entries_above(
-        &self,
-        width: usize,
-        reveal: bool,
-        classic: bool,
-    ) -> (Above, Option<grouped::Counts>) {
-        #[cfg(test)]
-        LAYOUTS.set(LAYOUTS.get() + 1);
+    /// The rows over the first entry.
+    fn over_entries(&self, width: usize) -> Above {
         let mut above = vec![String::new()];
         let mut copying = Copying::default();
         if let Some(head) = self.head.as_ref().filter(|_| !self.detailed) {
@@ -3332,22 +3419,55 @@ impl Frame<'_> {
             self.detailed,
             width,
         ));
-        let mut prompts = Vec::new();
-        let mut entry_ends = Vec::new();
-        let mut marks: Vec<Vec<Marked>> = Vec::new();
-        let mut own = Vec::new();
+        roles.resize(above.len(), Role::Plain);
+        Above {
+            rows: above,
+            copying,
+            prompts: Vec::new(),
+            entry_ends: Vec::new(),
+            roles,
+            marks: Vec::new(),
+            own: Vec::new(),
+        }
+    }
+
+    /// Adds the entries after those of `places` to `laid`, where those stand, and to `places`.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Builds the rows of all entries in one pass, which keeps the rows, their roles, marks and copied cells in step."
+    )]
+    fn lay_entries(
+        &self,
+        laid: &mut Above,
+        places: &mut Places,
+        (width, reveal, classic): (usize, bool, bool),
+    ) {
+        #[cfg(test)]
+        LAYOUTS.set(LAYOUTS.get() + 1);
         let mut agent_label = None;
-        let latest_shell = self
-            .transcript
-            .iter()
-            .rposition(|e| matches!(e, Entry::Shell { .. }));
-        let mut entries = self.transcript.iter().enumerate().peekable();
+        let latest_shell = self.latest_shell();
+        let first = places.starts.len();
+        let mut entries = self.transcript.iter().enumerate().skip(first);
         let mut hidden = 0;
         // The entries of a focus summary a click opened: its first and its last.
         let mut shown_summary: Option<(usize, usize)> = None;
         // What the summary that the running Turn may still add to counts.
         let mut calling: Option<grouped::Counts> = None;
         while let Some((index, entry)) = entries.next() {
+            #[cfg(test)]
+            ENTRY_LAYOUTS.set(ENTRY_LAYOUTS.get() + 1);
+            laid.roles.resize(laid.rows.len(), Role::Plain);
+            // The entries a summary stands for start where it does.
+            places.starts.resize(index + 1, laid.start());
+            let Above {
+                rows: above,
+                copying,
+                prompts,
+                entry_ends,
+                roles,
+                marks,
+                own,
+            } = &mut *laid;
             let rendered;
             let in_summary = shown_summary.filter(|&(_, last)| index <= last);
             // The entry a summary row, not yet opened, stands for.
@@ -3417,7 +3537,6 @@ impl Frame<'_> {
             let raw = entry;
             let filtered = printable::entry(raw, printable::Place::Drawn { reveal });
             let entry = filtered.as_ref();
-            roles.resize(above.len(), Role::Plain);
             if matches!(
                 entry,
                 Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_)
@@ -3504,7 +3623,8 @@ impl Frame<'_> {
                         match self.layout {
                             Some(KeptLayout { cache, .. }) => {
                                 let inputs = (width, prose, struck, code);
-                                cache.replies.borrow_mut().rows(inputs, text, rows)
+                                let mut replies = cache.replies.borrow_mut();
+                                replies.rows(inputs, (index, text), rows)
                             }
                             None => rows(),
                         }
@@ -3570,7 +3690,7 @@ impl Frame<'_> {
                         Entry::FileChange { rows, .. } => results::joined_errors(rows).len(),
                         _ => 0,
                     };
-                    let cache = self.layout.map(|kept| kept.cache);
+                    let cache = self.layout.map(|kept| (kept.cache, index));
                     let lay = |entry: &Entry| {
                         // Only the classic detailed transcript names a group's Task calls.
                         // Only the classic transcript names the key that shows a diff's rest.
@@ -3712,17 +3832,11 @@ impl Frame<'_> {
                 entry_ends.push(above.len());
             }
         }
-        above.extend(agent_label);
-        let above = Above {
-            copying,
-            own,
-            rows: above,
-            prompts,
-            entry_ends,
-            roles,
-            marks,
-        };
-        (above, calling)
+        laid.rows.extend(agent_label);
+        laid.roles.resize(laid.rows.len(), Role::Plain);
+        places.end = laid.start();
+        places.latest_shell = latest_shell;
+        places.calling = calling;
     }
 
     /// Adds what stands under the entries of `above`: the summary that the running Turn may still

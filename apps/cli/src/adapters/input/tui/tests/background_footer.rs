@@ -697,9 +697,9 @@ fn a_running_shell_mode_command_leaves_the_count() {
             // Polled within the same second its row stays, and with it the layout.
             let now = Instant::now();
             shell.tick(now);
-            let revision = shell.transcript.revision();
+            let revisions = shell.transcript.revisions().to_vec();
             shell.tick(now);
-            assert_eq!(shell.transcript.revision(), revision, "classic {classic}");
+            assert_eq!(shell.transcript.revisions(), revisions, "classic {classic}");
             if runs == 2 {
                 shell.key(Key::Esc);
                 shell.wait(|shell| !shell.conversation.busy());
