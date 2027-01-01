@@ -3158,6 +3158,29 @@ impl Frame<'_> {
     /// and the running Turn's thinking group after one; the rows of submitted lines and each
     /// entry's exclusive end.
     fn above(&self, width: usize) -> Rc<Above> {
+        let above = self.kept_above(width);
+        #[cfg(test)]
+        self.assert_as_fresh(&above, width);
+        above
+    }
+
+    /// Every layout a test draws is the one the frame gives without any kept part.
+    #[cfg(test)]
+    fn assert_as_fresh(&self, above: &Above, width: usize) {
+        let counts = (LAYOUTS.get(), REPLY_LAYOUTS.get(), ECHO_LAYOUTS.get());
+        let fresh = Frame {
+            layout: None,
+            ..self.clone()
+        };
+        let fresh = fresh.above_with(self.column(width), hidden::shown(), false);
+        LAYOUTS.set(counts.0);
+        REPLY_LAYOUTS.set(counts.1);
+        ECHO_LAYOUTS.set(counts.2);
+        assert!(*above == fresh, "a kept layout is not the one made afresh");
+    }
+
+    /// [`Frame::above`], from the last layout as far as it still holds.
+    fn kept_above(&self, width: usize) -> Rc<Above> {
         let width = self.column(width);
         let reveal = hidden::shown();
         let Some(cache) = self.layout else {
