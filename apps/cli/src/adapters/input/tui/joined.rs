@@ -223,17 +223,6 @@ pub(super) fn erase<B: Backend>(terminal: &mut Terminal<B>) -> Result<(), B::Err
     Ok(())
 }
 
-/// [`erase`] for an inline viewport, which ends at the bottom of what is erased.
-pub(super) fn erase_inline<B: Backend>(terminal: &mut Terminal<B>) -> Result<(), B::Error> {
-    let origin = terminal.get_frame().area().as_position();
-    terminal.backend_mut().set_cursor_position(origin)?;
-    terminal
-        .backend_mut()
-        .clear_region(ClearType::AfterCursor)?;
-    terminal.swap_buffers();
-    Ok(())
-}
-
 impl<B: Backend<Error = io::Error>> Backend for Joined<B> {
     type Error = io::Error;
 
@@ -738,13 +727,11 @@ mod tests {
         let render = |frame: &mut ratatui::Frame| {
             frame.render_widget(Line::raw("a"), frame.area());
         };
-        for erase in [erase, erase_inline] {
-            terminal.draw(render).unwrap();
-            erase(&mut terminal).unwrap();
-            terminal.backend_mut().inner.written.clear();
-            terminal.draw(render).unwrap();
-            assert_eq!(terminal.backend().inner.written, [(0, 0, "a".to_owned())]);
-        }
+        terminal.draw(render).unwrap();
+        erase(&mut terminal).unwrap();
+        terminal.backend_mut().inner.written.clear();
+        terminal.draw(render).unwrap();
+        assert_eq!(terminal.backend().inner.written, [(0, 0, "a".to_owned())]);
         assert_eq!(terminal.backend().inner.cursor_queries, 0);
     }
 }

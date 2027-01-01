@@ -7,11 +7,10 @@ use std::time::Instant;
 
 use ratatui::backend::Backend;
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
-use ratatui::{Terminal, TerminalOptions, Viewport};
+use ratatui::widgets::{Paragraph, Widget};
 
 use super::composer::EXIT_WINDOW;
-use super::joined::erase_inline;
+use super::inline::Inline;
 use super::keys::{Input, Key};
 use super::shell::{backend, size};
 use super::terminal::{Console, Event};
@@ -216,24 +215,23 @@ pub(super) fn history_fits(rows: &[String], width: usize, available: usize) -> b
 pub(super) fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let width = usize::from(crossterm::terminal::size()?.0);
     let height = dialog.rows(width, 0, false).len() + 1;
-    let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
-    let mut terminal =
-        Terminal::with_options(backend().inline(console), TerminalOptions { viewport })?;
+    let height = u16::try_from(height).unwrap_or(u16::MAX);
+    let mut terminal = Inline::new(backend().inline(console), height)?;
     ask_on(console, dialog, &mut terminal)
 }
 
 pub(super) fn ask_on(
     console: &mut Console,
     dialog: &Dialog,
-    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
+    terminal: &mut Inline<impl Backend<Error = io::Error>>,
 ) -> io::Result<Answer> {
     let answer = if matches!(dialog, Dialog::Transfer(_)) {
         ask_transfer(console, dialog, terminal)?
     } else {
         ask_with(console, &Boot::default(), dialog, |rows| {
-            terminal.draw(|frame| {
+            terminal.draw(|area, buffer| {
                 let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
-                frame.render_widget(Paragraph::new(lines), frame.area());
+                Paragraph::new(lines).render(area, buffer);
             })?;
             Ok(())
         })?
@@ -242,11 +240,11 @@ pub(super) fn ask_on(
     console.dialog_interrupt = None;
     match answer {
         Answer::Proceed | Answer::Approve(_) | Answer::Mcp(_) | Answer::Erase(_) => {
-            erase_inline(terminal)?
+            terminal.erase()?
         }
         Answer::End(_) => {
-            let area = terminal.get_frame().area();
-            terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
+            let bottom = terminal.area().bottom().saturating_sub(1);
+            terminal.set_cursor_position((0, bottom).into())?;
         }
     }
     Ok(answer)
@@ -317,7 +315,7 @@ pub(super) fn ask_with(
 fn ask_transfer(
     console: &mut Console,
     dialog: &Dialog,
-    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
+    terminal: &mut Inline<impl Backend<Error = io::Error>>,
 ) -> io::Result<Answer> {
     let mut focus = dialog.first_focus();
     let mut drawn = None;
@@ -332,8 +330,7 @@ fn ask_transfer(
             let size = terminal.size()?;
             let rows = dialog.rows(usize::from(size.width), focus, armed.is_some());
             let previous = fits;
-            terminal.draw(|frame| {
-                let area = frame.area();
+            terminal.draw(|area, buffer| {
                 // Inline starts at the rule. Check the actual viewport,
                 // which may be shorter than the terminal.
                 fits = history_fits(
@@ -342,7 +339,7 @@ fn ask_transfer(
                     usize::from(area.height.saturating_sub(1)),
                 );
                 let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
-                frame.render_widget(Paragraph::new(lines), area);
+                Paragraph::new(lines).render(area, buffer);
             })?;
             if Some(size) != history_size || previous != fits {
                 console.history_frame()?;
@@ -362,7 +359,7 @@ fn ask_transfer(
             || Some(size) != history_size
             || matches!(event, Some(Event::Resize))
         {
-            erase_inline(terminal)?;
+            terminal.erase()?;
             history_size = None;
             drawn = None;
             if !matches!(&event, Some(Event::Input(input)) if input.cancels()) {

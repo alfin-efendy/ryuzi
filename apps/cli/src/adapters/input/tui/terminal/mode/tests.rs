@@ -2,6 +2,7 @@ use super::super::reader::decode_utf8;
 use super::super::reading::{console, Arrival, Read, Received};
 use super::super::*;
 use crate::adapters::input::tui::dialogs::{ask_on, ask_with, Answer, Dialog};
+use crate::adapters::input::tui::inline::Inline;
 use crate::adapters::input::tui::keys::{Input, Key, MouseAction, ESCAPE_HOLD};
 use crate::adapters::input::tui::shell::{Drawing, Screen, Shell};
 use crate::adapters::input::tui::{
@@ -13,7 +14,7 @@ use ratatui::{
     backend::{Backend, WindowSize},
     buffer::Cell,
     layout::{Position, Size},
-    Terminal, TerminalOptions, Viewport,
+    Terminal,
 };
 use std::rc::Rc;
 use std::time::Instant;
@@ -1074,7 +1075,7 @@ fn turn_keys_frame_native_launch_focus() {
     send_at(&console, 1, "\x1b[A", at);
     send_at(&console, 1, "\x1b[B\r", at + READ_GAP);
     console.wake.send(Received::Closed).unwrap();
-    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    let mut terminal = Inline::new(TestBackend::new(120, 40), 40).unwrap();
     let answer = ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal);
     assert!(answer.is_err());
     assert!(format!("{:?}", terminal.backend().buffer()).contains("❯ Yes"));
@@ -1101,7 +1102,7 @@ fn launch_key_reads(opener: &str, dropped: &[&str], arrow: &[&str]) {
             send_at(&launch, 1, "\r", at + PAUSE);
         }
         launch.wake.send(Received::Closed).unwrap();
-        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        let mut terminal = Inline::new(TestBackend::new(120, 40), 40).unwrap();
         let answer = ask_on(&mut launch, &Dialog::Transfer("openai"), &mut terminal);
         if end > dropped.len() {
             assert!(matches!(answer, Ok(Answer::Proceed)));
@@ -1242,7 +1243,7 @@ fn turn_keys_frame_paste() {
             if panel == "launch" {
                 send_at(&console, 1, "\r", at + Duration::from_secs(1));
                 console.wake.send(Received::Closed).unwrap();
-                let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+                let mut terminal = Inline::new(TestBackend::new(120, 40), 40).unwrap();
                 if !matches!(
                     ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
                     Ok(Answer::Erase(_))
@@ -1510,11 +1511,9 @@ fn turn_keys_frame_launch_grow() {
         }
         let _ = wake.send(Received::Closed);
     });
-    let mut terminal = Terminal::with_options(
+    let mut terminal = Inline::new(
         Resizing(Size::new(8, 2), Size::new(120, 40), Rc::default()),
-        TerminalOptions {
-            viewport: Viewport::Inline(6),
-        },
+        6,
     )
     .unwrap();
     assert!(matches!(
@@ -1535,7 +1534,7 @@ fn turn_keys_frame_launch_resize() {
     console.wake.send(Received::Resize(Instant::now())).unwrap();
     send_at(&console, 3, "\r", now + Duration::from_secs(1));
     console.wake.send(Received::Closed).unwrap();
-    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    let mut terminal = Inline::new(TestBackend::new(120, 40), 40).unwrap();
     assert!(matches!(
         ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
         Ok(Answer::Erase(_))
@@ -1571,7 +1570,7 @@ fn turn_keys_frame_launch_clipped() {
             send_at(&console, 1, key, at);
         }
         close_later(&console);
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut terminal = Inline::new(TestBackend::new(width, height), height).unwrap();
         assert!(matches!(
             ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
             Ok(Answer::Erase(ending)) if ending.code == 1
@@ -1630,7 +1629,7 @@ fn turn_keys_frame_clipped() {
 #[test]
 fn turn_keys_frame_launch() {
     let mut console = console();
-    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    let mut terminal = Inline::new(TestBackend::new(120, 40), 40).unwrap();
     deliver(&console, "\x1bO");
     let now = Instant::now();
     send_at(&console, 2, "\x1b[200~\x1b[A\r\x1b[201~", now);

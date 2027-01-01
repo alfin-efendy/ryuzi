@@ -856,7 +856,7 @@ fn a_start_up_dialog_counts_the_keys_it_drops() {
         }
         console.wake.send(Received::Closed).unwrap();
         let sizes = Resizing(Size::new(120, 40), Size::new(119, 40), Rc::default());
-        let mut terminal = Terminal::new(sizes).unwrap();
+        let mut terminal = Inline::new(sizes, 40).unwrap();
         let answer = ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal);
         assert_eq!(matches!(answer, Ok(Answer::Proceed)), sends, "{ms}");
     }
@@ -1160,14 +1160,14 @@ fn an_enter_typed_as_an_onboarding_picker_appears_chooses() {
     let screen = (&[][..], 120);
     for (keys, chooses) in ENTERS {
         let theme = at_the_first_frame(keys, |console, shown| {
-            let mut terminal = Terminal::new(shown).unwrap();
+            let mut terminal = Inline::new(shown, 40).unwrap();
             let mut theme = Theme::from_environment(Some("dark".into()));
             let mut picker = Picker::new(&theme, String::new());
             onboarding::choose_theme(console, &mut terminal, screen, &mut theme, &mut picker)
         });
         assert_eq!(theme.unwrap().is_some(), chooses, "theme {keys:?}");
         let tour = at_the_first_frame(keys, |console, shown| {
-            let mut terminal = Terminal::new(shown).unwrap();
+            let mut terminal = Inline::new(shown, 40).unwrap();
             let bindings = (&mut None, &mut Chords::default());
             onboarding::take_tour(console, &mut terminal, screen, bindings)
         });
@@ -1185,7 +1185,7 @@ fn an_enter_typed_as_the_security_notes_appear_passes_them() {
     // they would wait for ever.
     for (keys, passes) in ENTERS.into_iter().rev() {
         let passed = at_the_first_frame(keys, |console, shown| {
-            let mut terminal = Terminal::new(shown).unwrap();
+            let mut terminal = Inline::new(shown, 40).unwrap();
             onboarding::read_notes(console, &mut terminal, &[], &notes)
         });
         assert_eq!(passed.unwrap(), passes, "{keys:?}");
@@ -1208,11 +1208,11 @@ fn a_ctrl_c_typed_as_the_security_notes_appear_counts_as_on_a_picker() {
         (["\x03", "", "\r"], true),
     ] {
         let passed = at_the_first_frame(keys, |console, shown| {
-            let mut terminal = Terminal::new(shown).unwrap();
+            let mut terminal = Inline::new(shown, 40).unwrap();
             onboarding::read_notes(console, &mut terminal, &[], &notes)
         });
         let taken = at_the_first_frame(keys, |console, shown| {
-            let mut terminal = Terminal::new(shown).unwrap();
+            let mut terminal = Inline::new(shown, 40).unwrap();
             let bindings = (&mut None, &mut Chords::default());
             onboarding::take_tour(console, &mut terminal, (&[], 120), bindings)
         });
