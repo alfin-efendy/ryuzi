@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 ryuzi-engine = { path = "../../crates/ryuzi-engine" }
-crossterm = "0.28.1"
+crossterm = "0.29.0"
 ratatui = "0.29.0"
 regex.workspace = true
 url.workspace = true
