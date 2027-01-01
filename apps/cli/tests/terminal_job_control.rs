@@ -92,6 +92,8 @@ impl Terminal {
         };
         let end = Instant::now() + Duration::from_secs(10);
         while Instant::now() < end {
+            // Asked before the read: what the job wrote before it ended is still to be read.
+            let ended = self.job.0.try_wait().unwrap().is_some();
             // SAFETY: fd describes one open descriptor.
             if unsafe { libc::poll(&mut fd, 1, 100) } > 0 {
                 let mut buffer = [0; 4096];
@@ -108,8 +110,7 @@ impl Terminal {
                 if text.ends_with("\x1b[6n") {
                     self.master.write_all(b"\x1b[1;1R").unwrap();
                 }
-            }
-            if self.job.0.try_wait().unwrap().is_some() {
+            } else if ended {
                 break;
             }
         }
@@ -212,8 +213,7 @@ fn continuing_a_dialog_restores_single_key_input() {
 fn a_key_typed_in_line_mode_reaches_the_dialog_that_continues() {
     for _ in 0..5 {
         let dirs = FreshDirs::new();
-        // The shell lives on, so that its last output can still be read.
-        let launch = r#""$RYUZI_EXE" --yolo && echo closed && read -r line"#;
+        let launch = r#""$RYUZI_EXE" --yolo && echo closed"#;
         let mut shell = dirs.command_of("/bin/sh", &["-c", launch]);
         shell.env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"));
         let mut tty = Terminal::launch(&dirs, shell, true);
