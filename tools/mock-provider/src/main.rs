@@ -821,8 +821,11 @@ fn peer_closed(stream: &TcpStream) -> bool {
 /// Ends a stream that a plan cuts short.
 fn cut_stream(writer: &TcpStream, ending: Ending) {
     #[cfg(windows)]
-    if ending == Ending::Reset && pad_reset(writer).is_err() {
-        return;
+    if ending == Ending::Reset {
+        if let Err(error) = pad_reset(writer) {
+            eprintln!("mock-provider: cannot send what precedes a reset: {error}");
+            return;
+        }
     }
     end_connection(writer, ending);
 }

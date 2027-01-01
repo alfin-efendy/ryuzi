@@ -6108,6 +6108,8 @@ fn print_additional_directories_add_up_as_measured() {
 /// its version decides.
 #[cfg(windows)]
 fn in_git_bash(command: &str) -> String {
+    // The process that holds Git Bash's /tmp for the runs has to start before any other bash.
+    common::test_root();
     let bash = [r"C:\Program Files\Git", r"C:\Program Files (x86)\Git"]
         .map(|git| Path::new(git).join(r"bin\bash.exe"))
         .into_iter()

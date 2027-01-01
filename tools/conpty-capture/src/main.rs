@@ -1314,6 +1314,9 @@ mod tests {
     /// Runs PowerShell, which draws an `X` at the top left with the first of the two `styles`,
     /// redraws it with the second 1.5 s later and then waits, with `steps` after its first output,
     /// and returns the steps' records.
+    ///
+    /// The scripts of these tests pause with `[Threading.Thread]::Sleep`: in an environment this
+    /// small, a first cmdlet such as `Start-Sleep` can take half a minute to load.
     fn redrawn_cell(
         name: &str,
         [first, second]: [&str; 2],
