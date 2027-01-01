@@ -6,7 +6,8 @@ Read from GitHub on 2027-01-01, the day on which pull request 230 brought both w
 - Both gates turn red for every fault they stand for, and green without one (SC1, SC2, SC3).
 - "CI Gate" answers within 446 seconds and "Security Gate" within 61 seconds with the caches of `main` (SC6, at most 600).
 - A pull request with a code change uses 38 to 40 billed Linux minutes over both workflows (SC5, at most 100).
-- The Windows and macOS suites have not run on `main` yet, so the list of SC4 is still missing.
+- The Windows suite ran on `main` once, and 289 of its tests failed. [windows-failures.md](windows-failures.md) lists them with their reasons (SC4).
+- The macOS suite has not run on `main` yet.
 
 ## Both gates, with and without a fault
 Each fault was the only change of a draft pull request. The five pull requests are closed without a merge, and their branches are deleted.
@@ -70,10 +71,16 @@ The first pull request with a code change that ran with the caches of `main` was
 - A merge into `main` runs both workflows again, which adds about as many minutes.
 - The sum is below 100, so the owner has no choice to make between a paid plan and fewer checks.
 
+## The Windows suite
+- It ran on 2027-01-01 on `main` at b3addff50, started by hand ([run](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035)).
+- 8,957 tests passed, 289 failed and 1,450 were ignored.
+- The job took 89 minutes, and its limit is 120. GitHub bills 90 Windows minutes for it. That is about 7.5 percent of what the account may use in a month, over all systems.
+
 ## Caches
 - All jobs of the three runs that read a cache found the one of `main`.
 - The six caches of one state of the lock files hold 1,085 MiB together.
-- On 2027-01-01 the repository had two such sets and about 5.8 GiB of caches from earlier workflows. Caches hold at most 10 GB, and GitHub removes those that were not used for the longest time first.
+- On 2027-01-01 the repository had such a set for each of four states of the lock files, and about 5.8 GiB of caches from earlier workflows. Together they hold 10.8 GB, and the limit is 10 GB.
+- GitHub then removes the caches that were not used for the longest time. Those are the ones of the earlier workflows.
 
 ## Dependabot and the Saturday run
 - The first Dependabot runs took place on 2027-01-01 and succeeded ([cargo](https://github.com/alfin-efendy/ryuzi/actions/runs/53060480826), [GitHub Actions](https://github.com/alfin-efendy/ryuzi/actions/runs/53060480794)). They opened the pull requests 231 to 235.
@@ -81,6 +88,6 @@ The first pull request with a code change that ran with the caches of `main` was
 - The first Saturday run of the Security workflow is due on 2027-01-02.
 
 ## Still open
-- The run of the Windows suite on `main`, started by hand, and its list of failing tests (SC4).
+- The repair of the tests that fail on Windows, which is separate work. None of them is repaired yet.
 - The run of the macOS suite. The owner agrees to it after seeing how many minutes are left.
 - The result of the first Saturday run.
