@@ -13,7 +13,7 @@ ignored = ["rustls"]
 testing = []
 
 [dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"
 url.workspace = true
 idna = "1.1.0"
 # UTS #46 mapping for domain globs before comparing them with parsed host labels.
