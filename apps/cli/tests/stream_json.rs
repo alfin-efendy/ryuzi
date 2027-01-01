@@ -4940,6 +4940,18 @@ fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming()
     assert!(!run.bodies()[11]["stream"].bool());
 }
 
+/// The mock's `reset:N` leaves the status line to a client that reads late: on Windows a reset
+/// discards what was not read yet, which would be a cut before the status line.
+#[test]
+fn a_late_client_reads_the_status_line_before_the_mocks_reset() {
+    let dirs = FreshDirs::new();
+    let args = ["--target-model", MODEL, "--respond", "reset:0"];
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let asked = mock.send(serde_json::json!([{"role": "user", "content": "Say hello."}]));
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(asked.answer(), (200, String::new()));
+}
+
 /// Prefer Messages, falling back to the first available format (ADR 0080).
 #[test]
 #[ignore = "live lane: needs network access to OpenCode Free"]
