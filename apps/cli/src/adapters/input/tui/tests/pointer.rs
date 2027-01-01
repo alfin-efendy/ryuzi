@@ -211,6 +211,39 @@ fn a_new_entry_lays_out_no_reply_again() {
     assert_eq!(view::REPLY_LAYOUTS.get() - laid, 4);
 }
 
+/// The mark of a running call blinks and its time goes on under the entries, which are not laid out
+/// again for it.
+#[test]
+fn a_running_call_lays_out_no_entry_again() {
+    let mut boot = Boot::default();
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let call = Content::ToolUse(ToolUse {
+        id: "toolu_wait".into(),
+        name: "Bash".into(),
+        input: serde_json::json!({"command": "wait"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    let turns = vec![vec![call], text("Waited.")];
+    let held = Some(("wait", release.clone()));
+    let (mut shell, record) = tool_shell(&mut boot, turns, allow_bash(), held);
+    shell.enter("Wait.");
+    shell.wait(|_| record.ran().len() == 1);
+    shell.screen();
+    let layouts = view::LAYOUTS.get();
+    let now = Instant::now();
+    let screens = (0..8).map(|half| {
+        let at = now + Duration::from_millis(500 * half);
+        drawn(&shell.frame_at(None, WIDTH, HEIGHT, at).1, WIDTH, HEIGHT)
+    });
+    let screens: std::collections::HashSet<_> = screens.collect();
+    assert!(screens.len() > 2, "{screens:#?}");
+    assert_eq!(view::LAYOUTS.get() - layouts, 0);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
 /// A prompt can be hundreds of kilobytes long: it is laid out once, not with each entry after it.
 #[test]
 fn a_new_entry_lays_out_no_prompt_again() {

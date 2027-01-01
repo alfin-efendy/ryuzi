@@ -3030,7 +3030,7 @@ pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Laid {
 }
 
 /// The rows above the composer, with what [`Frame::above`] knows of each.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Above {
     pub(super) rows: Vec<String>,
     /// What a selection copies of them.
@@ -3045,6 +3045,17 @@ pub(super) struct Above {
     marks: Vec<Vec<Marked>>,
     /// The colours the text of each row brings itself.
     own: Vec<Vec<own_colours::Run>>,
+}
+
+impl Above {
+    /// Takes the rows from `row` on away, which stand under the entries.
+    fn cut(&mut self, row: usize) {
+        self.rows.truncate(row);
+        self.copying.cut(row);
+        self.roles.truncate(row);
+        self.marks.truncate(row);
+        self.own.truncate(row);
+    }
 }
 
 /// The last fullscreen layout. Scroll, selection and hover only change which cells of it
@@ -3129,7 +3140,22 @@ pub(super) struct KeptLayout<'a> {
 struct CachedLayout {
     entries: (Revision, usize),
     inputs: LayoutInputs,
+    under: Under,
     above: Rc<Above>,
+    /// Where the entries end: how many rows they and what is above them take, and what the
+    /// summary that the running Turn may still add to counts.
+    end: (usize, Option<grouped::Counts>),
+}
+
+/// What stands under the entries. While a call runs it changes several times a second, and the
+/// entries' rows stay.
+#[derive(Debug, PartialEq, Eq)]
+struct Under {
+    live: Option<Live>,
+    group: Option<Laid>,
+    ruler: bool,
+    spinner: bool,
+    tip: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -3147,16 +3173,12 @@ struct LayoutInputs {
     hidden_notices: Vec<String>,
     detailed: bool,
     focus: bool,
-    live: Option<Live>,
+    live: Option<LiveCall>,
     verbose: bool,
     plain_code: bool,
     colours: Colours,
     opened: Vec<usize>,
-    group: Option<Laid>,
     panel: bool,
-    ruler: bool,
-    spinner: bool,
-    tip: bool,
 }
 
 impl Frame<'_> {
@@ -3195,6 +3217,18 @@ impl Frame<'_> {
             return Rc::new(self.above_with(width, reveal, false));
         };
         let entries = (entries, self.transcript.len());
+        let under = Under {
+            // Its mark blinks: the rest of a Turn keeps the layout.
+            live: self.live.filter(|live| {
+                let last = self.transcript.last();
+                live.call == LiveCall::Other
+                    || last.is_some_and(|entry| sum(entry, &mut Default::default()).is_some())
+            }),
+            group: self.group.clone(),
+            ruler: self.scroll_test == Some(true),
+            spinner: self.spinner.is_some(),
+            tip: self.tip.is_some(),
+        };
         let inputs = LayoutInputs {
             width,
             prose: MAX_PROSE_WIDTH.get(),
@@ -3209,48 +3243,64 @@ impl Frame<'_> {
             hidden_notices: self.hidden_notices.clone(),
             detailed: self.detailed,
             focus: self.focus,
-            // Its mark blinks: the rest of a Turn keeps the layout.
-            live: self.live.filter(|live| {
-                let last = self.transcript.last();
-                live.call == LiveCall::Other
-                    || last.is_some_and(|entry| sum(entry, &mut Default::default()).is_some())
-            }),
+            live: under.live.map(|live| live.call),
             verbose: self.verbose,
             plain_code: self.plain_code,
             colours: self.colours,
             opened: self.opened.clone(),
-            group: self.group.clone(),
             panel: self.panel.is_some(),
-            ruler: self.scroll_test == Some(true),
-            spinner: self.spinner.is_some(),
-            tip: self.tip.is_some(),
         };
-        if let Some(last) = cache.last.borrow().as_ref() {
+        if let Some(last) = cache.last.borrow_mut().as_mut() {
             if last.entries == entries && last.inputs == inputs {
+                if last.under != under {
+                    // No one else holds the last layout: a frame gives it back once it is drawn.
+                    let above = Rc::make_mut(&mut last.above);
+                    above.cut(last.end.0);
+                    self.lay_under(above, last.end.1);
+                    last.under = under;
+                }
                 return Rc::clone(&last.above);
             }
         }
         cache.replies.borrow_mut().start();
         cache.submitted.borrow_mut().start();
         cache.slash_prompts.borrow_mut().start();
-        let above = Rc::new(self.above_with(width, reveal, false));
+        let (mut above, calling) = self.entries_above(width, reveal, false);
+        let end = (above.rows.len(), calling);
+        self.lay_under(&mut above, calling);
+        let above = Rc::new(above);
         cache.replies.borrow_mut().end();
         cache.submitted.borrow_mut().end();
         cache.slash_prompts.borrow_mut().end();
         cache.last.replace(Some(CachedLayout {
             entries,
             inputs,
+            under,
             above: Rc::clone(&above),
+            end,
         }));
         above
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    fn above_with(&self, width: usize, reveal: bool, classic: bool) -> Above {
+        let (mut above, calling) = self.entries_above(width, reveal, classic);
+        self.lay_under(&mut above, calling);
+        above
+    }
+
+    /// The rows down to the last entry's, and what the summary that the running Turn may still
+    /// add to counts.
     #[expect(
         clippy::cognitive_complexity,
-        reason = "Builds all rows above the composer in one pass, which keeps the rows, their roles, marks and copied cells in step."
+        reason = "Builds all rows down to the last entry's in one pass, which keeps the rows, their roles, marks and copied cells in step."
     )]
-    fn above_with(&self, width: usize, reveal: bool, classic: bool) -> Above {
+    fn entries_above(
+        &self,
+        width: usize,
+        reveal: bool,
+        classic: bool,
+    ) -> (Above, Option<grouped::Counts>) {
         #[cfg(test)]
         LAYOUTS.set(LAYOUTS.get() + 1);
         let mut above = vec![String::new()];
@@ -3663,34 +3713,7 @@ impl Frame<'_> {
             }
         }
         above.extend(agent_label);
-        if let Some(live) = self.live {
-            if live.call == LiveCall::Other {
-                calling.get_or_insert_default().others += 1;
-            }
-            if let Some(counts) = calling {
-                above.push(String::new());
-                above.push(format!("{}{}…", live.blink, counts.words(true)));
-            }
-        }
-        if let Some(group) = &self.group {
-            above.push(String::new());
-            copying.append(group.copying.clone(), above.len(), 0);
-            above.extend(group.iter().cloned());
-        }
-        if self.scroll_test == Some(true) && !self.detailed {
-            above.push(String::new());
-            above.extend(super::wheel::ruler(SCROLL_TEST_ROWS));
-        }
-        // At the bottom the spinner and its preceding gap take two rows, and its tip row one
-        // more. Paging moves them out of view, so the hint can overlay the full viewport.
-        if !self.detailed && self.panel.is_none() && self.spinner.is_some() {
-            above.extend([String::new(), String::new()]);
-            above.extend(self.tip.as_ref().map(|_| String::new()));
-        }
-        roles.resize(above.len(), Role::Plain);
-        marks.resize(above.len(), Vec::new());
-        own.resize(above.len(), Vec::new());
-        Above {
+        let above = Above {
             copying,
             own,
             rows: above,
@@ -3698,7 +3721,42 @@ impl Frame<'_> {
             entry_ends,
             roles,
             marks,
+        };
+        (above, calling)
+    }
+
+    /// Adds what stands under the entries of `above`: the summary that the running Turn may still
+    /// add to, which counts `calling`, the rows of what runs, the ruler of the scroll test and the
+    /// room of the spinner.
+    fn lay_under(&self, above: &mut Above, mut calling: Option<grouped::Counts>) {
+        let rows = &mut above.rows;
+        if let Some(live) = self.live {
+            if live.call == LiveCall::Other {
+                calling.get_or_insert_default().others += 1;
+            }
+            if let Some(counts) = calling {
+                rows.push(String::new());
+                rows.push(format!("{}{}…", live.blink, counts.words(true)));
+            }
         }
+        if let Some(group) = &self.group {
+            rows.push(String::new());
+            above.copying.append(group.copying.clone(), rows.len(), 0);
+            rows.extend(group.iter().cloned());
+        }
+        if self.scroll_test == Some(true) && !self.detailed {
+            rows.push(String::new());
+            rows.extend(super::wheel::ruler(SCROLL_TEST_ROWS));
+        }
+        // At the bottom the spinner and its preceding gap take two rows, and its tip row one
+        // more. Paging moves them out of view, so the hint can overlay the full viewport.
+        if !self.detailed && self.panel.is_none() && self.spinner.is_some() {
+            rows.extend([String::new(), String::new()]);
+            rows.extend(self.tip.as_ref().map(|_| String::new()));
+        }
+        above.roles.resize(rows.len(), Role::Plain);
+        above.marks.resize(rows.len(), Vec::new());
+        above.own.resize(rows.len(), Vec::new());
     }
 
     /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
