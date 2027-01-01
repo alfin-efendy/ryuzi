@@ -1987,7 +1987,8 @@ pub(super) mod job {
     /// Ends every process of `group`, which a child of Ryuzi leads or led.
     ///
     /// On macOS, a signal to a group misses a process that one of its members starts at that
-    /// moment. So the signal is sent again until the group has no process left that takes it.
+    /// moment. So the signal is sent again until the group has no process left that takes it, or
+    /// for one second. A process that is stuck in the system can end later.
     pub fn end_group(group: libc::pid_t) -> io::Result<()> {
         // SAFETY: a signal to a group touches no memory.
         let signal = || match unsafe { libc::killpg(group, libc::SIGKILL) } {
@@ -2073,11 +2074,11 @@ pub(super) mod job {
         /// Fails when a process of `group` lives on. One that is ended can take a moment to go.
         pub fn assert_ended(group: libc::pid_t) {
             // SAFETY: a signal to a group touches no memory.
-            let signal = |signal| unsafe { libc::killpg(group, signal) } == 0;
+            let lives = || unsafe { libc::killpg(group, 0) } == 0;
             let until = Instant::now() + Duration::from_secs(5);
-            while signal(0) {
+            while lives() {
                 if Instant::now() > until {
-                    while signal(libc::SIGKILL) {}
+                    let _ = end_group(group);
                     panic!("a process of the group lives on");
                 }
                 thread::sleep(Duration::from_millis(1));
