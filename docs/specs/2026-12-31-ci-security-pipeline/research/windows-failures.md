@@ -1,6 +1,6 @@
 # windows-failures: which tests fail on Windows, and why?
 
-Read from [the first run of the Windows suite](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035) on 2027-01-01, on `main` at b3addff50. All of them were repaired on the same day, and the next section says how. The sections after it describe the first run as it was read then.
+Read from [the first run of the Windows suite](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035) on 2027-01-01, on `main` at b3addff50. All but one were repaired on the same day, and that one has not failed again. The next section says how. The sections after it describe the first run as it was read then.
 
 ## What became of them
 
@@ -22,7 +22,7 @@ Read from [the first run of the Windows suite](https://github.com/alfin-efendy/r
 - **`version_verbose_without_git_metadata`.** The test gave CMake a toolchain path with `..` in it. CMake 4.5 takes such a path in the environment variable for another toolchain and stops without a reason. The length of the path, suspected below, played no part.
 - **`print_bash_shapes`, `print_bash_unrelated_rules`, `print_bash_ended_by_a_signal_returns_the_measured_results` and `a_refused_sign_in_ends_the_clone`.** The runner's Git, Bash and curl are newer than the recorded ones and word a line differently.
 
-`connections_closed_or_reset_before_the_status_line_are_retried` has passed in every run since the first. Nothing was changed for it, so its 10 ms can come back.
+`connections_closed_or_reset_before_the_status_line_are_retried` has passed in every run since the first. Nothing was changed for it, so it can fail by 10 ms again.
 
 ## Answer
 - 289 tests failed, 8,957 passed and 1,450 were ignored. The job took 89 minutes of its 120.
