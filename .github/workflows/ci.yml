@@ -1,5 +1,6 @@
 # Checks the code of a pull request and ends in one check, "CI Gate". A push to main is checked
-# the same way, except that its tests are only compiled. It also leaves the build caches.
+# the same way, because a pull request may be merged without the newest commits of main: only this
+# run tests the two together. It also leaves the build caches.
 #
 # windows-suite and macos-suite run the default lane on those systems. A run started by hand names
 # one of them or both, and runs no other job. They run beside linux-suite when the repository
@@ -13,8 +14,8 @@
 # The caches: lint, windows-code and the jobs of the three suites keep what cargo built for the crates
 # that Ryuzi depends on. A push to main writes them, a pull request never does, and every run reads
 # them. The key names the job, the image, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this
-# file and the script that builds: a change to one of them builds afresh, and the next push keeps
-# the result.
+# file and the script that builds: a change to one of them builds afresh, and the next push whose
+# tests pass keeps the result.
 # It does not name the sources, so each job has cargo read Ryuzi's own again after the restore.
 # Nor does it name what the image and apt install, such as the C compiler and the system
 # libraries: a cache is never written again under its key, so what was built with the older ones
@@ -331,11 +332,7 @@ jobs:
       - name: Default lane of the root, the part of this job
         env:
           PART: ${{ matrix.part }}
-        # On a push to main the tests are only compiled.
-        run: |
-          flags=()
-          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
-          node tools/ci/suite.mjs "$PART" "${flags[@]}"
+        run: node tools/ci/suite.mjs "$PART"
       # Also after a failure above, so that one run names every failing test.
       - name: Tests of the tools
         if: ${{ !cancelled() && matrix.part == 'rest' }}
@@ -343,12 +340,10 @@ jobs:
           RYUZI_TEST_ROOT: /tmp/ryuzi-tools-test-root
         run: |
           mkdir -p "$RYUZI_TEST_ROOT"
-          flags=(--no-fail-fast)
-          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
           failed=0
           # conpty-capture is missing here: it links on Windows only.
           for tool in clipboard-stand-in docs-check mcp-peer mock-provider spell-peer; do
-            cargo test --locked "${flags[@]}" --manifest-path "tools/$tool/Cargo.toml" || failed=1
+            cargo test --locked --no-fail-fast --manifest-path "tools/$tool/Cargo.toml" || failed=1
           done
           exit "$failed"
       # Cargo builds Ryuzi's own crates again after every checkout. Their test programs are more
@@ -406,24 +401,18 @@ jobs:
           PART: ${{ matrix.part }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        # On a push to main the tests are only compiled. The first git in Git Bash finds its `sh` only
-        # through the PATH, and some tests give git a PATH without one. The git for other shells
-        # brings its own.
+        # The first git in Git Bash finds its `sh` only through the PATH, and some tests give git a
+        # PATH without one. The git for other shells brings its own.
         run: |
           PATH="/c/Program Files/Git/cmd:$PATH"
-          flags=()
-          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
-          node tools/ci/suite.mjs "$PART" "${flags[@]}"
+          node tools/ci/suite.mjs "$PART"
       # This package links on Windows only. Also after a failure above.
       - name: Tests of conpty-capture
         if: ${{ !cancelled() && matrix.part == 'rest' }}
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: |
-          flags=(--no-fail-fast)
-          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
-          cargo test --locked "${flags[@]}" --manifest-path tools/conpty-capture/Cargo.toml
+        run: cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
       # Cargo builds Ryuzi's own crates again after every checkout.
       - name: Leave Ryuzi's own crates out of the build cache
         if: github.event_name != 'pull_request' && matrix.part == 'rest' && steps.cache.outputs.cache-hit != 'true'
@@ -474,11 +463,7 @@ jobs:
       - name: Default lane of the root, the part of this job
         env:
           PART: ${{ matrix.part }}
-        # On a push to main the tests are only compiled.
-        run: |
-          flags=()
-          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
-          node tools/ci/suite.mjs "$PART" "${flags[@]}"
+        run: node tools/ci/suite.mjs "$PART"
       # Only here does the code for macOS alone compile. Also after a failing test.
       - name: Clippy for the root
         if: ${{ !cancelled() && matrix.part == 'cli-root+rest' }}

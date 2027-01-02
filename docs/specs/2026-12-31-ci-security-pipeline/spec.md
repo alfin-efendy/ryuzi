@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-31
 approved: "2027-01-02 by alfin-efendy"
-approved_digest: "sha256:326a5e0d76f5ba8244d6161317fa699cc150f48a7211dd1c0dcc54ad563ff802"
+approved_digest: "sha256:e85f7d206d16012371857b20aee33d575d6a558cafc905247a9b3f776eedc6bd"
 language: id
 published: []
 tickets: docs/specs/2026-12-31-ci-security-pipeline/tickets/
@@ -59,7 +59,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - **R4** The owner can start the full default test lane on Windows, on macOS, or on both, for any branch, from the Actions page or with `gh workflow run`. Each suite is split into jobs that run side by side. After its tests, also when they failed, the macOS suite runs the Clippy command for the root workspace. Only a Mac can compile the code that is for macOS alone. The Windows suite also runs the tests of `tools/conpty-capture`, which link on no other system.
 - **R5** With the repository variable `CI_ALL_SYSTEMS` set to `true`, every pull request that runs the Linux suite also runs the Windows and macOS suites, and "CI Gate" needs both. With `windows` or `macos` this holds for that one alone. With any other value neither runs on a pull request. Switching needs no change to a file. GitHub does not pass the variable to a pull request from a fork. For a fork's pull request into the public repository, both suites run whenever the Linux suite runs.
 - **R6** No workflow retries a test. No workflow leaves out a test that the default lane runs on a developer's computer.
-- **R7** A push to `main` runs everything of R1 except the tests, which it only compiles. It does so for every push, also when only documents changed. It also compiles the tests of each suite that `CI_ALL_SYSTEMS` adds to pull requests. It saves the build caches that pull requests read.
+- **R7** A push to `main` runs everything of R1, and each suite that `CI_ALL_SYSTEMS` adds to pull requests. It does so for every push, also when only documents changed. It saves the build caches that pull requests read.
 - **R8** The Rust version is pinned to 1.101.0 in `rust-toolchain.toml`, with `rustfmt` and `clippy`. The owner moves to a new version with a pull request of its own.
 - **R25** A pull request gets the answer of "CI Gate" at most 10 minutes after the run starts. The Linux suite is split into jobs that run side by side, and each test program of the default lane belongs to exactly one of them. A test program that nobody assigned still runs. The Windows and macOS suites are split by the same rule.
   - The limit counts when the caches of `main` fit, which means that the pull request changes no `Cargo.toml`, no `Cargo.lock`, not `rust-toolchain.toml`, not `tools/test/test.sh` and not the CI workflow. A pull request that does builds the dependencies again and may take longer.
@@ -99,7 +99,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 ### Once the repository is public
 
 - **R21** CodeQL checks the Rust code and the workflows on every pull request and every week, and "Security Gate" needs it. While the repository is private the job is skipped, and the gate accepts that only then.
-- **R22** A ruleset on `main` requires a pull request and both gates. It refuses a force push and the deletion of the branch.
+- **R22** A ruleset on `main` requires a pull request and both gates. It refuses a force push and the deletion of the branch. A pull request may be merged when its branch lacks newer commits of `main`, because R7 tests the result of each merge. This changes before anything is released from `main` without a person: the ruleset then also requires an up-to-date branch.
 - **R23** Secret scanning, push protection and private vulnerability reporting are on.
 - **R24** `CI_ALL_SYSTEMS` is `windows`, and later `true`. Both suites have passed on `main` before it is set.
   - It must not become `windows` before the two Windows tests are repaired that failed by chance. [The measurements](research/suites-in-parts.md) name them.
@@ -165,9 +165,9 @@ CI starts on a pull request into `main`, on a push to `main`, and by hand with o
 | Checks | Linux | Formatting and `make docs-check` | pull request and push |
 | Lint | Linux | Clippy for the root and the tools with the limit of R28, jscpd (R26), cargo-machete (R27), and the tests of the CI scripts | R2, R7 |
 | Windows code | Linux | Clippy for `x86_64-pc-windows-gnu`, root and tools, with the limit of R28 | R2, R7 |
-| Linux suite, several jobs | Linux | Each runs its part of `tools/test/test.sh --no-fail-fast` or of the tests of the tools (R25); on a push it only compiles | R2, R7 |
-| Windows suite, several jobs | Windows | Each runs its part of `tools/test/test.ps1 --no-fail-fast`, and one also the tests of `tools/conpty-capture`; on a push they only compile | R4, R5, R7 |
-| macOS suite, several jobs | macOS | Each runs its part of `tools/test/test.sh --no-fail-fast`, and one also Clippy for the root; on a push the tests are only compiled | R4, R5, R7 |
+| Linux suite, several jobs | Linux | Each runs its part of `tools/test/test.sh --no-fail-fast` or of the tests of the tools (R25) | R2, R7 |
+| Windows suite, several jobs | Windows | Each runs its part of `tools/test/test.ps1 --no-fail-fast`, and one also the tests of `tools/conpty-capture` | R4, R5, R7 |
+| macOS suite, several jobs | macOS | Each runs its part of `tools/test/test.sh --no-fail-fast`, and one also Clippy for the root | R4, R5, R7 |
 | CI Gate | Linux | R3 | always |
 
 A run started by hand runs only Classify, the suites that its input names, and the gate.
@@ -225,7 +225,7 @@ No API contract, no data model and no user interface are part of this work.
 - A new version of cargo-deny, Gitleaks, zizmor, actionlint, jscpd or cargo-machete appears. Dependabot does not see these programs, so a person changes the version and the SHA-256 by hand.
 - An advisory has no fixed version. It is accepted in `deny.toml` with a reason and a date.
 - A test passes on a fast computer and fails on a runner with 2 processors. It counts as a defect of the test or the program and is fixed. A longer limit or a retry in the workflow is not the answer (R6).
-- Two pull requests are green by themselves and break `main` together. The push to `main` still compiles and lints them. The tests run again with the next pull request. The ruleset of R22 later requires a branch to be up to date before the merge.
+- Two pull requests are green by themselves and break `main` together. The push to `main` runs the tests and turns red, and GitHub sends a mail to the person who merged. That person repairs `main` or reverts the merge before the next one.
 
 ## Testing decisions
 
@@ -260,7 +260,7 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 | D8 | cargo-deny checks the dependencies | cargo-deny, OSV-Scanner, both | cargo-deny: on 2026-12-31 both named the same three vulnerabilities, and it also checks licences and sources | agent's call |
 | D9 | No Semgrep | with, without | without: its free Rust set has 11 rules, and their licence allows internal use only | agent's call |
 | D10 | Only `docs/specs/` counts as documentation | `docs/`, `docs/specs/` | `docs/specs/`: a test reads an ADR | agent's call |
-| D11 | A push to `main` does not repeat the tests | repeat, compile only | compile only, for the minutes | agent's call |
+| D11 | A push to `main` does not repeat the tests | repeat, compile only | compile only, for the minutes. D31 replaces this | agent's call |
 | D12 | Pin Rust to 1.101.0 | pin, newest | pin: a new Clippy would turn unrelated pull requests red | agent's call |
 | D13 | At most 100 Linux minutes for a pull request | none, 100 | 100: 20 pull requests a month | agent's call |
 | D14 | Opening the repository gets a spec of its own | here, own spec | own spec: it concerns history, licence and published material | agent's call |
@@ -280,6 +280,8 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 | D28 | macOS has two jobs, Windows four | two, four | two: with four, GitHub gave runners to all of them in one run of three | agent's call |
 | D29 | While GitHub is short of macOS runners, a pull request from a branch of this repository runs Linux and Windows | Windows first, all three, neither | Windows first: a macOS job without a runner turns "CI Gate" red | user: "Windows dulu" |
 | D30 | The Windows and macOS suites use as many test threads as the runner has processors | as many, 8, 16 as on Linux | as many: with 8 and with 16, tests failed that passed on `main` | agent's call |
+| D31 | A push to `main` runs the tests | run, compile only | run: on the public repository the minutes are free, and two pull requests that are green by themselves are tested together nowhere else | user: "setuju" |
+| D32 | A branch may lack newer commits of `main` when it is merged | may, must be up to date | may: otherwise each merge makes every other open pull request run again, for about 16 minutes | user: "setuju" |
 
 ## Left to the builder
 

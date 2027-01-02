@@ -161,7 +161,7 @@ test('ci: a fork of a private repository, and a branch of a public one, follow t
   assert.deepEqual(saidForSuites({ ...pullRequest, REPOSITORY_PRIVATE: 'false' }), said(false, false))
 })
 
-// It only compiles their tests, which leaves the build caches that pull requests read.
+// Its run is the only one that tests two pull requests together, and it leaves the build caches.
 test('ci: a push to main runs both suites when CI_ALL_SYSTEMS is true, whatever changed, and else neither', t => {
   const push = { ...pullRequest, EVENT_NAME: 'push', REPOSITORY_PRIVATE: 'false' }
   for (const paths of [{}, changed(t, 'docs/specs/a.md')]) {
