@@ -8341,9 +8341,9 @@ fn print_background_bash_timeout_ends_descendants() {
 }
 
 /// What a run printed whose command had its processes up when its timeout ended them, and that
-/// timeout in seconds. The timeout counts from the start of Git Bash, and PowerShell once took
-/// more than 3 s to start on GitHub's runner. Such a run shows nothing about the end of the
-/// processes, so the next one has more time. A run that had them up is never repeated.
+/// timeout in seconds. The timeout counts from the start of Git Bash, and on GitHub's runner the
+/// processes once were not up 3 s later. Such a run shows nothing about their end, so the next
+/// one has more time. A run that had them up is never repeated.
 #[cfg(windows)]
 fn timed_out_tree(background: bool) -> (String, u64) {
     for seconds in [3, 10, 30] {
@@ -8353,7 +8353,7 @@ fn timed_out_tree(background: bool) -> (String, u64) {
         }
         eprintln!("no processes after {seconds} s: {out}");
     }
-    panic!("PowerShell did not start within 30 s");
+    panic!("no run had both processes up at its timeout");
 }
 
 /// Like the Python alias in the incident, the PowerShell App Execution Alias can start
@@ -8374,6 +8374,7 @@ fn tree_at_timeout(background: bool, seconds: u64) -> (String, bool) {
         alias = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
             .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     }
+    // Longer than the timeout, so that the child does not end by itself first.
     let wait = (seconds + 9) * 1000;
     let command = format!(
         r#"sleep 0; "$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
