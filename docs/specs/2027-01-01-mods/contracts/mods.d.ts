@@ -13,7 +13,7 @@ declare module 'claude-code' {
   /** A mod exports this. Ryuzi awaits it before the mod counts as loaded. */
   export type Register = (on: On, options: PluginOptions) => unknown
 
-  /** The plugin's `userConfig`: the defaults, then the person's own values. */
+  /** The plugin's `userConfig`: the defaults, then the person's own values. An option with neither is `''`. */
   export type PluginOptions = Readonly<Record<string, string | number | boolean | readonly string[]>>
 
   /**
@@ -527,7 +527,7 @@ declare module 'claude-code' {
         | { isPlaced: true; origin?: PaneCloseInput['origin']; value?: unknown }
         | { isPlaced: false; reason: string }
       >
-      /** Closes a pane of the mod. An id that is not open is left alone. */
+      /** Closes a pane of the mod. An id that is not open is left alone. `value`: plain data, at most 100,000 characters. */
       close: (pane: { id: string; value?: unknown }) => Promise<void>
     }
 
@@ -577,7 +577,7 @@ declare module 'claude-code' {
     }
 
     settings: {
-      /** The settings in force, or one source's, or one key of them. A source without a file is `undefined`. */
+      /** The settings in force, or one source's. A source without a file is `{}`. With `key` that key's value, `undefined` when it is not set. */
       read: (args?: { source?: SettingsSource; key?: string }) => Promise<unknown>
     }
 
