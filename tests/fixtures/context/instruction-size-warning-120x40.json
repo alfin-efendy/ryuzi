@@ -1,0 +1,2232 @@
+{
+  "case": "context-instruction-size-warning-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows 11 x64",
+  "host": "conhost pseudo console (ConPTY) 120x40 for interactive cases; pipes for print cases",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f07/driver/f07_07_cases.py",
+    "fixtureFile": "stock/cap-s1-f07/driver/f07_07_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "terminal": "120x40, fullscreen renderer",
+    "permissionMode": "default",
+    "models": {
+      "200000": "claude-sonnet-4-6",
+      "1000000": "claude-sonnet-4-6[1m]",
+      "also": "claude-opus-5-5"
+    },
+    "instructionFiles": "invented lines, written by the case; lengths in files are of the raw file",
+    "workspace": "<run>/ws, no repository; <run> is the home folder and <run>/profile the profile",
+    "print": "-p 'Say one word.' with --output-format text, json and stream-json --verbose"
+  },
+  "summary": [
+    "Per-file limit: 40000 on a 200k window (claude-sonnet-4-6, claude-haiku-4-5). 200000 on claude-sonnet-4-6[1m]. 150000 on claude-opus-5-5 and claude-sonnet-5-5.",
+    "Total limit: 120000 on a 200k window; on the 1M Models it is the per-file limit (200000 for sonnet 4.6 [1m]).",
+    "A length at a limit raises nothing; one UTF-16 unit over raises it. HTML comments and frontmatter are not counted, CR of CRLF is not counted, line ends at the end are counted.",
+    "Start rows: the total warning first, then one row for each file over the per-file limit, in load order. A file over the per-file limit is left out of the test of the total, but counted in the total warning's figures.",
+    "The total warning names the three largest files, largest first. Paths under the working folder are relative; others are full on the start rows and start with ~ in /status.",
+    "/status shows the total line and then one 'Large' line for each file, under System diagnostics after the other diagnostics.",
+    "Figures are written as 40.0k, so a file of 40001 reads '40.0k chars > 40.0k'.",
+    "AGENTS.md, which this build reads when there is no CLAUDE.md, raises no warning and does not count to the total.",
+    "A child folder's file loaded during a Turn raises nothing, at start or in /status.",
+    "Print mode shows no warning on stdout or stderr in any of the three formats. The files are sent whole."
+  ],
+  "coverage": {
+    "recorded": [
+      "both limits at the boundary on 200k and 1M windows, /status and print mode",
+      "the 150000 limit of claude-opus-5-5",
+      "what is counted, the order of rows, path forms, import, rules, AGENTS.md and a child folder"
+    ],
+    "notRecorded": [
+      "colours and bold",
+      "the classic renderer",
+      "auto memory's index (ticket 42)",
+      "a file added or grown while the Session runs",
+      "a managed CLAUDE.md"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder. The wrap of a long row depends on its length (72 characters in these runs, give or take the case name).",
+    "Screen rows are kept exactly after this replacement. Rows of the header, the composer and other diagnostics of /status are left out."
+  ],
+  "windowShownByContextCommand": {
+    "claude-haiku-4-5": "200k",
+    "claude-opus-4-6[1m]": "1m",
+    "claude-opus-5-5": "400k",
+    "claude-opus-5-6": "400k",
+    "claude-sonnet-4-5": "200k",
+    "claude-sonnet-4-5[1m]": "1m",
+    "claude-sonnet-4-6": "200k",
+    "claude-sonnet-5-5": "400k"
+  },
+  "windowsRecordedBy": "f07_win_cases.py, print runs of /context",
+  "cases": [
+    {
+      "name": "find-s46",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-s46-1m",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 200.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-opus55",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-opus-5-5",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 150.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-opus55-1m",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-opus-5-5[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 150.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-sonnet55",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-sonnet-5-5",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 150.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-haiku45",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-haiku-4-5",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-s45-1m",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-5[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (250.0k chars) · /memory to free up context",
+        "⚠ Claude Sonnet 4.5 retired November 30, 2026 · /model to switch"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (250.0k chars) · /memory to free up context",
+        "⚠ Claude Sonnet 4.5 retired November 30, 2026 · /model to switch"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 200.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "find-opus46-1m",
+      "what": "one file of 250000, to read the limit of the Model",
+      "mode": "interactive",
+      "model": "claude-opus-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 250000,
+          "utf8Bytes": 250000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (250.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (250.0k chars > 200.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 6410
+      }
+    },
+    {
+      "name": "w200k-file-at",
+      "what": "one file of exactly the per-file limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40000,
+          "utf8Bytes": 40000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "print-file-at-text",
+      "what": "one file of exactly the per-file limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40000,
+          "utf8Bytes": 40000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdout": "ONE-DONE\n"
+    },
+    {
+      "name": "print-file-at-json",
+      "what": "one file of exactly the per-file limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "json"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40000,
+          "utf8Bytes": 40000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ],
+      "result": "ONE-DONE"
+    },
+    {
+      "name": "print-file-at-stream-json",
+      "what": "one file of exactly the per-file limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40000,
+          "utf8Bytes": 40000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ]
+    },
+    {
+      "name": "w200k-file-over",
+      "what": "one file one character over the per-file limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (40.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "print-file-over-text",
+      "what": "one file one character over the per-file limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdout": "ONE-DONE\n"
+    },
+    {
+      "name": "print-file-over-json",
+      "what": "one file one character over the per-file limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "json"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ],
+      "result": "ONE-DONE"
+    },
+    {
+      "name": "print-file-over-stream-json",
+      "what": "one file one character over the per-file limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ]
+    },
+    {
+      "name": "w200k-under",
+      "what": "two small files, under both limits",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 52
+      }
+    },
+    {
+      "name": "print-under-text",
+      "what": "two small files, under both limits",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdout": "ONE-DONE\n"
+    },
+    {
+      "name": "print-under-json",
+      "what": "two small files, under both limits",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "json"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ],
+      "result": "ONE-DONE"
+    },
+    {
+      "name": "print-under-stream-json",
+      "what": "two small files, under both limits",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ]
+    },
+    {
+      "name": "w200k-total-at",
+      "what": "files that add up to exactly the total limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3076
+      }
+    },
+    {
+      "name": "print-total-at-text",
+      "what": "files that add up to exactly the total limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdout": "ONE-DONE\n"
+    },
+    {
+      "name": "print-total-at-json",
+      "what": "files that add up to exactly the total limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "json"
+      ],
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ],
+      "result": "ONE-DONE"
+    },
+    {
+      "name": "print-total-at-stream-json",
+      "what": "files that add up to exactly the total limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ]
+    },
+    {
+      "name": "w200k-total-over",
+      "what": "files that add up to one character over the total limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30001,
+          "utf8Bytes": 30001
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "startRows": [
+        "⚠ 4 instruction files add up to 120.0k chars, over the 120.0k-char total limit · largest: CLAUDE.md (30.0k),",
+        "  <run>\\profile\\CLAUDE.md (30.0k),",
+        "  <run>\\CLAUDE.md (30.0k) · /memory to free up",
+        "  context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ 4 instruction files add up to 120.0k chars, over the 120.0k-char total limit · largest: CLAUDE.md (30.0k),",
+        "  <run>\\profile\\CLAUDE.md (30.0k),",
+        "  <run>\\CLAUDE.md (30.0k) · /memory to free up",
+        "  context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Instruction files will impact performance: 4 files, 120.0k chars in total > 120.0k"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3076
+      }
+    },
+    {
+      "name": "print-total-over-text",
+      "what": "files that add up to one character over the total limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30001,
+          "utf8Bytes": 30001
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdout": "ONE-DONE\n"
+    },
+    {
+      "name": "print-total-over-json",
+      "what": "files that add up to one character over the total limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "json"
+      ],
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30001,
+          "utf8Bytes": 30001
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ],
+      "result": "ONE-DONE"
+    },
+    {
+      "name": "print-total-over-stream-json",
+      "what": "files that add up to one character over the total limit",
+      "mode": "print",
+      "contextWindow": 200000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 30001,
+          "utf8Bytes": 30001
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ]
+    },
+    {
+      "name": "w1m-file-at",
+      "what": "one file of exactly the per-file limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 200000,
+          "utf8Bytes": 200000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 5128
+      }
+    },
+    {
+      "name": "w1m-file-over",
+      "what": "one file one character over the per-file limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 200001,
+          "utf8Bytes": 200001
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (200.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 200.0k-char limit (200.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (200.0k chars > 200.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 5128
+      }
+    },
+    {
+      "name": "w1m-under",
+      "what": "two small files, under both limits",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 1000,
+          "utf8Bytes": 1000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 52
+      }
+    },
+    {
+      "name": "w1m-total-at",
+      "what": "files that add up to exactly the total limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 100000,
+          "utf8Bytes": 100000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 100000,
+          "utf8Bytes": 100000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 5128
+      }
+    },
+    {
+      "name": "w1m-total-over",
+      "what": "files that add up to one character over the total limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6[1m]",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 100001,
+          "utf8Bytes": 100001
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 100000,
+          "utf8Bytes": 100000
+        }
+      ],
+      "startRows": [
+        "⚠ 2 instruction files add up to 200.0k chars, over the 200.0k-char total limit · largest: CLAUDE.md (100.0k),",
+        "  CLAUDE.local.md (100.0k) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ 2 instruction files add up to 200.0k chars, over the 200.0k-char total limit · largest: CLAUDE.md (100.0k),",
+        "  CLAUDE.local.md (100.0k) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Instruction files will impact performance: 2 files, 200.0k chars in total > 200.0k"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 5128
+      }
+    },
+    {
+      "name": "print1m-file-over-text",
+      "what": "one file one character over the per-file limit",
+      "mode": "print",
+      "contextWindow": 1000000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6[1m]",
+        "--output-format",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 200001,
+          "utf8Bytes": 200001
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdout": "ONE-DONE\n"
+    },
+    {
+      "name": "print1m-file-over-json",
+      "what": "one file one character over the per-file limit",
+      "mode": "print",
+      "contextWindow": 1000000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6[1m]",
+        "--output-format",
+        "json"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 200001,
+          "utf8Bytes": 200001
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ],
+      "result": "ONE-DONE"
+    },
+    {
+      "name": "print1m-file-over-stream-json",
+      "what": "one file one character over the per-file limit",
+      "mode": "print",
+      "contextWindow": 1000000,
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-sonnet-4-6[1m]",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 200001,
+          "utf8Bytes": 200001
+        }
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "warningInOutput": false,
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ]
+    },
+    {
+      "name": "opus55-file-at",
+      "what": "claude-opus-5-5, one file of 150000",
+      "mode": "interactive",
+      "model": "claude-opus-5-5",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 150000,
+          "utf8Bytes": 150000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 3846
+      }
+    },
+    {
+      "name": "opus55-file-over",
+      "what": "claude-opus-5-5, one file of 150001",
+      "mode": "interactive",
+      "model": "claude-opus-5-5",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 150001,
+          "utf8Bytes": 150001
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (150.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 150.0k-char limit (150.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (150.0k chars > 150.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 3846
+      }
+    },
+    {
+      "name": "largest-three",
+      "what": "five files, each under the limit: the list of the three largest",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 38000,
+          "utf8Bytes": 38000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 37000,
+          "utf8Bytes": 37000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 36000,
+          "utf8Bytes": 36000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 39000,
+          "utf8Bytes": 39000
+        },
+        {
+          "path": "ws/.claude/rules/style.md",
+          "utf16Units": 2000,
+          "utf8Bytes": 2000
+        }
+      ],
+      "startRows": [
+        "⚠ 5 instruction files add up to 152.0k chars, over the 120.0k-char total limit · largest: CLAUDE.local.md (39.0k),",
+        "  <run>\\profile\\CLAUDE.md (38.0k),",
+        "  <run>\\CLAUDE.md (37.0k) · /memory to free up",
+        "  context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ 5 instruction files add up to 152.0k chars, over the 120.0k-char total limit · largest: CLAUDE.local.md (39.0k),",
+        "  <run>\\profile\\CLAUDE.md (38.0k),",
+        "  <run>\\CLAUDE.md (37.0k) · /memory to free up",
+        "  context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Instruction files will impact performance: 5 files, 152.0k chars in total > 120.0k"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\.claude\\rules\\style.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3898
+      }
+    },
+    {
+      "name": "one-over-total-under",
+      "what": "one file over; the others are under the total limit although all four are over it",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 50000,
+          "utf8Bytes": 50000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 30000,
+          "utf8Bytes": 30000
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (50.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (50.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (50.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3589
+      }
+    },
+    {
+      "name": "one-over-total-over",
+      "what": "one file over and the others over the total limit: both warnings",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 35000,
+          "utf8Bytes": 35000
+        },
+        {
+          "path": "<run>/CLAUDE.md",
+          "utf16Units": 35000,
+          "utf8Bytes": 35000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 50000,
+          "utf8Bytes": 50000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 35000,
+          "utf8Bytes": 35000
+        },
+        {
+          "path": "ws/.claude/rules/style.md",
+          "utf16Units": 35000,
+          "utf8Bytes": 35000
+        }
+      ],
+      "startRows": [
+        "⚠ 5 instruction files add up to 190.0k chars, over the 120.0k-char total limit · largest: CLAUDE.md (50.0k),",
+        "  <run>\\profile\\CLAUDE.md (35.0k),",
+        "  <run>\\CLAUDE.md (35.0k) · /memory to free up",
+        "  context",
+        "⚠ CLAUDE.md is over the 40.0k-char limit (50.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ 5 instruction files add up to 190.0k chars, over the 120.0k-char total limit · largest: CLAUDE.md (50.0k),",
+        "  <run>\\profile\\CLAUDE.md (35.0k),",
+        "  <run>\\CLAUDE.md (35.0k) · /memory to free up",
+        "  context",
+        "⚠ CLAUDE.md is over the 40.0k-char limit (50.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Instruction files will impact performance: 5 files, 190.0k chars in total > 120.0k",
+          "  ⚠ Large CLAUDE.md will impact performance (50.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\.claude\\rules\\style.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 4874
+      }
+    },
+    {
+      "name": "two-over",
+      "what": "three files over the per-file limit: the order",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 43000,
+          "utf8Bytes": 43000
+        },
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 45000,
+          "utf8Bytes": 45000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 41000,
+          "utf8Bytes": 41000
+        }
+      ],
+      "startRows": [
+        "⚠ <run>\\profile\\CLAUDE.md is over the 40.0k-char limit",
+        "  (43.0k chars) · /memory to free up context",
+        "⚠ CLAUDE.md is over the 40.0k-char limit (45.0k chars) · /memory to free up context",
+        "⚠ CLAUDE.local.md is over the 40.0k-char limit (41.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ <run>\\profile\\CLAUDE.md is over the 40.0k-char limit",
+        "  (43.0k chars) · /memory to free up context",
+        "⚠ CLAUDE.md is over the 40.0k-char limit (45.0k chars) · /memory to free up context",
+        "⚠ CLAUDE.local.md is over the 40.0k-char limit (41.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large ~\\profile\\CLAUDE.md will impact performance (43.0k chars > 40.0k)",
+          "  ⚠ Large CLAUDE.md will impact performance (45.0k chars > 40.0k)",
+          "  ⚠ Large CLAUDE.local.md will impact performance (41.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3308
+      }
+    },
+    {
+      "name": "import-over",
+      "what": "an imported file over the limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 17,
+          "utf8Bytes": 17,
+          "startsWith": "See @docs/big.md\n"
+        },
+        {
+          "path": "ws/docs/big.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "startRows": [
+        "⚠ docs\\big.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ docs\\big.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large docs\\big.md will impact performance (40.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\docs\\big.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "rule-over",
+      "what": "a rules file over the limit",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/.claude/rules/style.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "startRows": [
+        "⚠ .claude\\rules\\style.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ .claude\\rules\\style.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large .claude\\rules\\style.md will impact performance (40.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\.claude\\rules\\style.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "agents-md-over",
+      "what": "an AGENTS.md over the limit, no CLAUDE.md",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/AGENTS.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\AGENTS.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "count-astral",
+      "what": "20000 characters outside the BMP and one more: 40001 UTF-16 units, 20001 code points",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 80001,
+          "startsWith": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (40.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 0
+      }
+    },
+    {
+      "name": "count-two-byte",
+      "what": "40000 two-byte characters",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40000,
+          "utf8Bytes": 80000,
+          "startsWith": "éééééééééééééééééééééééé"
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 0
+      }
+    },
+    {
+      "name": "count-comment",
+      "what": "an HTML comment that takes the file over 40000",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 44012,
+          "utf8Bytes": 44012,
+          "commentUnits": 5009,
+          "trailingLineEnds": 1
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 1000
+      }
+    },
+    {
+      "name": "count-frontmatter",
+      "what": "a rules file whose frontmatter takes it over 40000",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/.claude/rules/style.md",
+          "utf16Units": 44022,
+          "utf8Bytes": 44022,
+          "frontmatterUnits": 5022
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\.claude\\rules\\style.md"
+        ],
+        "inventedRuleLines": 1000
+      }
+    },
+    {
+      "name": "count-line-ends",
+      "what": "40000 characters and three line ends",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 40003,
+          "utf8Bytes": 40003,
+          "trailingLineEnds": 3
+        }
+      ],
+      "startRows": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ CLAUDE.md is over the 40.0k-char limit (40.0k chars) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Large CLAUDE.md will impact performance (40.0k chars > 40.0k)"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "count-crlf",
+      "what": "40010 units with CRLF, 36009 without the CR",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 36009,
+          "utf8Bytes": 36009,
+          "startsWith": "abcdefgh\nabcdefgh\nabcdef"
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md"
+        ],
+        "inventedRuleLines": 0
+      }
+    },
+    {
+      "name": "child-loaded-later",
+      "what": "a child folder's file over the limit, loaded by a Read during a Turn",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/child/CLAUDE.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        },
+        {
+          "path": "ws/child/x.txt",
+          "utf16Units": 2,
+          "utf8Bytes": 2,
+          "startsWith": "x\n"
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "rowsAfterRead": [
+        "❯ Read it.",
+        "  Read 1 file",
+        "  ⎿  Loaded child\\CLAUDE.md",
+        "● ONE-DONE"
+      ],
+      "sent": {
+        "filesNamed": [],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "agents-md-status-after",
+      "what": "the same, with /status after the first prompt",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "ws/AGENTS.md",
+          "utf16Units": 40001,
+          "utf8Bytes": 40001
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\AGENTS.md"
+        ],
+        "inventedRuleLines": 1026
+      }
+    },
+    {
+      "name": "agents-md-with-user",
+      "what": "AGENTS.md of 90000 and a profile CLAUDE.md of 40000",
+      "mode": "interactive",
+      "model": "claude-sonnet-4-6",
+      "contextWindow": 200000,
+      "files": [
+        {
+          "path": "<run>/profile/CLAUDE.md",
+          "utf16Units": 40000,
+          "utf8Bytes": 40000
+        },
+        {
+          "path": "ws/AGENTS.md",
+          "utf16Units": 90000,
+          "utf8Bytes": 90000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\profile\\CLAUDE.md",
+          "<run>\\ws\\AGENTS.md"
+        ],
+        "inventedRuleLines": 3334
+      }
+    },
+    {
+      "name": "opus55-total-at",
+      "what": "claude-opus-5-5, two files that add up to 150000",
+      "mode": "interactive",
+      "model": "claude-opus-5-5",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 75000,
+          "utf8Bytes": 75000
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 75000,
+          "utf8Bytes": 75000
+        }
+      ],
+      "startRows": [],
+      "rowsAfterPrompt": [],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [],
+        "otherDiagnosticsBefore": null
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3846
+      }
+    },
+    {
+      "name": "opus55-total-over",
+      "what": "claude-opus-5-5, two files that add up to 150001",
+      "mode": "interactive",
+      "model": "claude-opus-5-5",
+      "contextWindow": 1000000,
+      "files": [
+        {
+          "path": "ws/CLAUDE.md",
+          "utf16Units": 75001,
+          "utf8Bytes": 75001
+        },
+        {
+          "path": "ws/CLAUDE.local.md",
+          "utf16Units": 75000,
+          "utf8Bytes": 75000
+        }
+      ],
+      "startRows": [
+        "⚠ 2 instruction files add up to 150.0k chars, over the 150.0k-char total limit · largest: CLAUDE.md (75.0k),",
+        "  CLAUDE.local.md (75.0k) · /memory to free up context"
+      ],
+      "rowsAfterPrompt": [
+        "⚠ 2 instruction files add up to 150.0k chars, over the 150.0k-char total limit · largest: CLAUDE.md (75.0k),",
+        "  CLAUDE.local.md (75.0k) · /memory to free up context"
+      ],
+      "status": {
+        "panelTab": "Status",
+        "heading": "System diagnostics",
+        "rows": [
+          "  ⚠ Instruction files will impact performance: 2 files, 150.0k chars in total > 150.0k"
+        ],
+        "otherDiagnosticsBefore": 3
+      },
+      "sent": {
+        "filesNamed": [
+          "<run>\\ws\\CLAUDE.md",
+          "<run>\\ws\\CLAUDE.local.md"
+        ],
+        "inventedRuleLines": 3846
+      }
+    }
+  ]
+}

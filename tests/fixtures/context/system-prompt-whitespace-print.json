@@ -1,0 +1,1154 @@
+{
+  "case": "context-system-prompt-whitespace-print",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows 11 x64",
+  "host": "conhost pseudo console (ConPTY) 120x40 for interactive cases; pipes for print cases",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f07/driver/f07_08_cases.py",
+    "fixtureFile": "stock/cap-s1-f07/driver/f07_08_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "mode": "print, --output-format json, --model claude-opus-5-5",
+    "prompt": "Reply with one line.",
+    "instructionFiles": "none",
+    "profile": "fresh",
+    "provider": "scripted mock on loopback"
+  },
+  "summary": [
+    "White space is what JavaScript trim removes: spaces, tab, CR, LF, U+00A0 and U+2003 were each taken as white space.",
+    "--system-prompt or --system-prompt-file with white space alone: the system field has two blocks, the billing header and the identity. The main prompt is not sent and the default does not come back.",
+    "A text with any other character is sent verbatim, with its outer white space.",
+    "--append-system-prompt and its file form with white space alone: the identity is the appended-run identity, and the main block is the default main prompt, LF LF and the white space.",
+    "With both a file and an option text, the two are joined by a blank line. A replacing join is sent whole when any of it is not white space and dropped when all of it is. An appending join is appended in both cases.",
+    "--system-prompt of white space with --append-system-prompt text: the third block is the appended text alone. With white space in both: two blocks.",
+    "Every case exits 0 with empty stderr and sends one request."
+  ],
+  "coverage": {
+    "recorded": [
+      "the four options with three spaces and with one line end",
+      "space, tab, CR, LF, U+00A0 and U+2003",
+      "text with outer white space",
+      "file and option together, and replacing with appending"
+    ],
+    "notRecorded": [
+      "the interactive shell",
+      "an empty file",
+      "a sub-agent's prompt option"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder and <run-key> its project key in the profile. Lengths and digests are taken after this replacement.",
+    "The billing header is named, not kept. The default main prompt is kept as length and SHA-256; appendedAfterDefault is what follows it, exactly."
+  ],
+  "cases": [
+    {
+      "name": "ws-baseline",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-sp-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-ap-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\n   ",
+            "length": 7014,
+            "sha256": "c96f931d83ba89f47542f4b30a255c13f49fb70e7dc2ca8f9fa63088b7d1e879",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-spfile-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt-file",
+        "p.txt"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "p.txt": "   "
+      }
+    },
+    {
+      "name": "ws-apfile-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt-file",
+        "a.txt"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\n   ",
+            "length": 7014,
+            "sha256": "c96f931d83ba89f47542f4b30a255c13f49fb70e7dc2ca8f9fa63088b7d1e879",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "a.txt": "   "
+      }
+    },
+    {
+      "name": "ws-sp-newline",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "\n"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-ap-newline",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt",
+        "\n"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\n\n",
+            "length": 7012,
+            "sha256": "84547365cdddaa0252baef524166d19da87aa3ff6af2543770b3c2cdc120c9c9",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-spfile-newline",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt-file",
+        "p.txt"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "p.txt": "\n"
+      }
+    },
+    {
+      "name": "ws-apfile-newline",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt-file",
+        "a.txt"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\n\n",
+            "length": 7012,
+            "sha256": "84547365cdddaa0252baef524166d19da87aa3ff6af2543770b3c2cdc120c9c9",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "a.txt": "\n"
+      }
+    },
+    {
+      "name": "ws-sp-mixed",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        " \t\r\n "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-sp-nbsp",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "  "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-sp-padded",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "  PADDED  \n"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "  PADDED  \n",
+            "length": 11,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-ap-padded",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt",
+        "  PADDED  \n"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\n  PADDED  \n",
+            "length": 7022,
+            "sha256": "9c97f228bc52187ef475407978a4d70df08ff906412eed9f186e3408585dd515",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-spfile-spaces-sp-text",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt-file",
+        "p.txt",
+        "--system-prompt",
+        "OPT"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "   \n\nOPT",
+            "length": 8,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "p.txt": "   "
+      }
+    },
+    {
+      "name": "ws-spfile-text-sp-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt-file",
+        "p.txt",
+        "--system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "FILE\n\n   ",
+            "length": 9,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "p.txt": "FILE\n"
+      }
+    },
+    {
+      "name": "ws-apfile-text-ap-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt-file",
+        "a.txt",
+        "--append-system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\nFILE\n\n   ",
+            "length": 7020,
+            "sha256": "8dd28304edbcae988ccaa5406b4c932dccc0cb5ed78e06c8010daf071be32617",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "a.txt": "FILE\n"
+      }
+    },
+    {
+      "name": "ws-sp-spaces-ap-text",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "   ",
+        "--append-system-prompt",
+        "APPEND_PROBE"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "APPEND_PROBE",
+            "length": 12,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-sp-text-ap-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "SYSTEM_PROBE",
+        "--append-system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "SYSTEM_PROBE\n\n   ",
+            "length": 17,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-sp-spaces-ap-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "   ",
+        "--append-system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ws-spfile-spaces-sp-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt-file",
+        "p.txt",
+        "--system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "p.txt": "   "
+      }
+    },
+    {
+      "name": "ws-apfile-spaces-ap-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt-file",
+        "a.txt",
+        "--append-system-prompt",
+        "   "
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\n   \n\n   ",
+            "length": 7019,
+            "sha256": "2aecc3eb88a273923de4be936e2453efdb875cfeec28210e1e556ac7df5e6588",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ]
+      },
+      "files": {
+        "a.txt": "   "
+      }
+    }
+  ]
+}

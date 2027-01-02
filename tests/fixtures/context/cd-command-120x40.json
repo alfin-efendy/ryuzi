@@ -1,0 +1,2797 @@
+{
+  "case": "context-cd-command-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows 11 x64",
+  "host": "conhost pseudo console (ConPTY) 120x40 for interactive cases; pipes for print cases",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f07/driver/f07_13_cases.py",
+    "fixtureFile": "stock/cap-s1-f07/driver/f07_13_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "terminal": "120x40, fullscreen renderer",
+    "argv": [
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "default"
+    ],
+    "workspace": "<run>/ws, trusted; it holds child/, 'with space'/ and file.txt",
+    "sibling": "<run>/outside, not trusted",
+    "instructionFiles": "none",
+    "git": "no repository"
+  },
+  "summary": [
+    "Refusals: 'Usage: /cd <path>', 'Couldn't find a directory at <path>.', '<path> isn't a directory. Did you mean <parent>?', 'Already in <path>.'. All paths are the full absolute path.",
+    "A move prints 'Moved to <path>' with no full stop, and the header shows the new folder.",
+    "An untrusted folder raises 'Moving to a new directory:' with 'No, stay put' preselected. Enter on it and Esc print 'Staying in <current path>'. Yes moves and records the folder as trusted.",
+    "Quotes around the path are removed. A space needs no quotes. ~ is the home folder.",
+    "A refused or cancelled /cd adds three user blocks to the next request: a local-command caveat, the command and its output line. A move adds no caveat: it adds the command, its output line and a working directory reminder.",
+    "After the blocks of a move come the prompt and, when the request already holds an environment block that names another folder, an environment update.",
+    "Before the first prompt there is no update: the environment block names the new folder. Away and back with no prompt between adds no update.",
+    "/cd typed during a Turn is queued and runs after it.",
+    "In print mode the result is '/cd isn't available in this environment.', exit 0, no request.",
+    "The Session's transcript moves to the project folder of the new directory."
+  ],
+  "coverage": {
+    "recorded": [
+      "the cases (a) to (f) of the ticket",
+      "quoting, ~, a trailing slash and the folder completion",
+      "a folder that is already trusted, trust kept after Yes, and the dialog of a folder with settings",
+      "the queued command, print mode, the transcript's place and the trust records"
+    ],
+    "notRecorded": [
+      "colours and cell attributes",
+      "the classic renderer",
+      "what the new folder's instructions, settings, hooks, skills and tool servers change (tickets 43 and 48)",
+      "a resume or -c after a move",
+      "a blocked move by a Cd rule (ticket 43)"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder; on screen it was a Windows path of 64/65/67/69/70/71/72/73/74/77/78/80 characters, so the wrap column of a long row depends on it. <run-key> is its project key.",
+    "<uuid> is an id. A row of rule characters is <rule>. The turn's closing verb and time are <verb> and <time>. The three header rows are left out; headerPath is the folder they show.",
+    "Reminders and the environment block are kept as length, digest and short phrases."
+  ],
+  "evidenceId": "f07-13-cd-command",
+  "comparatorEnvironment": "fresh profile and home in the run folder, dummy API key, Provider on loopback, NO_COLOR=1",
+  "provider": "scripted mock on loopback; one text reply for each prompt",
+  "userSettings": {
+    "theme": "auto"
+  },
+  "requestLayout": "for each move: [user: command-name block], [user: local-command-stdout block], [user: <system-reminder>], then the prompt; the environment update is a system-role message after the prompt",
+  "placeholders": {
+    "<run>": "the run folder",
+    "<path>": "an absolute path",
+    "<time>": "a clock time"
+  },
+  "expected": {
+    "environmentUpdate": "# Environment update\n - Primary working directory: <path> (was <previous path>)",
+    "commandBlock": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>child</command-args>\n",
+    "outputBlock": "<local-command-stdout>Moved to <path></local-command-stdout>\n"
+  },
+  "negativePath": [
+    "refusals",
+    "outside-default",
+    "outside-esc",
+    "print"
+  ],
+  "ryuziDifference": "Ryuzi lists /cd and does nothing on Enter.",
+  "cases": [
+    {
+      "name": "refusals",
+      "what": "(a) no argument, (b) a missing path, (c) a file, (d) the current directory, a missing path below a folder, then a prompt",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd"
+            }
+          ],
+          "snapshot": "bare-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ /cd                         Move this session to a new working directory",
+            "<rule>",
+            "❯ /cd",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "bare",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd nowhere"
+            }
+          ],
+          "snapshot": "missing-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "<rule>",
+            "❯ /cd nowhere",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "missing",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd file.txt"
+            }
+          ],
+          "snapshot": "file-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "<rule>",
+            "❯ /cd file.txt",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "file",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "❯ /cd file.txt",
+            "  ⎿  <run>\\ws\\file.txt isn't a directory. Did you mean",
+            "     <run>\\ws?",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ."
+            }
+          ],
+          "snapshot": "dot-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "❯ /cd file.txt",
+            "  ⎿  <run>\\ws\\file.txt isn't a directory. Did you mean",
+            "     <run>\\ws?",
+            "<rule>",
+            "❯ /cd .",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "dot",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "❯ /cd file.txt",
+            "  ⎿  <run>\\ws\\file.txt isn't a directory. Did you mean",
+            "     <run>\\ws?",
+            "❯ /cd .",
+            "  ⎿  Already in <run>\\ws.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd child/none/deeper"
+            }
+          ],
+          "snapshot": "parent-of-missing-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "❯ /cd file.txt",
+            "  ⎿  <run>\\ws\\file.txt isn't a directory. Did you mean",
+            "     <run>\\ws?",
+            "❯ /cd .",
+            "  ⎿  Already in <run>\\ws.",
+            "<rule>",
+            "❯ /cd child/none/deeper",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "parent-of-missing",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "❯ /cd file.txt",
+            "  ⎿  <run>\\ws\\file.txt isn't a directory. Did you mean",
+            "     <run>\\ws?",
+            "❯ /cd .",
+            "  ⎿  Already in <run>\\ws.",
+            "❯ /cd child/none/deeper",
+            "  ⎿  Couldn't find a directory at",
+            "     <run>\\ws\\child\\none\\deeper.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say after."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "after",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "❯ /cd nowhere",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\nowhere.",
+            "❯ /cd file.txt",
+            "  ⎿  <run>\\ws\\file.txt isn't a directory. Did you mean",
+            "     <run>\\ws?",
+            "❯ /cd .",
+            "  ⎿  Already in <run>\\ws.",
+            "❯ /cd child/none/deeper",
+            "  ⎿  Couldn't find a directory at",
+            "     <run>\\ws\\child\\none\\deeper.",
+            "❯ Say after.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 1,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args></command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Usage: /cd <path></local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>nowhere</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Couldn't find a directory at <run>\\ws\\nowhere.</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>file.txt</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout><run>\\ws\\file.txt isn't a directory. Did you mean <run>\\ws?</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>.</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Already in <run>\\ws.</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>child/none/deeper</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Couldn't find a directory at <run>\\ws\\child\\none\\deeper.</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say after."
+          },
+          {
+            "role": "system",
+            "form": "block",
+            "cacheControl": true,
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "child",
+      "what": "(e) a child folder after a Turn, a prompt, back with ..; a prompt",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd child"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "  ❯ child/   directory",
+            "<rule>",
+            "❯ /cd child",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd .."
+            }
+          ],
+          "snapshot": "back-typed",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯ /cd ..",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "back",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ..",
+            "  ⎿  Moved to <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say third."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "third",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ..",
+            "  ⎿  Moved to <run>\\ws",
+            "❯ Say third.",
+            "● THREE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 3,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>child</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\ws\\child</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\ws\\child (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 633,
+            "sha256": "18da4885fbe3ed7270c5580d1dffb3beec4b99585287a979f51e2221609e3088",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say second."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "text": "# Environment update\n - Primary working directory: <run>\\ws\\child (was <run>\\ws)"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "TWO-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>..</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\ws</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\ws (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 615,
+            "sha256": "5bbd9f285dfc6f4e2181b542f85ccbe872b5ac7ebab9d98e6363b1ee4922feca",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say third."
+          },
+          {
+            "role": "system",
+            "form": "block",
+            "cacheControl": true,
+            "text": "# Environment update\n - Primary working directory: <run>\\ws (was <run>\\ws\\child)"
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 3
+      }
+    },
+    {
+      "name": "child-before-prompt",
+      "what": "(e) a child folder before the first prompt",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd child"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ child/   directory",
+            "<rule>",
+            "❯ /cd child",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 1,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>child</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\ws\\child</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\ws\\child (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 633,
+            "sha256": "18da4885fbe3ed7270c5580d1dffb3beec4b99585287a979f51e2221609e3088",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "block",
+            "cacheControl": true,
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws\\child"
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-child/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    },
+    {
+      "name": "child-twice-no-prompt",
+      "what": "away and back with no prompt between",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd child"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "  ❯ child/   directory",
+            "<rule>",
+            "❯ /cd child",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd .."
+            }
+          ],
+          "snapshot": "back-typed",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "<rule>",
+            "❯ /cd ..",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "back",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ /cd ..",
+            "  ⎿  Moved to <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ /cd ..",
+            "  ⎿  Moved to <run>\\ws",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 2,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>child</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\ws\\child</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\ws\\child (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 633,
+            "sha256": "18da4885fbe3ed7270c5580d1dffb3beec4b99585287a979f51e2221609e3088",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>..</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\ws</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\ws (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 615,
+            "sha256": "5bbd9f285dfc6f4e2181b542f85ccbe872b5ac7ebab9d98e6363b1ee4922feca",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "cacheControl": true,
+            "text": "Say second."
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 3
+      }
+    },
+    {
+      "name": "space-unquoted",
+      "what": "a folder name with a space, no quotes",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd with space"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ with space/   directory",
+            "<rule>",
+            "❯ /cd with space",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "space",
+          "rows": [
+            "❯ /cd with space",
+            "  ⎿  Moved to <run>\\ws\\with space",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-with-space/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    },
+    {
+      "name": "space-quoted",
+      "what": "the same in double quotes",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd \"with space\""
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd \"with space\"",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "space",
+          "rows": [
+            "❯ /cd \"with space\"",
+            "  ⎿  Moved to <run>\\ws\\with space",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-with-space/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    },
+    {
+      "name": "outside-default",
+      "what": "(f) an untrusted sibling folder; Enter on the preselected row",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "enter",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Staying in <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Staying in <run>\\ws",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 2,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>../outside</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Staying in <run>\\ws</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "cacheControl": true,
+            "text": "Say second."
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "outside-esc",
+      "what": "(f) the same; Esc",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Escape"
+            }
+          ],
+          "snapshot": "esc",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Staying in <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Staying in <run>\\ws",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 2,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>../outside</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Staying in <run>\\ws</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "cacheControl": true,
+            "text": "Say second."
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "outside-yes",
+      "what": "(f) the same; Down, Enter",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Down"
+            }
+          ],
+          "snapshot": "down",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "     No, stay put",
+            "   ❯ Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "yes",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 2,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>../outside</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\outside</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\outside (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 630,
+            "sha256": "c8bc93afbe39fb0f6de5b2d06f1cb379475d9940cd76e7df41446cc54c8a0891",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say second."
+          },
+          {
+            "role": "system",
+            "form": "block",
+            "cacheControl": true,
+            "text": "# Environment update\n - Primary working directory: <run>\\outside (was <run>\\ws)"
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/outside",
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-outside/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 2
+      }
+    },
+    {
+      "name": "outside-trusted",
+      "what": "a sibling folder that is already trusted",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "first",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 2,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>../outside</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\outside</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\outside (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 630,
+            "sha256": "c8bc93afbe39fb0f6de5b2d06f1cb379475d9940cd76e7df41446cc54c8a0891",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say second."
+          },
+          {
+            "role": "system",
+            "form": "block",
+            "cacheControl": true,
+            "text": "# Environment update\n - Primary working directory: <run>\\outside (was <run>\\ws)"
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/outside",
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-outside/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 2
+      }
+    },
+    {
+      "name": "tilde",
+      "what": "a path that starts with ~ (the harness makes the run folder the home folder)",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd ~/ws/child"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ child/   directory",
+            "<rule>",
+            "❯ /cd ~/ws/child",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ /cd ~/ws/child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-child/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    },
+    {
+      "name": "print",
+      "what": "/cd in print mode",
+      "argv": [
+        "-p",
+        "/cd child",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "/cd isn't available in this environment.",
+      "subtype": "success",
+      "isError": false,
+      "numTurns": 0,
+      "providerRequests": 0
+    },
+    {
+      "name": "outside-with-settings",
+      "what": "a sibling folder whose settings allow a tool and set a hook; Esc",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   ⚠ This directory pre-approves 1 tool permission in .claude/settings.json: Bash(echo:*)",
+            "   ⚠ This directory configures hooks that run commands, declared in .claude/settings.json",
+            "   These will apply to this session as soon as you move. Only proceed if you trust this configuration.",
+            "   Trusting it loads .claude/settings.json.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Escape"
+            }
+          ],
+          "snapshot": "esc",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Staying in <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "outside-digit",
+      "what": "the same; the digit 2, then Esc",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "2"
+            }
+          ],
+          "snapshot": "two",
+          "headerPath": "~\\ws",
+          "rows": [
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Escape"
+            }
+          ],
+          "snapshot": "esc",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Staying in <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "outside-trust-kept",
+      "what": "Yes, back, and the same folder again",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "   ❯ No, stay put",
+            "     Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Down"
+            }
+          ],
+          "snapshot": "down",
+          "headerPath": "~\\ws",
+          "rows": [
+            "<rule>",
+            "   Moving to a new directory:",
+            "   <run>\\outside",
+            "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+            "   Claude Code'll be able to read, edit, and execute files here.",
+            "   Files here can run code and change settings without asking. Learn more",
+            "     No, stay put",
+            "   ❯ Yes, move here",
+            "   enter to confirm · esc to cancel"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "yes",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ../ws"
+            }
+          ],
+          "snapshot": "back-typed",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "  ❯ ws/   directory",
+            "<rule>",
+            "❯ /cd ../ws",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "back",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "❯ /cd ../ws",
+            "  ⎿  Moved to <run>\\ws",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "/cd ../outside"
+            }
+          ],
+          "snapshot": "again-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "❯ /cd ../ws",
+            "  ⎿  Moved to <run>\\ws",
+            "  ❯ outside/   directory",
+            "<rule>",
+            "❯ /cd ../outside",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "again",
+          "headerPath": "~\\outside",
+          "rows": [
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "❯ /cd ../ws",
+            "  ⎿  Moved to <run>\\ws",
+            "❯ /cd ../outside",
+            "  ⎿  Moved to <run>\\outside",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/outside",
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-outside/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 3
+      }
+    },
+    {
+      "name": "single-quoted",
+      "what": "the same in single quotes",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd 'with space'"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd 'with space'",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "space",
+          "rows": [
+            "❯ /cd 'with space'",
+            "  ⎿  Moved to <run>\\ws\\with space",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-with-space/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    },
+    {
+      "name": "open-quote",
+      "what": "an opening quote without its pair",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd \"with space"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd \"with space",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd \"with space",
+            "  ⎿  Couldn't find a directory at <run>\\ws\"with space.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "trailing-slash",
+      "what": "a trailing slash",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd child/"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd child/",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ /cd child/",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-child/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    },
+    {
+      "name": "completion",
+      "what": "Enter while the folder menu shows child/",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd ch"
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ child/   directory",
+            "<rule>",
+            "❯ /cd ch",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd ch",
+            "  ⎿  Couldn't find a directory at <run>\\ws\\ch.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "bare-space",
+      "what": "/cd and three spaces",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd   "
+            }
+          ],
+          "snapshot": "move-typed",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "move",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ /cd",
+            "  ⎿  Usage: /cd <path>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "queued",
+      "what": "/cd typed while a Turn runs",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "Say first."
+            },
+            {
+              "key": "Enter"
+            },
+            {
+              "type": "/cd child"
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "queued",
+          "headerPath": "~\\ws",
+          "rows": [
+            "❯ Say first.",
+            "❯ /cd child",
+            "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "<spinner>",
+            "<rule>",
+            "❯ Press up to edit queued messages",
+            "<rule>",
+            "  ⏸ manual mode on · esc to interrupt"
+          ]
+        },
+        {
+          "after": [],
+          "snapshot": "done",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 15s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "after": [
+            {
+              "type": "Say second."
+            },
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "second",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ Say first.",
+            "● ONE-DONE",
+            "✻ <verb> for 15s · done <time>",
+            "❯ /cd child",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "❯ Say second.",
+            "● TWO-DONE",
+            "✻ <verb> for 0s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": {
+        "mainRequests": 2,
+        "systemFieldSameInAll": true,
+        "lastMainRequestMessages": [
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "git attribution reminder"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say first."
+          },
+          {
+            "role": "system",
+            "form": "string",
+            "kind": "environment block",
+            "primaryWorkingDirectory": "<run>\\ws"
+          },
+          {
+            "role": "assistant",
+            "form": "block",
+            "text": "ONE-DONE"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<command-name>/cd</command-name>\n            <command-message>cd</command-message>\n            <command-args>child</command-args>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "<local-command-stdout>Moved to <run>\\ws\\child</local-command-stdout>\n"
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "kind": "working directory reminder",
+            "startsWith": "<system-reminder>\nThe session's working directory has changed to <run>\\ws\\child (via /cd).",
+            "wrappedIn": "<system-reminder>",
+            "length": 633,
+            "sha256": "18da4885fbe3ed7270c5580d1dffb3beec4b99585287a979f51e2221609e3088",
+            "phrases": [
+              "that information is stale",
+              "All tool calls and relative paths now resolve from",
+              "its CLAUDE.md, if any, follows below",
+              "they cannot be unset"
+            ]
+          },
+          {
+            "role": "user",
+            "form": "block",
+            "text": "Say second."
+          },
+          {
+            "role": "system",
+            "form": "block",
+            "cacheControl": true,
+            "text": "# Environment update\n - Primary working directory: <run>\\ws\\child (was <run>\\ws)"
+          }
+        ]
+      },
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-child/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 2
+      }
+    },
+    {
+      "name": "argument-menu",
+      "what": "/cd and one space, then Tab",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd "
+            }
+          ],
+          "snapshot": "menu",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd  <path>",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Tab"
+            }
+          ],
+          "snapshot": "tab",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd  <path>",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [],
+        "relocatedRecords": 0
+      }
+    },
+    {
+      "name": "tab-completion",
+      "what": "Tab on the folder menu, then Enter",
+      "steps": [
+        {
+          "after": [
+            {
+              "type": "/cd ch"
+            }
+          ],
+          "snapshot": "menu",
+          "headerPath": "~\\ws",
+          "rows": [
+            "  ❯ child/   directory",
+            "<rule>",
+            "❯ /cd ch",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Tab"
+            }
+          ],
+          "snapshot": "tab",
+          "headerPath": "~\\ws",
+          "rows": [
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯ /cd <run>\\ws\\child/",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "after": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "snapshot": "enter",
+          "headerPath": "~\\ws\\child",
+          "rows": [
+            "❯ /cd <run>\\ws\\child/",
+            "  ⎿  Moved to <run>\\ws\\child",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "requests": null,
+      "after": {
+        "trustedProjects": [
+          "<run>/ws"
+        ],
+        "transcripts": [
+          "projects/<run-key>-ws-child/<uuid>.jsonl"
+        ],
+        "relocatedRecords": 1
+      }
+    }
+  ]
+}

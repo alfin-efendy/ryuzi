@@ -1,0 +1,2640 @@
+{
+  "case": "auto-compact-threshold-print",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "piped stdio in print mode; conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set for the interactive cases, 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-compact/driver/f07_39_cases.py",
+    "fixtureFile": "stock/cap-s1-compact/driver/f07_39_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace under <run>. The Provider is a scripted mock on 127.0.0.1. No credential is real.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, proxy variables name 127.0.0.1:9.",
+    "The runs are made without a command sandbox, so tools and hooks of the comparator run. Every run used here ended with no process left and no connection to a host but the loopback.",
+    "Threshold and model cases are print launches of one Session (--continue, second prompt on stdin). The first Turn reads a file, because a history of one exchange is not compacted (single-round-too-few-groups).",
+    "Cases of kind threshold and pending-prompt were found by bisection. The driver's other case files are f07_39_rounds.py, f07_39_more.py and f07_39_models.py."
+  ],
+  "summary": [
+    "Without a percentage the threshold is window - 20000 - 13000 estimated tokens: 167000 for a window of 200000, 967000 for 1000000, 67000 for 100000. 20000 is the output reserve; every Model here has a larger maximum output.",
+    "The count is input + cache creation + cache read + output of the last reply plus an estimate of what follows it. With the prompt 'Two.' on claude-opus-5-5 the first compacting input count at 200000 is 166991 (output 5); on claude-sonnet-4-6 it is 166962.",
+    "The percentage variable takes the percent of window - 20000 and can only lower the threshold. The window variable wins over the setting. A setting above the Model's window changes nothing.",
+    "Without a chosen window, sonnet 4.5 (also [1m]), opus 4.5 and haiku 4.5 do not compact by themselves at any count tried; sonnet 4.6, opus 4.6, the 5.5 Models and an unknown Model name do.",
+    "The estimate of text that the Provider has not counted depends on the text: at a window of 200000 after a count of 100000 the summary starts at 236592 characters of English, 116546 of program code and 73859 of Japanese. pre_tokens of the boundary stays characters / 4.",
+    "After a compaction the request carries, for each read file that is not in the kept messages, a reminder that names the path without its contents (journal attachment compact_file_reference, pathOnly). The shell draws '  ⎿  Referenced file notes1.txt' under the reads; no row is 'Read notes1.txt (1 line)'.",
+    "A message typed while the automatic summary runs is queued ('Queued · ctrl+x ctrl+s to send now') and is in the first request after the summary, as a 'The user sent a new message while you were working:' text after the pending prompt or beside the tool result."
+  ],
+  "coverage": {
+    "recorded": [
+      "thresholds on both sides for the setting, the variable, the percentage, output and cache tokens, and no chosen window",
+      "which Models compact without a chosen window",
+      "the pending-prompt sizes for three kinds of text",
+      "the request after a compaction with two rounds, before a prompt and between rounds",
+      "a message typed while the summary is held, before a prompt and between rounds",
+      "the screen of two rounds in the fullscreen, classic and screen-reader renderers"
+    ],
+    "notRecorded": [
+      "the warning and blocking rows (ticket 34)",
+      "a percentage outside 1 to 100",
+      "the estimate for images and tool results; only prompt text is measured",
+      "a Model for which the Provider reports a window of its own"
+    ]
+  },
+  "normalizations": [
+    "<run> is the folder of the run (Windows and /d/ spellings), <run-slug> is the same path as the name of its projects folder.",
+    "<uuid> replaces ids, <time> replaces timestamps, <dummyKey> the API key, done <clock> the time of a completion row.",
+    "Long prose of the vendor is kept as chars, sha256 and its first words. Its number of characters counts the run's own paths before they are replaced."
+  ],
+  "cases": [
+    {
+      "name": "setting-200k",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 166991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 166991,
+      "lastInputTokensThatDoesNot": 166990,
+      "preTokensOfBoundary": 166997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "variable-200k",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {},
+      "env": {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
+      },
+      "reportedUsageAtFirst": {
+        "input_tokens": 166991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 166991,
+      "lastInputTokensThatDoesNot": 166990,
+      "preTokensOfBoundary": 166997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "setting-200k-pct-50",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "env": {
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "50"
+      },
+      "reportedUsageAtFirst": {
+        "input_tokens": 89991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 89991,
+      "lastInputTokensThatDoesNot": 89990,
+      "preTokensOfBoundary": 89997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "setting-200k-pct-99",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "env": {
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "99"
+      },
+      "reportedUsageAtFirst": {
+        "input_tokens": 166991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 166991,
+      "lastInputTokensThatDoesNot": 166990,
+      "preTokensOfBoundary": 166997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "variable-150k-over-setting-200k",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "env": {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "150000"
+      },
+      "reportedUsageAtFirst": {
+        "input_tokens": 116991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 116991,
+      "lastInputTokensThatDoesNot": 116990,
+      "preTokensOfBoundary": 116997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "setting-200k-output-5005",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 161991,
+        "output_tokens": 5005
+      },
+      "firstInputTokensThatCompacts": 161991,
+      "lastInputTokensThatDoesNot": 161990,
+      "preTokensOfBoundary": 166997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "setting-200k-cache-30000",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 136991,
+        "cache_read_input_tokens": 20000,
+        "cache_creation_input_tokens": 10000,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 136991,
+      "lastInputTokensThatDoesNot": 136990,
+      "preTokensOfBoundary": 166997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "setting-100k",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 100000
+      },
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 66991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 66991,
+      "lastInputTokensThatDoesNot": 66990,
+      "preTokensOfBoundary": 66997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "setting-500k-on-sonnet46",
+      "kind": "threshold",
+      "model": "claude-sonnet-4-6",
+      "settings": {
+        "autoCompactWindow": 500000
+      },
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 166962,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 166962,
+      "lastInputTokensThatDoesNot": 166961,
+      "preTokensOfBoundary": 166990,
+      "modelWindow": 200000,
+      "maxOutputTokens": 32000,
+      "exit": 0
+    },
+    {
+      "name": "own-window-sonnet46",
+      "kind": "threshold",
+      "model": "claude-sonnet-4-6",
+      "settings": {},
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 166962,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 166962,
+      "lastInputTokensThatDoesNot": 166961,
+      "preTokensOfBoundary": 166990,
+      "modelWindow": 200000,
+      "maxOutputTokens": 32000,
+      "exit": 0
+    },
+    {
+      "name": "own-window-sonnet46-pct-50",
+      "kind": "threshold",
+      "model": "claude-sonnet-4-6",
+      "settings": {},
+      "env": {
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "50"
+      },
+      "reportedUsageAtFirst": {
+        "input_tokens": 89962,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 89962,
+      "lastInputTokensThatDoesNot": 89961,
+      "preTokensOfBoundary": 89990,
+      "modelWindow": 200000,
+      "maxOutputTokens": 32000,
+      "exit": 0
+    },
+    {
+      "name": "own-window-opus55",
+      "kind": "threshold",
+      "model": "claude-opus-5-5",
+      "settings": {},
+      "env": {},
+      "reportedUsageAtFirst": {
+        "input_tokens": 966991,
+        "output_tokens": 5
+      },
+      "firstInputTokensThatCompacts": 966991,
+      "lastInputTokensThatDoesNot": 966990,
+      "preTokensOfBoundary": 966997,
+      "modelWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "exit": 0
+    },
+    {
+      "name": "no-window-claude-opus-5-5",
+      "kind": "model-without-chosen-window",
+      "model": "claude-opus-5-5",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 1000000,
+      "summaryRequested": true
+    },
+    {
+      "name": "no-window-claude-sonnet-5-5",
+      "kind": "model-without-chosen-window",
+      "model": "claude-sonnet-5-5",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 1000000,
+      "summaryRequested": true
+    },
+    {
+      "name": "no-window-claude-sonnet-4-6",
+      "kind": "model-without-chosen-window",
+      "model": "claude-sonnet-4-6",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 200000,
+      "summaryRequested": true
+    },
+    {
+      "name": "no-window-claude-opus-4-6",
+      "kind": "model-without-chosen-window",
+      "model": "claude-opus-4-6",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 200000,
+      "summaryRequested": true
+    },
+    {
+      "name": "no-window-claude-sonnet-4-5",
+      "kind": "model-without-chosen-window",
+      "model": "claude-sonnet-4-5",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 200000,
+      "summaryRequested": false
+    },
+    {
+      "name": "no-window-claude-sonnet-4-5[1m]",
+      "kind": "model-without-chosen-window",
+      "model": "claude-sonnet-4-5[1m]",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 1000000,
+      "summaryRequested": false
+    },
+    {
+      "name": "no-window-claude-opus-4-5",
+      "kind": "model-without-chosen-window",
+      "model": "claude-opus-4-5",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 200000,
+      "summaryRequested": false
+    },
+    {
+      "name": "no-window-claude-haiku-4-5-20251001",
+      "kind": "model-without-chosen-window",
+      "model": "claude-haiku-4-5-20251001",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 200000,
+      "summaryRequested": false
+    },
+    {
+      "name": "no-window-claude-haiku-4-5",
+      "kind": "model-without-chosen-window",
+      "model": "claude-haiku-4-5",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 200000,
+      "summaryRequested": false
+    },
+    {
+      "name": "no-window-mock-local-model",
+      "kind": "model-without-chosen-window",
+      "model": "mock-local-model",
+      "reportedInputTokens": 1990000,
+      "modelWindow": 1000000,
+      "summaryRequested": true
+    },
+    {
+      "name": "window-200000-claude-sonnet-4-5",
+      "kind": "model-with-chosen-window",
+      "model": "claude-sonnet-4-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "reportedInputTokens": 190000,
+      "summaryRequested": true
+    },
+    {
+      "name": "window-200000-claude-haiku-4-5-20251001",
+      "kind": "model-with-chosen-window",
+      "model": "claude-haiku-4-5-20251001",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "reportedInputTokens": 190000,
+      "summaryRequested": true
+    },
+    {
+      "name": "window-200000-claude-sonnet-4-6",
+      "kind": "model-with-chosen-window",
+      "model": "claude-sonnet-4-6",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "reportedInputTokens": 190000,
+      "summaryRequested": true
+    },
+    {
+      "name": "pending-english-prose",
+      "kind": "pending-prompt",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "reportedUsageBefore": {
+        "input_tokens": 100000,
+        "output_tokens": 5
+      },
+      "promptRule": "the unit repeated and cut to the number of characters; sent on stdin as UTF-8",
+      "unit": "The committee met on Tuesday to discuss the new schedule for the library, and everyone agreed that the opening hours should stay as they are until spring. ",
+      "firstCharactersThatCompact": 236592,
+      "lastCharactersThatDoNot": 236591,
+      "utf8BytesAtFirst": 236592,
+      "preTokensOfBoundaryAtFirst": 159153,
+      "requestsAtFirst": [
+        "summary",
+        "main"
+      ],
+      "promptIsWholeInTheRequestAfterTheSummary": true,
+      "countTokensRequests": 0
+    },
+    {
+      "name": "pending-program-code",
+      "kind": "pending-prompt",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "reportedUsageBefore": {
+        "input_tokens": 100000,
+        "output_tokens": 5
+      },
+      "promptRule": "the unit repeated and cut to the number of characters; sent on stdin as UTF-8",
+      "unit": "def f(x, y=0):\n    if x[i] > y:\n        return {\"k\": x[i], \"n\": (y + 1) * 2}\n    return None  # ==> [0]\n\n",
+      "firstCharactersThatCompact": 116546,
+      "lastCharactersThatDoNot": 116545,
+      "utf8BytesAtFirst": 116546,
+      "preTokensOfBoundaryAtFirst": 129142,
+      "requestsAtFirst": [
+        "summary",
+        "main"
+      ],
+      "promptIsWholeInTheRequestAfterTheSummary": true,
+      "countTokensRequests": 0
+    },
+    {
+      "name": "pending-japanese-text",
+      "kind": "pending-prompt",
+      "model": "claude-opus-5-5",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "reportedUsageBefore": {
+        "input_tokens": 100000,
+        "output_tokens": 5
+      },
+      "promptRule": "the unit repeated and cut to the number of characters; sent on stdin as UTF-8",
+      "unit": "図書館の新しい予定について話し合うため、委員会は火曜日に集まり、春までは開館時間を変えないことで全員が一致しました。",
+      "firstCharactersThatCompact": 73859,
+      "lastCharactersThatDoNot": 73858,
+      "utf8BytesAtFirst": 221577,
+      "preTokensOfBoundaryAtFirst": 118470,
+      "requestsAtFirst": [
+        "summary",
+        "main"
+      ],
+      "promptIsWholeInTheRequestAfterTheSummary": true,
+      "countTokensRequests": 0
+    },
+    {
+      "name": "after-second-round",
+      "kind": "files-after-compaction",
+      "what": "one Turn; the reply that asks for the second read reports 190000 input tokens",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "launches": [
+        {
+          "events": [
+            {
+              "status": "compacting"
+            },
+            {
+              "status": null,
+              "compact_result": "success"
+            },
+            {
+              "subtype": "compact_boundary",
+              "trigger": "auto",
+              "pre_tokens": 190011
+            }
+          ],
+          "requests": [
+            {
+              "seq": 1,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9511,
+                        "sha256": "b414bbe543c6ac84148558d35c8b904cb576b8f93519c64b51d6f8c31e59d95f",
+                        "starts": "# Environment You have been invoked in the",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 2,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9511,
+                    "sha256": "b414bbe543c6ac84148558d35c8b904cb576b8f93519c64b51d6f8c31e59d95f",
+                    "starts": "# Environment You have been invoked in the"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": "1\tline 1 of the notes\n2\t"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 3,
+              "kind": "summary",
+              "messageRolesAndBlockTypes": [
+                [
+                  "user",
+                  [
+                    "text",
+                    "text"
+                  ]
+                ],
+                [
+                  "system",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result",
+                    "text"
+                  ]
+                ]
+              ]
+            },
+            {
+              "seq": 4,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 284,
+                        "sha256": "b0d8c7d1b4da4631ea1b6f4b96378b85038394ea81b32f99c0bde4cb3fe3b834",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes1.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes1.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 1155,
+                        "sha256": "7e75b185aa4175cc02042a646c2a678b36543787a77567c666c76002152e63ff",
+                        "starts": "This session is being continued from a previous",
+                        "phrases": [
+                          "This session is being continued from a previous conversation",
+                          "<tools-used-before-summary>Read</tools-used-before-summary>",
+                          "SUMMARY_1",
+                          "kept verbatim"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": "Today's date is 2027-01-02."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r2",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes2.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r2",
+                      "content": "1\tline 2 of the notes\n2\t"
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9482,
+                        "sha256": "39329f5c71f94e39db7196f1cd5526d66975bd67428f4b1758db85e3451d43ce",
+                        "starts": "The following deferred tools are now available via",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        }
+      ],
+      "journalFileAttachments": [
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes1.txt",
+          "displayPath": "notes1.txt",
+          "pathOnly": true
+        }
+      ]
+    },
+    {
+      "name": "two-rounds-then-prompt",
+      "kind": "files-after-compaction",
+      "what": "a Turn of two reads whose last reply reports 190000, then a second prompt",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "launches": [
+        {
+          "events": [],
+          "requests": [
+            {
+              "seq": 1,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9515,
+                        "sha256": "84caef5f9874c6d58c9dcb20f30cd1b4dad389cf54bb085e66545bf8479b3b51",
+                        "starts": "# Environment You have been invoked in the",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 2,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9515,
+                    "sha256": "84caef5f9874c6d58c9dcb20f30cd1b4dad389cf54bb085e66545bf8479b3b51",
+                    "starts": "# Environment You have been invoked in the"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": "1\tline 1 of the notes\n2\t"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 3,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9515,
+                    "sha256": "84caef5f9874c6d58c9dcb20f30cd1b4dad389cf54bb085e66545bf8479b3b51",
+                    "starts": "# Environment You have been invoked in the"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": "1\tline 1 of the notes\n2\t"
+                    }
+                  ]
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r2",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes2.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r2",
+                      "content": "1\tline 2 of the notes\n2\t"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        },
+        {
+          "events": [
+            {
+              "status": "compacting"
+            },
+            {
+              "status": null,
+              "compact_result": "success"
+            },
+            {
+              "subtype": "compact_boundary",
+              "trigger": "auto",
+              "pre_tokens": 190006
+            }
+          ],
+          "requests": [
+            {
+              "seq": 4,
+              "kind": "summary",
+              "messageRolesAndBlockTypes": [
+                [
+                  "user",
+                  [
+                    "text",
+                    "text"
+                  ]
+                ],
+                [
+                  "system",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result"
+                  ]
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result"
+                  ]
+                ],
+                [
+                  "assistant",
+                  [
+                    "text"
+                  ]
+                ],
+                [
+                  "user",
+                  "string"
+                ]
+              ]
+            },
+            {
+              "seq": 5,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 289,
+                        "sha256": "28a742f867dbfebac89c0a82caba1520542ab170f48a2f06653480f70a7ecde3",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes2.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes2.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 288,
+                        "sha256": "ab911fcf35e1c79691558fffdef886a303bca0f348c3cab9b827a24e1222216b",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes1.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes1.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 882,
+                        "sha256": "32f6aac941b7377c7e33a64e6e6a92344e8b277ab3660c8aa9ae1b7d9710b30c",
+                        "starts": "This session is being continued from a previous",
+                        "phrases": [
+                          "This session is being continued from a previous conversation",
+                          "<tools-used-before-summary>Read</tools-used-before-summary>",
+                          "SUMMARY_1",
+                          "kept verbatim"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": "Today's date is 2027-01-02."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Reply one."
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": "Two."
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9486,
+                        "sha256": "83fc7a2d46502b6b3baa38b8d710ff4c6ff7ecc81400cade3813c7c467fd80a8",
+                        "starts": "The following deferred tools are now available via",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        }
+      ],
+      "journalFileAttachments": [
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes2.txt",
+          "displayPath": "notes2.txt",
+          "pathOnly": true
+        },
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes1.txt",
+          "displayPath": "notes1.txt",
+          "pathOnly": true
+        }
+      ]
+    },
+    {
+      "name": "between-rounds-and-after",
+      "kind": "files-after-compaction",
+      "what": "Turn 2 reads twice; the first read's reply and the Turn's last reply report 190000; then a third prompt",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "launches": [
+        {
+          "events": [],
+          "requests": [
+            {
+              "seq": 1,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9517,
+                        "sha256": "cac6e99e737bec3c56b37eaa4f8055628d477abb2e2452cb4c6079a1c11887f1",
+                        "starts": "# Environment You have been invoked in the",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        },
+        {
+          "events": [
+            {
+              "status": "compacting"
+            },
+            {
+              "status": null,
+              "compact_result": "success"
+            },
+            {
+              "subtype": "compact_boundary",
+              "trigger": "auto",
+              "pre_tokens": 190011
+            }
+          ],
+          "requests": [
+            {
+              "seq": 2,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9517,
+                    "sha256": "cac6e99e737bec3c56b37eaa4f8055628d477abb2e2452cb4c6079a1c11887f1",
+                    "starts": "# Environment You have been invoked in the"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Reply one."
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Two."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 3,
+              "kind": "summary",
+              "messageRolesAndBlockTypes": [
+                [
+                  "user",
+                  [
+                    "text",
+                    "text"
+                  ]
+                ],
+                [
+                  "system",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "text"
+                  ]
+                ],
+                [
+                  "user",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result",
+                    "text"
+                  ]
+                ]
+              ]
+            },
+            {
+              "seq": 4,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 1167,
+                        "sha256": "69e41c9415a4c667408cbd0390a2a06fd0be5de9adbd6dfad9521ff2606737fe",
+                        "starts": "This session is being continued from a previous",
+                        "phrases": [
+                          "This session is being continued from a previous conversation",
+                          "<tools-used-before-summary>Read</tools-used-before-summary>",
+                          "SUMMARY_1",
+                          "kept verbatim"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": "Today's date is 2027-01-02."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": "1\tline 1 of the notes\n2\t"
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9488,
+                        "sha256": "1418c1384614113893ffa89fcc8e24d1d658e0cd5630c8501fb05854857fa4b0",
+                        "starts": "The following deferred tools are now available via",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 5,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 1167,
+                        "sha256": "69e41c9415a4c667408cbd0390a2a06fd0be5de9adbd6dfad9521ff2606737fe",
+                        "starts": "This session is being continued from a previous",
+                        "phrases": [
+                          "This session is being continued from a previous conversation",
+                          "<tools-used-before-summary>Read</tools-used-before-summary>",
+                          "SUMMARY_1",
+                          "kept verbatim"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": "Today's date is 2027-01-02."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": "1\tline 1 of the notes\n2\t"
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9488,
+                    "sha256": "1418c1384614113893ffa89fcc8e24d1d658e0cd5630c8501fb05854857fa4b0",
+                    "starts": "The following deferred tools are now available via"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r2",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes2.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r2",
+                      "content": "1\tline 2 of the notes\n2\t"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        },
+        {
+          "events": [
+            {
+              "status": "compacting"
+            },
+            {
+              "status": null,
+              "compact_result": "success"
+            },
+            {
+              "subtype": "compact_boundary",
+              "trigger": "auto",
+              "pre_tokens": 190007
+            }
+          ],
+          "requests": [
+            {
+              "seq": 6,
+              "kind": "summary",
+              "messageRolesAndBlockTypes": [
+                [
+                  "user",
+                  [
+                    "text",
+                    "text"
+                  ]
+                ],
+                [
+                  "system",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result"
+                  ]
+                ],
+                [
+                  "system",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result"
+                  ]
+                ],
+                [
+                  "assistant",
+                  [
+                    "text"
+                  ]
+                ],
+                [
+                  "user",
+                  "string"
+                ]
+              ]
+            },
+            {
+              "seq": 7,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 291,
+                        "sha256": "267c5620a4f5a10bdf09091406d559ea5880c9753b458d830c9996110ff4348a",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes2.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes2.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 290,
+                        "sha256": "996cc6b5a180c3671bf8f487fa31ef962f14aa8d9b1e5bc951fb1574c451fa2b",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes1.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes1.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 886,
+                        "sha256": "1510349ed518c70f6f47f5de06ed825ab07ee55363fa4979adc32429d10d5080",
+                        "starts": "This session is being continued from a previous",
+                        "phrases": [
+                          "This session is being continued from a previous conversation",
+                          "<tools-used-before-summary>Read</tools-used-before-summary>",
+                          "kept verbatim"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": "Today's date is 2027-01-02."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Reply two."
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": "Three."
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9488,
+                        "sha256": "1418c1384614113893ffa89fcc8e24d1d658e0cd5630c8501fb05854857fa4b0",
+                        "starts": "The following deferred tools are now available via",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        }
+      ],
+      "journalFileAttachments": [
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes2.txt",
+          "displayPath": "notes2.txt",
+          "pathOnly": true
+        },
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes1.txt",
+          "displayPath": "notes1.txt",
+          "pathOnly": true
+        }
+      ]
+    },
+    {
+      "name": "two-rounds-long-files-then-prompt",
+      "kind": "files-after-compaction",
+      "what": "as two-rounds-then-prompt with files of 300 lines each",
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "launches": [
+        {
+          "events": [],
+          "requests": [
+            {
+              "seq": 1,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9526,
+                        "sha256": "40da3586a5a703e7a429a374e1d3e24afc47c7f2d86c59a7048dd802fca36c18",
+                        "starts": "# Environment You have been invoked in the",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 2,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9526,
+                    "sha256": "40da3586a5a703e7a429a374e1d3e24afc47c7f2d86c59a7048dd802fca36c18",
+                    "starts": "# Environment You have been invoked in the"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": {
+                        "chars": 10588,
+                        "sha256": "0cbdb996c7780712fac919f02b599e33665dd17843362bb9dde7e10780c8e1fe",
+                        "starts": "1 line 1 of the notes in file"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "seq": 3,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "One."
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": {
+                    "chars": 9526,
+                    "sha256": "40da3586a5a703e7a429a374e1d3e24afc47c7f2d86c59a7048dd802fca36c18",
+                    "starts": "# Environment You have been invoked in the"
+                  }
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r1",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes1.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r1",
+                      "content": {
+                        "chars": 10588,
+                        "sha256": "0cbdb996c7780712fac919f02b599e33665dd17843362bb9dde7e10780c8e1fe",
+                        "starts": "1 line 1 of the notes in file"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_r2",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "<run>\\ws\\notes2.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_r2",
+                      "content": {
+                        "chars": 10588,
+                        "sha256": "7878320eac1f30e4bad0c90059388ad366a5083dd960fac17a5e857c365cc09f",
+                        "starts": "1 line 1 of the notes in file"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        },
+        {
+          "events": [
+            {
+              "status": "compacting"
+            },
+            {
+              "status": null,
+              "compact_result": "success"
+            },
+            {
+              "subtype": "compact_boundary",
+              "trigger": "auto",
+              "pre_tokens": 190006
+            }
+          ],
+          "requests": [
+            {
+              "seq": 4,
+              "kind": "summary",
+              "messageRolesAndBlockTypes": [
+                [
+                  "user",
+                  [
+                    "text",
+                    "text"
+                  ]
+                ],
+                [
+                  "system",
+                  "string"
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result"
+                  ]
+                ],
+                [
+                  "assistant",
+                  [
+                    "tool_use"
+                  ]
+                ],
+                [
+                  "user",
+                  [
+                    "tool_result"
+                  ]
+                ],
+                [
+                  "assistant",
+                  [
+                    "text"
+                  ]
+                ],
+                [
+                  "user",
+                  "string"
+                ]
+              ]
+            },
+            {
+              "seq": 5,
+              "kind": "main",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 300,
+                        "sha256": "c1bc240e4f54090b0bdeae85dd36cefe6d1f1056f46276c70fa6804f92846251",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes2.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes2.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 299,
+                        "sha256": "c0bd6936fd351d5480de92ecf49824824440b2f322a282ec047c4386ddb827d3",
+                        "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes1.txt\" was read or",
+                        "phrases": [
+                          "was read or changed before this conversation was summarized.",
+                          "Its contents are not included here; use the Read tool"
+                        ],
+                        "names": "<run>\\ws\\notes1.txt"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 580,
+                        "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                        "starts": "<system-reminder> Attribution for git commits and pull requests",
+                        "phrases": []
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 904,
+                        "sha256": "929159603964b382d0faeea79e887792718c4c8ca7d5e48e3c2a82ce08c249fb",
+                        "starts": "This session is being continued from a previous",
+                        "phrases": [
+                          "This session is being continued from a previous conversation",
+                          "<tools-used-before-summary>Read</tools-used-before-summary>",
+                          "SUMMARY_1",
+                          "kept verbatim"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "system",
+                  "content": "Today's date is 2027-01-02."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Reply one."
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": "Two."
+                },
+                {
+                  "role": "system",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": {
+                        "chars": 9497,
+                        "sha256": "65396d6cd3f58a898ea44f01e54152bda18b871b07323c4ad119325713bf3c4c",
+                        "starts": "The following deferred tools are now available via",
+                        "phrases": []
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exit": 0
+        }
+      ],
+      "journalFileAttachments": [
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes2.txt",
+          "displayPath": "notes2.txt",
+          "pathOnly": true
+        },
+        {
+          "type": "compact_file_reference",
+          "filename": "<run>\\ws\\notes1.txt",
+          "displayPath": "notes1.txt",
+          "pathOnly": true
+        }
+      ]
+    },
+    {
+      "name": "single-round-too-few-groups",
+      "kind": "nothing-to-compact",
+      "what": "one Turn with one read whose reply reports 190000",
+      "events": [
+        {
+          "status": "compacting"
+        },
+        {
+          "status": null,
+          "compact_result": "failed",
+          "compact_error": "too_few_groups"
+        }
+      ],
+      "summaryRequested": false,
+      "modelRequests": 2,
+      "exit": 0
+    },
+    {
+      "name": "typed-during-summary-before-prompt",
+      "kind": "typed-during-summary",
+      "permissionMode": "default",
+      "summaryReplyHeldMs": 30000,
+      "typed": [
+        "One.",
+        "Two.",
+        "TYPED_WHILE_COMPACTING (Enter while the summary is held)"
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main"
+        },
+        {
+          "seq": 2,
+          "kind": "main"
+        },
+        {
+          "seq": 3,
+          "kind": "summary"
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 300,
+                    "sha256": "de2fb46713d6e1ca8d348d5adf475026be3f2e069bdd62fff25bec94dd22568d",
+                    "starts": "<system-reminder> Note: the file \"<run>\\ws\\notes1.txt\" was read or",
+                    "phrases": [
+                      "was read or changed before this conversation was summarized.",
+                      "Its contents are not included here; use the Read tool"
+                    ],
+                    "names": "<run>\\ws\\notes1.txt"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 906,
+                    "sha256": "dfe039b6c55fdef0416483b56c4e3540e5b7eefe156751c2c1577a2b50cc3a21",
+                    "starts": "This session is being continued from a previous",
+                    "phrases": [
+                      "This session is being continued from a previous conversation",
+                      "<tools-used-before-summary>Read</tools-used-before-summary>",
+                      "SUMMARY_1",
+                      "kept verbatim"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": "Today's date is 2027-01-02."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Two.\n"
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 304,
+                    "sha256": "894aa944fd9cc4eabf432492ab8713967146dbf475eb2dee9a01efdf6e541be6",
+                    "starts": "The user sent a new message while you",
+                    "phrases": [
+                      "The user sent a new message while you were working:",
+                      "TYPED_WHILE_COMPACTING"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 10898,
+                    "sha256": "8ff906a4e31ae2acd84d54c1511de96e9a2575aebb9c9d560a9e7a0d9166ba9d",
+                    "starts": "The following deferred tools are now available via",
+                    "phrases": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "screens": {
+        "compacting": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "  Read 1 file",
+          "10": "● Reply one.",
+          "12": "✻ Crunched for 0s · done <clock>",
+          "14": "❯ Two.",
+          "33": "✽ Compacting conversation… (8s)",
+          "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "35": "                                                                                                     auto-compact next",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "queued": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "  Read 1 file",
+          "10": "● Reply one.",
+          "12": "✻ Crunched for 0s · done <clock>",
+          "14": "❯ Two.",
+          "16": "❯ TYPED_WHILE_COMPACTING",
+          "17": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+          "33": "✻ Compacting conversation… (20s)",
+          "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "35": "                                                                                                     auto-compact next",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Press up to edit queued messages",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "done": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "  Read 1 file",
+          "9": "  ⎿  Referenced file notes1.txt",
+          "11": "● Reply one.",
+          "13": "✻ Crunched for 0s · done <clock>",
+          "15": "❯ Two.",
+          "17": "❯ TYPED_WHILE_COMPACTING",
+          "19": "● Reply two.",
+          "21": "✻ Baked for 30s · done <clock>",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "exit": 0
+    },
+    {
+      "name": "typed-during-summary-between-rounds",
+      "kind": "typed-during-summary",
+      "permissionMode": "default",
+      "summaryReplyHeldMs": 30000,
+      "typed": [
+        "One.",
+        "Two.",
+        "TYPED_WHILE_COMPACTING (Enter while the summary is held)"
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main"
+        },
+        {
+          "seq": 2,
+          "kind": "main"
+        },
+        {
+          "seq": 3,
+          "kind": "summary"
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 1189,
+                    "sha256": "807c60b290d14b31ecb4d1107d86ab8a1cecce82e63e967f753a47907dd51575",
+                    "starts": "This session is being continued from a previous",
+                    "phrases": [
+                      "This session is being continued from a previous conversation",
+                      "<tools-used-before-summary>Read</tools-used-before-summary>",
+                      "SUMMARY_1",
+                      "kept verbatim"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": "Today's date is 2027-01-02."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r1",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "<run>\\ws\\notes1.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r1",
+                  "content": "1\tline 1 of the notes\n2\t"
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 304,
+                    "sha256": "894aa944fd9cc4eabf432492ab8713967146dbf475eb2dee9a01efdf6e541be6",
+                    "starts": "The user sent a new message while you",
+                    "phrases": [
+                      "The user sent a new message while you were working:",
+                      "TYPED_WHILE_COMPACTING"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 10899,
+                    "sha256": "f964079c3de432a762699f3ee8e99b8f0f6e0f9bb4a0adde1a2e799fc6479521",
+                    "starts": "The following deferred tools are now available via",
+                    "phrases": []
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 5,
+          "kind": "main",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 1189,
+                    "sha256": "807c60b290d14b31ecb4d1107d86ab8a1cecce82e63e967f753a47907dd51575",
+                    "starts": "This session is being continued from a previous",
+                    "phrases": [
+                      "This session is being continued from a previous conversation",
+                      "<tools-used-before-summary>Read</tools-used-before-summary>",
+                      "SUMMARY_1",
+                      "kept verbatim"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": "Today's date is 2027-01-02."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r1",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "<run>\\ws\\notes1.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r1",
+                  "content": "1\tline 1 of the notes\n2\t"
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 304,
+                    "sha256": "894aa944fd9cc4eabf432492ab8713967146dbf475eb2dee9a01efdf6e541be6",
+                    "starts": "The user sent a new message while you",
+                    "phrases": [
+                      "The user sent a new message while you were working:",
+                      "TYPED_WHILE_COMPACTING"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": {
+                "chars": 10899,
+                "sha256": "f964079c3de432a762699f3ee8e99b8f0f6e0f9bb4a0adde1a2e799fc6479521",
+                "starts": "The following deferred tools are now available via"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r2",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "<run>\\ws\\notes2.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r2",
+                  "content": "1\tline 2 of the notes\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "screens": {
+        "compacting": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Brewed for 0s · done <clock>",
+          "12": "❯ Two.",
+          "14": "  Reading notes1.txt",
+          "15": "  ⎿  notes1.txt",
+          "33": "✶ Compacting conversation… (7s)",
+          "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "35": "                                                                                                     auto-compact next",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "queued": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Brewed for 0s · done <clock>",
+          "12": "❯ Two.",
+          "14": "  Reading notes1.txt",
+          "15": "  ⎿  notes1.txt",
+          "17": "❯ TYPED_WHILE_COMPACTING",
+          "18": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+          "33": "· Compacting conversation… (16s)",
+          "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "35": "                                                                                                     auto-compact next",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Press up to edit queued messages",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "done": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Brewed for 0s · done <clock>",
+          "12": "❯ Two.",
+          "14": "  Read 1 file",
+          "16": "❯ TYPED_WHILE_COMPACTING",
+          "18": "  Read 1 file",
+          "20": "● Reply two.",
+          "22": "✻ Sautéed for 30s · done <clock>",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "exit": 0
+    },
+    {
+      "name": "screen-two-rounds-fullscreen",
+      "kind": "screen",
+      "permissionMode": "default",
+      "args": [],
+      "settings": {
+        "autoCompactWindow": 200000,
+        "tui": "fullscreen"
+      },
+      "typed": [
+        "First prompt.",
+        "Read both files.",
+        "Third prompt."
+      ],
+      "screens": {
+        "during": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ First prompt.",
+          "8": "● Reply one.",
+          "10": "✻ Brewed for 0s · done <clock>",
+          "12": "❯ Read both files.",
+          "14": "  Reading notes2.txt",
+          "15": "  ⎿  notes2.txt",
+          "33": "✽ Compacting conversation… (10s)",
+          "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "35": "                                                                                                     auto-compact next",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ First prompt.",
+          "8": "● Reply one.",
+          "10": "✻ Brewed for 0s · done <clock>",
+          "12": "❯ Read both files.",
+          "14": "  Read 2 files",
+          "15": "  ⎿  Referenced file notes1.txt",
+          "17": "● Reply two.",
+          "19": "✻ Baked for 12s · done <clock>",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        "third": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ First prompt.",
+          "8": "● Reply one.",
+          "10": "✻ Brewed for 0s · done <clock>",
+          "12": "❯ Read both files.",
+          "14": "  Read 2 files",
+          "15": "  ⎿  Referenced file notes1.txt",
+          "17": "● Reply two.",
+          "19": "✻ Baked for 12s · done <clock>",
+          "21": "❯ Third prompt.",
+          "23": "● Reply three.",
+          "25": "✻ Sautéed for 0s · done <clock>",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "exit": 0
+    },
+    {
+      "name": "screen-two-rounds-classic",
+      "kind": "screen",
+      "permissionMode": "default",
+      "args": [],
+      "settings": {
+        "autoCompactWindow": 200000,
+        "tui": "default"
+      },
+      "typed": [
+        "First prompt.",
+        "Read both files.",
+        "Third prompt."
+      ],
+      "screens": {
+        "during": {
+          "0": " ▐▛███▛█   Claude Code v2.1.358",
+          "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "2": " ▝▝   ▝▝   ~\\ws",
+          "5": "❯ First prompt.",
+          "7": "● Reply one.",
+          "9": "✻ Cogitated for 0s · done <clock>",
+          "11": "❯ Read both files.",
+          "13": "● Reading 2 files… (ctrl+o to expand)",
+          "14": "  ⎿  notes2.txt",
+          "16": "✢ Compacting conversation… (11s)",
+          "17": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "20": "❯",
+          "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "22": "  ⏸ manual mode on · esc to interrupt                                                                auto-compact next"
+        },
+        "two": {
+          "0": " ▐▛███▛█   Claude Code v2.1.358",
+          "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "2": " ▝▝   ▝▝   ~\\ws",
+          "5": "∷ Conversation compacted (ctrl+o to see the summary)",
+          "6": "  Earlier messages are saved in ~\\profile\\projects\\<run-slug, cut at the edge>",
+          "7": "  <rest of the slug>\\<uuid>.jsonl",
+          "9": "  ⎿  Referenced file notes1.txt",
+          "11": "  Read 1 file (ctrl+o to expand)",
+          "13": "● Reply two.",
+          "15": "✻ Crunched for 12s · done <clock>",
+          "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "18": "❯",
+          "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "20": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        "third": {
+          "0": " ▐▛███▛█   Claude Code v2.1.358",
+          "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "2": " ▝▝   ▝▝   ~\\ws",
+          "5": "∷ Conversation compacted (ctrl+o to see the summary)",
+          "6": "  Earlier messages are saved in ~\\profile\\projects\\<run-slug, cut at the edge>",
+          "7": "  <rest of the slug>\\<uuid>.jsonl",
+          "9": "  ⎿  Referenced file notes1.txt",
+          "11": "  Read 1 file (ctrl+o to expand)",
+          "13": "● Reply two.",
+          "15": "✻ Crunched for 12s · done <clock>",
+          "17": "❯ Third prompt.",
+          "19": "● Reply three.",
+          "21": "✻ Crunched for 0s · done <clock>",
+          "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "24": "❯",
+          "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "26": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "exit": 0
+    },
+    {
+      "name": "screen-two-rounds-reader",
+      "kind": "screen",
+      "permissionMode": "default",
+      "args": [
+        "--ax-screen-reader"
+      ],
+      "settings": {
+        "autoCompactWindow": 200000
+      },
+      "typed": [
+        "First prompt.",
+        "Read both files.",
+        "Third prompt."
+      ],
+      "screens": {
+        "during": {
+          "0": "[Screen Reader Mode: on via flag]",
+          "1": "Claude Code v2.1.358",
+          "2": "Opus 5.5 · API Usage Billing",
+          "3": "~\\ws",
+          "4": "you: First prompt.",
+          "5": "claude: Reply one.",
+          "6": "Crunched for 0s · done <clock>",
+          "7": "you: Read both files.",
+          "8": "tool: Reading 2 files… (ctrl+o to expand)",
+          "9": "notes2.txt",
+          "10": "Compacting conversation…",
+          "11": "Tip: Start small, ask Claude for a plan, and check its edits",
+          "12": "manual mode on  ·  esc to interrupt",
+          "13": "auto-compact next",
+          "14": "$"
+        },
+        "two": {
+          "0": "[Screen Reader Mode: on via flag]",
+          "1": "Claude Code v2.1.358",
+          "2": "Opus 5.5 · API Usage Billing",
+          "3": "~\\ws",
+          "4": "Conversation compacted (ctrl+o to see the summary)",
+          "5": "Earlier messages are saved in ~\\profile\\projects\\<run-slug, cut at the edge>",
+          "6": "<rest of the slug>\\<uuid>.jsonl",
+          "7": "Referenced file notes1.txt",
+          "8": "Read 1 file (ctrl+o to expand)",
+          "9": "claude: Reply two.",
+          "10": "Sautéed for 12s · done <clock>",
+          "11": "manual mode on",
+          "12": "$"
+        },
+        "third": {
+          "0": "[Screen Reader Mode: on via flag]",
+          "1": "Claude Code v2.1.358",
+          "2": "Opus 5.5 · API Usage Billing",
+          "3": "~\\ws",
+          "4": "Conversation compacted (ctrl+o to see the summary)",
+          "5": "Earlier messages are saved in ~\\profile\\projects\\<run-slug, cut at the edge>",
+          "6": "<rest of the slug>\\<uuid>.jsonl",
+          "7": "Referenced file notes1.txt",
+          "8": "Read 1 file (ctrl+o to expand)",
+          "9": "claude: Reply two.",
+          "10": "Sautéed for 12s · done <clock>",
+          "11": "you: Third prompt.",
+          "12": "claude: Reply three.",
+          "13": "Baked for 0s · done <clock>",
+          "14": "manual mode on",
+          "15": "$"
+        }
+      },
+      "exit": 0
+    }
+  ]
+}

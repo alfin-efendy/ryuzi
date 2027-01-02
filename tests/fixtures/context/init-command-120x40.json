@@ -1,0 +1,1504 @@
+{
+  "case": "context-init-command-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows 11 x64",
+  "host": "conhost pseudo console (ConPTY) 120x40 for interactive cases; pipes for print cases",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f07/driver/f07_28_cases.py",
+    "fixtureFile": "stock/cap-s1-f07/driver/f07_28_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "terminal": "120x40, fullscreen renderer",
+    "permissionMode": "default interactive; print with no mode flag",
+    "model": "claude-opus-5-5",
+    "workspace": "<run>/ws, no repository, with README.md and main.py",
+    "scriptedFileContent": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n",
+    "existingFileContent": "# CLAUDE.md\n\nOld invented guidance.\n"
+  },
+  "summary": [
+    "The menu row is '/init' with 'Initialize a new CLAUDE.md file with codebase documentation'.",
+    "The Turn's first request ends its user message with two text blocks: the command tags (command-message before command-name, command-args when words follow) and the prompt, 1592 units long.",
+    "The prompt is the same with and without an instruction file, and words after /init are not put into it.",
+    "The text 'analyzing your codebase' is on no screen, in no terminal output and in no stream-json record. The spinner shows its usual verb.",
+    "The Write asks as any Write does ('Create file', or 'Overwrite file' when the file exists). An existing CLAUDE.md is written without a Read call first.",
+    "The Skill listing ends with init and security-review. A Skill call of init is answered 'Launching skill: init' and then a user text block with the same prompt; it asks nothing, and its args change nothing."
+  ],
+  "coverage": {
+    "recorded": [
+      "the Turn in a folder with and without CLAUDE.md, accepted and refused",
+      "print mode",
+      "the Skill listing and the Skill call"
+    ],
+    "notRecorded": [
+      "the second /init prompt (ticket 47)",
+      "a folder with only AGENTS.md",
+      "colours",
+      "a compaction or resume of the Turn"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder. A row of rule characters is <rule>. The spinner and closing verbs and the time are <verb> and <time>.",
+    "The prompt is vendor prose: its length, SHA-256 and short phrases are kept."
+  ],
+  "prompt": {
+    "length": 1592,
+    "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+    "phrases": [
+      "Please analyze this codebase and create a CLAUDE.md file",
+      "which will be given to future instances of Claude Code",
+      "how to build, lint, and run tests",
+      "how to run a single test",
+      "High-level code architecture and structure",
+      "requires reading multiple files to understand",
+      "If there's already a CLAUDE.md, suggest improvements to it.",
+      "do not repeat yourself and do not include obvious instructions",
+      "Avoid listing every component or file structure that can be easily discovered.",
+      "Don't include generic development practices.",
+      "in .cursor/rules/ or .cursorrules",
+      "in .github/copilot-instructions.md",
+      "If there is a README.md, make sure to include the important parts.",
+      "Do not make up information",
+      "Be sure to prefix the file with the following text:",
+      "# CLAUDE.md",
+      "This file provides guidance to Claude Code (claude.ai/code)"
+    ]
+  },
+  "cases": [
+    {
+      "name": "empty",
+      "what": "no instruction file; Write of CLAUDE.md, accepted with Enter",
+      "screens": [
+        {
+          "snapshot": "menu",
+          "rows": [
+            "  ❯ /init                       Initialize a new CLAUDE.md file with codebase documentation",
+            "<rule>",
+            "❯ /init",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "snapshot": "dialog",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "<rule>",
+            " Create file",
+            " CLAUDE.md",
+            "<rule>",
+            "  1 # CLAUDE.md",
+            "  2",
+            "  3 Invented guidance written by the scripted reply.",
+            "<rule>",
+            " Do you want to create CLAUDE.md?",
+            " ❯ 1. Yes",
+            "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "   3. No",
+            " tab to amend · esc to cancel"
+          ]
+        },
+        {
+          "snapshot": "answer0",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Wrote 3 lines to CLAUDE.md",
+            "      1 # CLAUDE.md",
+            "      2",
+            "      3 Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "snapshot": "end",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Wrote 3 lines to CLAUDE.md",
+            "      1 # CLAUDE.md",
+            "      2",
+            "      3 Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "answer": "Enter",
+      "providerRequests": 2,
+      "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Write",
+              "input": {
+                "file_path": "<run>\\ws\\CLAUDE.md",
+                "content": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "File created successfully at: <run>\\ws\\CLAUDE.md (file state is current in your context — no need to Read it back)",
+              "isError": false,
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+    },
+    {
+      "name": "existing",
+      "what": "a CLAUDE.md exists; the same Write with no Read before it",
+      "screens": [
+        {
+          "snapshot": "menu",
+          "rows": [
+            "  ❯ /init                       Initialize a new CLAUDE.md file with codebase documentation",
+            "<rule>",
+            "❯ /init",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "snapshot": "dialog",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "<rule>",
+            " Overwrite file",
+            " CLAUDE.md",
+            "<rule>",
+            "  1  # CLAUDE.md",
+            "  2",
+            "  3 -Old invented guidance.",
+            "  3 +Invented guidance written by the scripted reply.",
+            "<rule>",
+            " Do you want to overwrite CLAUDE.md?",
+            " ❯ 1. Yes",
+            "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "   3. No",
+            " tab to amend · esc to cancel"
+          ]
+        },
+        {
+          "snapshot": "answer0",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Added 1 line, removed 1 line",
+            "      1  # CLAUDE.md",
+            "      2",
+            "      3 -Old invented guidance.",
+            "      3 +Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "snapshot": "end",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Added 1 line, removed 1 line",
+            "      1  # CLAUDE.md",
+            "      2",
+            "      3 -Old invented guidance.",
+            "      3 +Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "answer": "Enter",
+      "providerRequests": 2,
+      "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "instruction files reminder"
+            },
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Write",
+              "input": {
+                "file_path": "<run>\\ws\\CLAUDE.md",
+                "content": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "The file <run>\\ws\\CLAUDE.md has been updated successfully. (file state is current in your context — no need to Read it back)",
+              "isError": false,
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+    },
+    {
+      "name": "existing-read-first",
+      "what": "a CLAUDE.md exists; Read, then Write",
+      "screens": [
+        {
+          "snapshot": "menu",
+          "rows": [
+            "  ❯ /init                       Initialize a new CLAUDE.md file with codebase documentation",
+            "<rule>",
+            "❯ /init",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "snapshot": "dialog",
+          "rows": [
+            "❯ /init",
+            "  Read 1 file",
+            "● Write(CLAUDE.md)",
+            "<rule>",
+            " Overwrite file",
+            " CLAUDE.md",
+            "<rule>",
+            "  1  # CLAUDE.md",
+            "  2",
+            "  3 -Old invented guidance.",
+            "  3 +Invented guidance written by the scripted reply.",
+            "<rule>",
+            " Do you want to overwrite CLAUDE.md?",
+            " ❯ 1. Yes",
+            "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "   3. No",
+            " tab to amend · esc to cancel"
+          ]
+        },
+        {
+          "snapshot": "answer0",
+          "rows": [
+            "❯ /init",
+            "  Read 1 file",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Added 1 line, removed 1 line",
+            "      1  # CLAUDE.md",
+            "      2",
+            "      3 -Old invented guidance.",
+            "      3 +Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "snapshot": "end",
+          "rows": [
+            "❯ /init",
+            "  Read 1 file",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Added 1 line, removed 1 line",
+            "      1  # CLAUDE.md",
+            "      2",
+            "      3 -Old invented guidance.",
+            "      3 +Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "answer": "Enter",
+      "providerRequests": 3,
+      "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "instruction files reminder"
+            },
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Read",
+              "input": {
+                "file_path": "<run>\\ws\\CLAUDE.md"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "1\t# CLAUDE.md\n2\t\n3\tOld invented guidance.\n4\t",
+              "isError": false
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Write",
+              "input": {
+                "file_path": "<run>\\ws\\CLAUDE.md",
+                "content": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "The file <run>\\ws\\CLAUDE.md has been updated successfully. (file state is current in your context — no need to Read it back)",
+              "isError": false,
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+    },
+    {
+      "name": "with-args",
+      "what": "/init with words after it",
+      "screens": [
+        {
+          "snapshot": "menu",
+          "rows": [
+            "  ❯ /init                       Initialize a new CLAUDE.md file with codebase documentation",
+            "<rule>",
+            "❯ /init",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "snapshot": "dialog",
+          "rows": [
+            "❯ /init keep it short",
+            "● Write(CLAUDE.md)",
+            "<rule>",
+            " Create file",
+            " CLAUDE.md",
+            "<rule>",
+            "  1 # CLAUDE.md",
+            "  2",
+            "  3 Invented guidance written by the scripted reply.",
+            "<rule>",
+            " Do you want to create CLAUDE.md?",
+            " ❯ 1. Yes",
+            "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "   3. No",
+            " tab to amend · esc to cancel"
+          ]
+        },
+        {
+          "snapshot": "answer0",
+          "rows": [
+            "❯ /init keep it short",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Wrote 3 lines to CLAUDE.md",
+            "      1 # CLAUDE.md",
+            "      2",
+            "      3 Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "snapshot": "end",
+          "rows": [
+            "❯ /init keep it short",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Wrote 3 lines to CLAUDE.md",
+            "      1 # CLAUDE.md",
+            "      2",
+            "      3 Invented guidance written by the scripted reply.",
+            "● INIT-DONE",
+            "✻ <verb> for 6s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "answer": "Enter",
+      "providerRequests": 2,
+      "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n<command-args>keep it short</command-args>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Write",
+              "input": {
+                "file_path": "<run>\\ws\\CLAUDE.md",
+                "content": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "File created successfully at: <run>\\ws\\CLAUDE.md (file state is current in your context — no need to Read it back)",
+              "isError": false,
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": "# CLAUDE.md\n\nInvented guidance written by the scripted reply.\n"
+    },
+    {
+      "name": "reject",
+      "what": "the Write refused with Esc",
+      "screens": [
+        {
+          "snapshot": "menu",
+          "rows": [
+            "  ❯ /init                       Initialize a new CLAUDE.md file with codebase documentation",
+            "<rule>",
+            "❯ /init",
+            "<rule>",
+            "  ⏸ manual mode on"
+          ]
+        },
+        {
+          "snapshot": "dialog",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "<rule>",
+            " Create file",
+            " CLAUDE.md",
+            "<rule>",
+            "  1 # CLAUDE.md",
+            "  2",
+            "  3 Invented guidance written by the scripted reply.",
+            "<rule>",
+            " Do you want to create CLAUDE.md?",
+            " ❯ 1. Yes",
+            "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "   3. No",
+            " tab to amend · esc to cancel"
+          ]
+        },
+        {
+          "snapshot": "answer0",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Rejected write to CLAUDE.md",
+            "      1 # CLAUDE.md",
+            "      2",
+            "      3 Invented guidance written by the scripted reply.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        },
+        {
+          "snapshot": "end",
+          "rows": [
+            "❯ /init",
+            "● Write(CLAUDE.md)",
+            "  ⎿  Rejected write to CLAUDE.md",
+            "      1 # CLAUDE.md",
+            "      2",
+            "      3 Invented guidance written by the scripted reply.",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "answer": "Escape",
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "print-command",
+      "what": "-p /init",
+      "argv": [
+        "-p",
+        "/init",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "print-command-existing",
+      "what": "-p /init with a CLAUDE.md",
+      "argv": [
+        "-p",
+        "/init",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "instruction files reminder"
+            },
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": "# CLAUDE.md\n\nOld invented guidance.\n"
+    },
+    {
+      "name": "print-command-args",
+      "what": "-p with words after /init",
+      "argv": [
+        "-p",
+        "/init keep it short",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n<command-args>keep it short</command-args>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "print-listing",
+      "what": "the Skill tool's listing",
+      "argv": [
+        "-p",
+        "Say one word.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "Say one word."
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "skillListing": {
+        "role": "system",
+        "names": [
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "initRow": "- init: Initialize a new CLAUDE.md file with codebase documentation"
+      },
+      "fileAfter": null
+    },
+    {
+      "name": "print-skill-call",
+      "what": "a scripted Skill call of init",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 2,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "Use the skill."
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Skill",
+              "input": {
+                "skill": "init"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "Launching skill: init",
+              "isError": false
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "print-skill-call-args",
+      "what": "the same with args",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 2,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "Use the skill."
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Skill",
+              "input": {
+                "skill": "init",
+                "args": "keep it short"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "Launching skill: init",
+              "isError": false
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "print-skill-call-allowed",
+      "what": "the same with --allowedTools Skill",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Skill"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "result": "INIT-DONE",
+      "permissionDenials": [],
+      "providerRequests": 2,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "Use the skill."
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": true,
+          "blocks": [
+            {
+              "kind": "environment block"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Skill",
+              "input": {
+                "skill": "init"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "type": "tool_result",
+              "content": "Launching skill: init",
+              "isError": false
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "spinner",
+      "what": "the screen while the first reply is held 12 seconds",
+      "screens": [
+        {
+          "snapshot": "s1",
+          "rows": [
+            "❯ /init",
+            "<spinner> <verb>…",
+            "                                                                                                    ◐ medium · /effort",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          ]
+        },
+        {
+          "snapshot": "s2",
+          "rows": [
+            "❯ /init",
+            "<spinner> <verb>…",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · esc to interrupt"
+          ]
+        },
+        {
+          "snapshot": "end",
+          "rows": [
+            "❯ /init",
+            "● INIT-DONE",
+            "✻ <verb> for 12s · done <time>",
+            "<rule>",
+            "❯",
+            "<rule>",
+            "  ⏸ manual mode on · ? for shortcuts"
+          ]
+        }
+      ],
+      "answer": null,
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    },
+    {
+      "name": "print-command-stream",
+      "what": "-p /init as stream-json",
+      "argv": [
+        "-p",
+        "/init",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "stdoutRecords": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ],
+      "providerRequests": 1,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+      ],
+      "lastRequest": [
+        {
+          "role": "user",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "git attribution reminder"
+            },
+            {
+              "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"
+            },
+            {
+              "kind": "init prompt",
+              "length": 1592,
+              "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39",
+              "startsWith": "Please analyze this codebase and create a CLAUDE.md file, which"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "string": false,
+          "blocks": [
+            {
+              "kind": "environment block",
+              "cacheControl": true
+            }
+          ]
+        }
+      ],
+      "fileAfter": null
+    }
+  ]
+}

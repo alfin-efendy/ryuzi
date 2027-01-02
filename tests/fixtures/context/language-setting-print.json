@@ -1,0 +1,1164 @@
+{
+  "case": "context-language-setting-print",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows 11 x64",
+  "host": "conhost pseudo console (ConPTY) 120x40 for interactive cases; pipes for print cases",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f07/driver/f07_08_cases.py",
+    "fixtureFile": "stock/cap-s1-f07/driver/f07_08_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "mode": "print, --output-format json",
+    "prompt": "Reply with one line.",
+    "instructionFiles": "none",
+    "profile": "fresh; user settings only where a case names them",
+    "provider": "scripted mock on loopback"
+  },
+  "summary": [
+    "The language instruction is not in the system field. It is a section '# Language' of the environment text that follows the first user message.",
+    "On claude-opus-5-5 that text is the one system-role message; the section stands after the model line and before the deferred tools list.",
+    "On claude-haiku-4-5 the environment parts are user messages, and the section is a <system-reminder> block of its own after the model block.",
+    "The system field, its blocks and its cache markers are the same with and without the setting, also with --system-prompt and --append-system-prompt.",
+    "No setting and \"language\": \"\" add nothing. A value of spaces and a value with outer spaces are written as set, not trimmed.",
+    "A value from --settings wins over the user settings, and the local settings win over the user settings.",
+    "The general-purpose sub-agent's request does not name the language."
+  ],
+  "coverage": {
+    "recorded": [
+      "no setting, Japanese and empty, each alone, with --system-prompt and with --append-system-prompt",
+      "a value of three spaces, a value with outer spaces",
+      "--settings and local settings over user settings",
+      "a general-purpose sub-agent",
+      "claude-haiku-4-5, which takes no system-role message"
+    ],
+    "notRecorded": [
+      "the interactive shell",
+      "a value that is not a string",
+      "a changed language on a resumed Session",
+      "the language of voice dictation"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder and <run-key> its project key in the profile. Lengths and digests are taken after this replacement. Lengths are UTF-16 code units.",
+    "Vendor prose is kept as length, SHA-256 and short phrases."
+  ],
+  "cases": [
+    {
+      "name": "lang-unset",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-unset-sp",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "SYSTEM_PROBE"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "SYSTEM_PROBE",
+            "length": 12,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-unset-ap",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt",
+        "APPEND_PROBE"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\nAPPEND_PROBE",
+            "length": 7023,
+            "sha256": "a066419dcc6ea6c6711d0a5a931718685ab0785ace468548cefae41b0c9e6bba",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-japanese",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in Japanese.",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 469,
+          "sha256": "2adf2ebac5f3b28ff69e34e309b89701ce1b321d327cc4bcd9c4ac1df9a75ae0"
+        }
+      }
+    },
+    {
+      "name": "lang-japanese-sp",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "SYSTEM_PROBE"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "SYSTEM_PROBE",
+            "length": 12,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in Japanese.",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 469,
+          "sha256": "2adf2ebac5f3b28ff69e34e309b89701ce1b321d327cc4bcd9c4ac1df9a75ae0"
+        }
+      }
+    },
+    {
+      "name": "lang-japanese-ap",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt",
+        "APPEND_PROBE"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\nAPPEND_PROBE",
+            "length": 7023,
+            "sha256": "a066419dcc6ea6c6711d0a5a931718685ab0785ace468548cefae41b0c9e6bba",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in Japanese.",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 469,
+          "sha256": "2adf2ebac5f3b28ff69e34e309b89701ce1b321d327cc4bcd9c4ac1df9a75ae0"
+        }
+      }
+    },
+    {
+      "name": "lang-empty",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "language": ""
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-empty-sp",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--system-prompt",
+        "SYSTEM_PROBE"
+      ],
+      "userSettings": {
+        "language": ""
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "text of the input",
+            "text": "SYSTEM_PROBE",
+            "length": 12,
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-empty-ap",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--append-system-prompt",
+        "APPEND_PROBE"
+      ],
+      "userSettings": {
+        "language": ""
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "\n\nAPPEND_PROBE",
+            "length": 7023,
+            "sha256": "a066419dcc6ea6c6711d0a5a931718685ab0785ace468548cefae41b0c9e6bba",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "language": "   "
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in    .",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 454,
+          "sha256": "16136bb55520c61766c0f1da511fda7c8b6d9ef45c3a98dfcb7c85a30c643756"
+        }
+      }
+    },
+    {
+      "name": "lang-padded",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "language": "  Brazilian Portuguese  "
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in   Brazilian Portuguese  .",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 517,
+          "sha256": "583b159deca586a798ba0c390eecba086f84ccd2f4d002661c09d4252bf185a5"
+        }
+      }
+    },
+    {
+      "name": "lang-flag-over-user",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--settings",
+        "{\"language\":\"French\"}"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in French.",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 463,
+          "sha256": "a59e7bb6f42674a86629962ceb9986f53796b3bea1246d16ab17151fec25082d"
+        }
+      },
+      "namedInRequest": {
+        "French": true,
+        "Japanese": false
+      }
+    },
+    {
+      "name": "lang-local-over-user",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "localSettings": {
+        "language": "German"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-opus-5-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "appendedAfterDefault": "",
+            "length": 7009,
+            "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text"
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 1,
+          "role": "system",
+          "blockIndex": 0,
+          "form": "a section inside the one text of the system-role message",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in German.",
+          "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+          "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+          "length": 463,
+          "sha256": "842048b20a2779c87dbfe05c0617d8130ebf9a707f8936aca15443e2b56f10e5"
+        }
+      },
+      "namedInRequest": {
+        "German": true,
+        "Japanese": false
+      }
+    },
+    {
+      "name": "lang-subagent",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "requests": [
+        {
+          "model": "claude-opus-5-5",
+          "systemField": [
+            {
+              "index": 0,
+              "kind": "billing header",
+              "cacheControl": false
+            },
+            {
+              "index": 1,
+              "kind": "identity",
+              "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+              "cacheControl": true
+            },
+            {
+              "index": 2,
+              "kind": "default main prompt",
+              "appendedAfterDefault": "",
+              "length": 7009,
+              "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+              "cacheControl": true
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text",
+                "text"
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text +cache_control"
+              ]
+            }
+          ],
+          "languageSection": {
+            "messageIndex": 1,
+            "role": "system",
+            "blockIndex": 0,
+            "form": "a section inside the one text of the system-role message",
+            "firstLine": "# Language",
+            "firstSentence": "Always respond in Japanese.",
+            "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+            "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+            "length": 469,
+            "sha256": "2adf2ebac5f3b28ff69e34e309b89701ce1b321d327cc4bcd9c4ac1df9a75ae0"
+          },
+          "sender": "main Session, first request",
+          "namesJapaneseAnywhere": true
+        },
+        {
+          "model": "claude-opus-5-5",
+          "systemField": [
+            {
+              "index": 0,
+              "kind": "billing header",
+              "cacheControl": false
+            },
+            {
+              "index": 1,
+              "kind": "identity",
+              "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+              "cacheControl": true
+            },
+            {
+              "index": 2,
+              "kind": "general-purpose sub-agent prompt",
+              "length": 3096,
+              "sha256": "7abe8c6a81ba1dd41521344be58ef2dad12e5aeefe842bfdd11a2818fe888d60",
+              "cacheControl": true
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text",
+                "text"
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text +cache_control"
+              ]
+            }
+          ],
+          "languageSection": null,
+          "sender": "general-purpose sub-agent",
+          "namesJapaneseAnywhere": false
+        },
+        {
+          "model": "claude-opus-5-5",
+          "systemField": [
+            {
+              "index": 0,
+              "kind": "billing header",
+              "cacheControl": false
+            },
+            {
+              "index": 1,
+              "kind": "identity",
+              "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+              "cacheControl": true
+            },
+            {
+              "index": 2,
+              "kind": "default main prompt",
+              "appendedAfterDefault": "",
+              "length": 7009,
+              "sha256": "c8553ba62070335007b5a554f3669e6ca2740031ce1db96f10129184dd0037e4",
+              "cacheControl": true
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text",
+                "text"
+              ]
+            },
+            {
+              "role": "system",
+              "content": "string"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                "tool_use"
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                "tool_result +cache_control"
+              ]
+            }
+          ],
+          "languageSection": {
+            "messageIndex": 1,
+            "role": "system",
+            "blockIndex": 0,
+            "form": "a section inside the one text of the system-role message",
+            "firstLine": "# Language",
+            "firstSentence": "Always respond in Japanese.",
+            "lineBeforeStartsWith": "You are powered by the model named Opus 5.5. The",
+            "textAfterStartsWith": "The following deferred tools are now available via ToolSearch.",
+            "length": 469,
+            "sha256": "2adf2ebac5f3b28ff69e34e309b89701ce1b321d327cc4bcd9c4ac1df9a75ae0"
+          },
+          "sender": "main Session after the sub-agent",
+          "namesJapaneseAnywhere": true
+        }
+      ]
+    },
+    {
+      "name": "lang-unset-haiku",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-haiku-4-5"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-haiku-4-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "length": 28248,
+            "sha256": "ad4d63144e8253d388edf2c506ccb553b5fb1f1bcf3a33747f886b2dcb545a3e",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": null
+      }
+    },
+    {
+      "name": "lang-japanese-haiku",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-haiku-4-5"
+      ],
+      "userSettings": {
+        "language": "Japanese"
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "request": {
+        "model": "claude-haiku-4-5",
+        "systemField": [
+          {
+            "index": 0,
+            "kind": "billing header",
+            "cacheControl": false
+          },
+          {
+            "index": 1,
+            "kind": "identity",
+            "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            "cacheControl": true
+          },
+          {
+            "index": 2,
+            "kind": "default main prompt",
+            "length": 28248,
+            "sha256": "ad4d63144e8253d388edf2c506ccb553b5fb1f1bcf3a33747f886b2dcb545a3e",
+            "cacheControl": true
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text +cache_control"
+            ]
+          }
+        ],
+        "languageSection": {
+          "messageIndex": 0,
+          "role": "user",
+          "blockIndex": 2,
+          "form": "a <system-reminder> block of its own",
+          "firstLine": "# Language",
+          "firstSentence": "Always respond in Japanese.",
+          "previousBlockStartsWith": "<system-reminder> You are powered by the model named",
+          "nextBlockStartsWith": "<system-reminder> The following deferred tools are now available",
+          "length": 469,
+          "sha256": "2adf2ebac5f3b28ff69e34e309b89701ce1b321d327cc4bcd9c4ac1df9a75ae0"
+        }
+      }
+    }
+  ]
+}
