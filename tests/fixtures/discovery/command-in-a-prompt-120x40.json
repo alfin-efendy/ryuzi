@@ -1,0 +1,3523 @@
+{
+  "case": "command-in-a-prompt-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "platform": "win32",
+  "host": "ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-f03-a/driver/f03_18_cases.py",
+    "fixtureFile": "stock/cap-f03-a/driver/f03_18_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "fresh profile, home, app data, temporary and working folder for each case, inside the run's own folder; mock Provider on a loopback port; no non-loopback connection and no process left over in any run used",
+    "120x40, NO_COLOR=1; cases 18-* use the fullscreen renderer (the default of the run), cases 18c-* the classic one (CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1); no screen reader mode",
+    "project skills simplify, simple-notes and review-all with the descriptions shown in the rows; 18-kinds adds the commands revert-notes and git:rebase-me and the skills revoke-hidden (user-invocable: false) and revise-manual (disable-model-invocation: true)",
+    "a step lists what was sent since the step before; the screen was read 0.8 s after the last of it",
+    "a draft is cleared with Ctrl+E and Ctrl+U between the texts (those steps are left out)"
+  ],
+  "summary": {
+    "fullscreen": "typing a name after the slash opens the list of the matching commands, also for one match, with no row chosen; Tab takes the chosen row, else the first; Enter takes a chosen row and submits nothing; Enter with no row chosen submits the draft as typed",
+    "classic": "typing shows the rest of the first name and ' +N' after the caret, and no list; Tab completes the only match, and with several opens the list with the first row chosen; that list follows the typing",
+    "bare": "after 'tidy /' nothing shows while typing; Tab opens every command of the menu, built-ins too",
+    "kinds": "with letters after the slash every command of the menu matches by the start of its name or of the part after ':', local built-ins as well as skills and custom commands; a skill with user-invocable: false does not, and an alias does not",
+    "completion": "the completed draft is the name and one space; text after the caret is kept"
+  },
+  "coverage": {
+    "recorded": [
+      "the draft, the rows and the caret after each key",
+      "both renderers",
+      "what starts a name",
+      "the kinds of command that complete",
+      "the submitted message"
+    ],
+    "notRecorded": [
+      "screen reader mode",
+      "the colours of the ghost text and of the rows (NO_COLOR=1): the ghost text is told apart by the caret, which is drawn on its first character",
+      "plugin commands and MCP prompts",
+      "the order of the bare list after commands were used",
+      "bash and memory input modes"
+    ]
+  },
+  "normalizations": [
+    "no id, time or path of the run shows in the kept rows",
+    "a step without 'list' shows no rows; rows are right-trimmed; the character after the composer's '❯' is a no-break space",
+    "caret is 'row of the composer:column' of the inverse cell",
+    "in classic cases 'ghost' is the text from the caret to the end of the row when the caret was not moved into the draft; it is not part of 'composer'",
+    "a long text block of a request is kept as its length and SHA-256"
+  ],
+  "cases": [
+    {
+      "case": "18-list",
+      "renderer": "fullscreen",
+      "what": "'tidy /rev' and 'tidy /sim': the list while typing, Tab, Down, Up, Enter, Escape, further letters",
+      "steps": [
+        {
+          "step": "rev",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "rev2",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev2-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev2-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev2-tab-again",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev2-esc2",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev3",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev3-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev3-i",
+          "sent": "type:i",
+          "composer": [
+            "❯ tidy /review-all i"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "rev3-x",
+          "sent": "type:x",
+          "composer": [
+            "❯ tidy /review-all ix"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "rev3-back1",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-all i"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "rev3-back2",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev3-back3",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev3-back4",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-al"
+          ],
+          "caret": "0:17",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev3-slash",
+          "sent": "type:/",
+          "composer": [
+            "❯ tidy /review-al/"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev3-s",
+          "sent": "type:sim",
+          "composer": [
+            "❯ tidy /review-al/sim"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "rev4",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev4-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev4-tab2",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev5",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev5-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev5-space",
+          "sent": "type: ",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "rev6",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev6-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev6-up",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev6-up2",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev6-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "rev7",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "rev7-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev7-left",
+          "sent": "Left",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev7-left2",
+          "sent": "Left",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:17"
+        },
+        {
+          "step": "rev7-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "sim",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "sim-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /simplify"
+          ],
+          "caret": "0:17"
+        },
+        {
+          "step": "sim-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "demo",
+          "sent": "type:tidy the code and then /sim",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "demo-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy the code and then /simplify"
+          ],
+          "caret": "0:35"
+        },
+        {
+          "step": "demo-tab2",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy the code and then /simplify"
+          ],
+          "caret": "0:35"
+        }
+      ]
+    },
+    {
+      "case": "18-open",
+      "renderer": "fullscreen",
+      "what": "the list that typing opens: Escape and Tab, Down, Up, wrap, Enter and Tab with and without a chosen row",
+      "steps": [
+        {
+          "step": "esc",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "esc-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "esc-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "esc-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "esc-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /simple-notes"
+          ],
+          "caret": "0:21",
+          "transcript": [
+            "❯ tidy /simple-notes"
+          ]
+        },
+        {
+          "step": "again",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "again-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "again-p",
+          "sent": "type:p",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "again-back",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-down2",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-p",
+          "sent": "type:p",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-back",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-le",
+          "sent": "type:le-",
+          "composer": [
+            "❯ tidy /simle-"
+          ],
+          "caret": "0:14"
+        },
+        {
+          "step": "wrap",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "wrap-up",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "wrap-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "pick",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "pick-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "pick-down2",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "pick-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /simple-notes"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "picktab",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "picktab-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "picktab-down2",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "picktab-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /simple-notes"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "norow",
+          "sent": "type:tidy /sim",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "norow-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "norow-later",
+          "sent": "",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy /sim",
+            "● OPEN-DONE-1"
+          ]
+        },
+        {
+          "step": "norow1",
+          "sent": "type:tidy /rev",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "norow1-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "norow1-later",
+          "sent": "",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy /sim",
+            "● OPEN-DONE-1",
+            "❯ tidy /rev",
+            "● OPEN-DONE-2"
+          ]
+        }
+      ],
+      "sent": {
+        "mainModelRequests": 2,
+        "lastUserMessage": [
+          {
+            "type": "text",
+            "text": "tidy /rev"
+          }
+        ],
+        "rolesAfterIt": []
+      }
+    },
+    {
+      "case": "18-slash-alone",
+      "renderer": "fullscreen",
+      "what": "'tidy /' and Tab, then Down through the whole list",
+      "steps": [
+        {
+          "step": "bare",
+          "sent": "type:tidy /",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8"
+        },
+        {
+          "step": "bare-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "  ❯ /add-dir                    Add a working directory",
+            "    /auto-mode-setup            Teach auto mode about your environment",
+            "    /autocompact                Set how full the context gets before auto-summarizing",
+            "    /background                 Send this session to the background and free the terminal",
+            "    /branch                     Create a branch of the current conversation at this point"
+          ]
+        },
+        {
+          "step": "bare-down1",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "    /add-dir                    Add a working directory",
+            "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+            "    /autocompact                Set how full the context gets before auto-summarizing",
+            "    /background                 Send this session to the background and free the terminal",
+            "    /branch                     Create a branch of the current conversation at this point"
+          ]
+        },
+        {
+          "step": "bare-up1",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "    /autocompact                Set how full the context gets before auto-summarizing",
+            "    /background                 Send this session to the background and free the terminal",
+            "  ❯ /branch                     Create a branch of the current conversation at this point",
+            "    /btw                        Ask a side question without interrupting Claude",
+            "    /bug                        Report a bug or share your session"
+          ]
+        },
+        {
+          "step": "bare-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8"
+        },
+        {
+          "step": "bare2-up",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "    /statusline                 Set up the status line",
+            "    /team-onboarding            Help teammates ramp on Claude Code with a guide from your usage",
+            "    /update-config              Change settings: hooks, permissions, environment variables",
+            "    /verify                     Try your change and report if it works",
+            "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts"
+          ]
+        },
+        {
+          "step": "bare2-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /workflow-authoring"
+          ],
+          "caret": "0:27"
+        }
+      ],
+      "namesInOrderFromSecondRow": [
+        "/auto-mode-setup",
+        "/autocompact",
+        "/background",
+        "/branch",
+        "/btw",
+        "/bug",
+        "/cd",
+        "/changelog",
+        "/clear",
+        "/color",
+        "/compact",
+        "/config",
+        "/context",
+        "/copy",
+        "/diff",
+        "/effort",
+        "/exit",
+        "/export",
+        "/fast",
+        "/feedback",
+        "/focus",
+        "/fork",
+        "/goal",
+        "/help",
+        "/hooks",
+        "/ide",
+        "/keybindings",
+        "/list-agents",
+        "/login",
+        "/logout",
+        "/mcp",
+        "/memory",
+        "/mobile",
+        "/model",
+        "/output-style",
+        "/permissions",
+        "/plan",
+        "/plugin",
+        "/powerup",
+        "/radio",
+        "/recap",
+        "/reload-plugins",
+        "/reload-skills",
+        "/rename",
+        "/resume",
+        "/rewind",
+        "/scroll-speed",
+        "/skills",
+        "/status",
+        "/stickers",
+        "/subtask",
+        "/tasks",
+        "/terminal-setup",
+        "/theme",
+        "/tui",
+        "/usage",
+        "/workflows",
+        "/review-all",
+        "/simple-notes",
+        "/simplify",
+        "/batch",
+        "/claude-api",
+        "/code-review",
+        "/dataviz",
+        "/debug",
+        "/deep-research",
+        "/doctor",
+        "/fewer-permission-prompts",
+        "/init",
+        "/insights",
+        "/loop",
+        "/plugin-authoring",
+        "/run",
+        "/run-skill-generator",
+        "/security-review",
+        "/statusline",
+        "/team-onboarding",
+        "/update-config",
+        "/verify",
+        "/workflow-authoring",
+        "/add-dir"
+      ],
+      "wrapped": true
+    },
+    {
+      "case": "18-trigger",
+      "renderer": "fullscreen",
+      "what": "what starts a name: one text each, then Tab",
+      "entries": [
+        {
+          "case": "nosuch",
+          "typed": "tidy /nosuch",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy /nosuch"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "a-rev",
+          "typed": "a/rev",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ a/rev"
+          ],
+          "caretColumnAfterTab": 7
+        },
+        {
+          "case": "nospace",
+          "typed": "tidy/rev",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy/rev"
+          ],
+          "caretColumnAfterTab": 10
+        },
+        {
+          "case": "single",
+          "typed": "tidy /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 19,
+          "listAfterTab": []
+        },
+        {
+          "case": "exact",
+          "typed": "tidy /review-all",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 18
+        },
+        {
+          "case": "caps",
+          "typed": "tidy /REVIEW-A",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 19,
+          "listAfterTab": []
+        },
+        {
+          "case": "help",
+          "typed": "/help /rev-nothing",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /help /rev-nothing"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "help-rev",
+          "typed": "/help /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ /help /review-all"
+          ],
+          "caretColumnAfterTab": 20,
+          "listAfterTab": []
+        },
+        {
+          "case": "resume",
+          "typed": "/resume /review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /resume /review-a"
+          ],
+          "caretColumnAfterTab": 19
+        },
+        {
+          "case": "plugin",
+          "typed": "/plugin /review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /plugin /review-a"
+          ],
+          "caretColumnAfterTab": 19
+        },
+        {
+          "case": "plugins",
+          "typed": "/plugins /review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /plugins /review-a"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "marketplace",
+          "typed": "/marketplace /review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /marketplace /review-a"
+          ],
+          "caretColumnAfterTab": 24
+        },
+        {
+          "case": "add-dir",
+          "typed": "/add-dir /review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /add-dir /review-a"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "model",
+          "typed": "/model /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ /model /review-all"
+          ],
+          "caretColumnAfterTab": 21,
+          "listAfterTab": []
+        },
+        {
+          "case": "cd",
+          "typed": "/cd /review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ /cd /review-a"
+          ],
+          "caretColumnAfterTab": 15
+        },
+        {
+          "case": "unknown",
+          "typed": "/nosuchcmd /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ /nosuchcmd /review-all"
+          ],
+          "caretColumnAfterTab": 25,
+          "listAfterTab": []
+        },
+        {
+          "case": "skillfirst",
+          "typed": "/simplify /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ /simplify /review-all"
+          ],
+          "caretColumnAfterTab": 24,
+          "listAfterTab": []
+        },
+        {
+          "case": "bare-slash-first",
+          "typed": "/ /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ / /review-all"
+          ],
+          "caretColumnAfterTab": 16,
+          "listAfterTab": []
+        },
+        {
+          "case": "ideo-stop",
+          "typed": "a。/review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ a。/review-all"
+          ],
+          "caretColumnAfterTab": 17,
+          "listAfterTab": []
+        },
+        {
+          "case": "ideo-comma",
+          "typed": "a、/review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ a、/review-all"
+          ],
+          "caretColumnAfterTab": 17,
+          "listAfterTab": []
+        },
+        {
+          "case": "wide-q",
+          "typed": "a？/review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ a？/review-all"
+          ],
+          "caretColumnAfterTab": 17,
+          "listAfterTab": []
+        },
+        {
+          "case": "wide-bang",
+          "typed": "a！/review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯ a！/review-all"
+          ],
+          "caretColumnAfterTab": 17,
+          "listAfterTab": []
+        },
+        {
+          "case": "paren",
+          "typed": "a (/review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ a (/review-a"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "dot",
+          "typed": "a ./review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ a ./review-a"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "comma",
+          "typed": "a,/review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ a,/review-a"
+          ],
+          "caretColumnAfterTab": 13
+        },
+        {
+          "case": "two-slash",
+          "typed": "a //review-a",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ a //review-a"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "path",
+          "typed": "see /review-a/x",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ see /review-a/x"
+          ],
+          "caretColumnAfterTab": 17
+        },
+        {
+          "case": "bang-mode-space",
+          "typed": "  /review-a",
+          "listWhileTyping": [
+            "/review-all"
+          ],
+          "afterTab": [
+            "❯   /review-all"
+          ],
+          "caretColumnAfterTab": 16,
+          "listAfterTab": []
+        },
+        {
+          "case": "plain",
+          "typed": "tidy ",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy"
+          ],
+          "caretColumnAfterTab": 7
+        }
+      ]
+    },
+    {
+      "case": "18-cursor",
+      "renderer": "fullscreen",
+      "what": "the caret inside the name, at the slash, before it, after a space, and a second line",
+      "steps": [
+        {
+          "step": "inside",
+          "sent": "type:tidy /revxy",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:13"
+        },
+        {
+          "step": "inside-left",
+          "sent": "Left x2",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "inside-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "inside-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "inside1",
+          "sent": "type:tidy /review-axy now",
+          "composer": [
+            "❯ tidy /review-axy now"
+          ],
+          "caret": "0:22"
+        },
+        {
+          "step": "inside1-left",
+          "sent": "Left x6",
+          "composer": [
+            "❯ tidy /review-axy now"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "inside1-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-axy now"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "space",
+          "sent": "type:tidy /review-a now",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "space-left",
+          "sent": "Left x4",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "space-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all now"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "after-slash",
+          "sent": "type:tidy /review-a",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "after-slash-left",
+          "sent": "Left x8",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:8",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "after-slash-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "before-slash",
+          "sent": "type:tidy /review-a",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "before-slash-left",
+          "sent": "Left x9",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:7",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "before-slash-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:7"
+        },
+        {
+          "step": "past",
+          "sent": "type:tidy /review-a now",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "past-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "follow",
+          "sent": "type:tidy /sim now",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:15"
+        },
+        {
+          "step": "follow-left",
+          "sent": "Left x4",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "follow-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /simple-notes now"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "line",
+          "sent": "type:one",
+          "composer": [
+            "❯ one"
+          ],
+          "caret": "0:5"
+        },
+        {
+          "step": "line-newline",
+          "sent": "Ctrl+J",
+          "composer": [
+            "❯ one",
+            ""
+          ],
+          "caret": "1:2"
+        },
+        {
+          "step": "line2",
+          "sent": "type:/review-a",
+          "composer": [
+            "❯ one",
+            "  /review-a"
+          ],
+          "caret": "1:11",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "line-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ one",
+            "  /review-all"
+          ],
+          "caret": "1:14"
+        }
+      ]
+    },
+    {
+      "case": "18-right",
+      "renderer": "fullscreen",
+      "what": "one match: Right, and Enter",
+      "steps": [
+        {
+          "step": "right",
+          "sent": "type:tidy /review-a",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "right-right",
+          "sent": "Right",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "enter",
+          "sent": "type:tidy /review-a",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16",
+          "list": [
+            "    /review-all                 Review all probe skill (project)"
+          ]
+        },
+        {
+          "step": "enter-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "enter-later",
+          "sent": "",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy /review-a",
+            "● RIGHT-DONE"
+          ]
+        }
+      ],
+      "sent": {
+        "mainModelRequests": 1,
+        "lastUserMessage": [
+          {
+            "type": "text",
+            "length": 580,
+            "sha256": "a930a992595a7cae5bcbadd383f930b3f133811efe937cbbc04624f3d855487e"
+          },
+          {
+            "type": "text",
+            "text": "tidy /review-a"
+          }
+        ],
+        "rolesAfterIt": [
+          "system"
+        ]
+      }
+    },
+    {
+      "case": "18-kinds",
+      "renderer": "fullscreen",
+      "what": "with a custom command, a nested one, a hidden and a manual-only skill: which names complete",
+      "entries": [
+        {
+          "case": "rev",
+          "typed": "tidy /rev",
+          "listWhileTyping": [
+            "/review-all",
+            "/revert-notes",
+            "/revise-manual"
+          ],
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 19,
+          "listAfterTab": []
+        },
+        {
+          "case": "reb",
+          "typed": "tidy /reb",
+          "listWhileTyping": [
+            "/git:rebase-me"
+          ],
+          "afterTab": [
+            "❯ tidy /git:rebase-me"
+          ],
+          "caretColumnAfterTab": 22,
+          "listAfterTab": []
+        },
+        {
+          "case": "git",
+          "typed": "tidy /git:",
+          "listWhileTyping": [
+            "/git:rebase-me"
+          ],
+          "afterTab": [
+            "❯ tidy /git:rebase-me"
+          ],
+          "caretColumnAfterTab": 22,
+          "listAfterTab": []
+        },
+        {
+          "case": "comp",
+          "typed": "tidy /comp",
+          "listWhileTyping": [
+            "/compact"
+          ],
+          "afterTab": [
+            "❯ tidy /compact"
+          ],
+          "caretColumnAfterTab": 16,
+          "listAfterTab": []
+        },
+        {
+          "case": "hel",
+          "typed": "tidy /hel",
+          "listWhileTyping": [
+            "/help"
+          ],
+          "afterTab": [
+            "❯ tidy /help"
+          ],
+          "caretColumnAfterTab": 13,
+          "listAfterTab": []
+        },
+        {
+          "case": "cle",
+          "typed": "tidy /cle",
+          "listWhileTyping": [
+            "/clear"
+          ],
+          "afterTab": [
+            "❯ tidy /clear"
+          ],
+          "caretColumnAfterTab": 14,
+          "listAfterTab": []
+        },
+        {
+          "case": "ini",
+          "typed": "tidy /ini",
+          "listWhileTyping": [
+            "/init"
+          ],
+          "afterTab": [
+            "❯ tidy /init"
+          ],
+          "caretColumnAfterTab": 13,
+          "listAfterTab": []
+        },
+        {
+          "case": "con",
+          "typed": "tidy /con",
+          "listWhileTyping": [
+            "/config",
+            "/context"
+          ],
+          "afterTab": [
+            "❯ tidy /config"
+          ],
+          "caretColumnAfterTab": 15,
+          "listAfterTab": []
+        },
+        {
+          "case": "revo",
+          "typed": "tidy /revo",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy /revo"
+          ],
+          "caretColumnAfterTab": 12
+        },
+        {
+          "case": "revis",
+          "typed": "tidy /revis",
+          "listWhileTyping": [
+            "/revise-manual"
+          ],
+          "afterTab": [
+            "❯ tidy /revise-manual"
+          ],
+          "caretColumnAfterTab": 22,
+          "listAfterTab": []
+        },
+        {
+          "case": "sec",
+          "typed": "tidy /sec",
+          "listWhileTyping": [
+            "/security-review"
+          ],
+          "afterTab": [
+            "❯ tidy /security-review"
+          ],
+          "caretColumnAfterTab": 24,
+          "listAfterTab": []
+        },
+        {
+          "case": "qui",
+          "typed": "tidy /qui",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy /qui"
+          ],
+          "caretColumnAfterTab": 11
+        },
+        {
+          "case": "reset",
+          "typed": "tidy /rese",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy /rese"
+          ],
+          "caretColumnAfterTab": 12
+        },
+        {
+          "case": "conti",
+          "typed": "tidy /conti",
+          "listWhileTyping": [],
+          "afterTab": [
+            "❯ tidy /conti"
+          ],
+          "caretColumnAfterTab": 13
+        },
+        {
+          "case": "lo",
+          "typed": "tidy /lo",
+          "listWhileTyping": [
+            "/loop",
+            "/login",
+            "/logout"
+          ],
+          "afterTab": [
+            "❯ tidy /loop"
+          ],
+          "caretColumnAfterTab": 13,
+          "listAfterTab": []
+        },
+        {
+          "case": "m",
+          "typed": "tidy /m",
+          "listWhileTyping": [
+            "/mcp",
+            "/model",
+            "/memory",
+            "/mobile"
+          ],
+          "afterTab": [
+            "❯ tidy /mcp"
+          ],
+          "caretColumnAfterTab": 12,
+          "listAfterTab": []
+        },
+        {
+          "case": "verif",
+          "typed": "tidy /verif",
+          "listWhileTyping": [
+            "/verify"
+          ],
+          "afterTab": [
+            "❯ tidy /verify"
+          ],
+          "caretColumnAfterTab": 15,
+          "listAfterTab": []
+        }
+      ]
+    },
+    {
+      "case": "18-submit",
+      "renderer": "fullscreen",
+      "what": "Tab, Down, Enter on the list, then Enter: what goes to the Model",
+      "steps": [
+        {
+          "step": "q",
+          "sent": "type:tidy the code and then /sim",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy the code and then /simplify"
+          ],
+          "caret": "0:35"
+        },
+        {
+          "step": "down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy the code and then /simplify"
+          ],
+          "caret": "0:35"
+        },
+        {
+          "step": "enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "submit",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy the code and then /simplify",
+            "● SUBMIT-DONE"
+          ]
+        },
+        {
+          "step": "answer",
+          "sent": "",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy the code and then /simplify",
+            "● SUBMIT-DONE"
+          ]
+        }
+      ],
+      "sent": {
+        "mainModelRequests": 1,
+        "lastUserMessage": [
+          {
+            "type": "text",
+            "length": 580,
+            "sha256": "a930a992595a7cae5bcbadd383f930b3f133811efe937cbbc04624f3d855487e"
+          },
+          {
+            "type": "text",
+            "text": "tidy the code and then /simplify"
+          }
+        ],
+        "rolesAfterIt": [
+          "system"
+        ],
+        "skillNameNote": [
+          {
+            "role": "system",
+            "phrase": "The user's message contains /simplify, which is the name of a skill.",
+            "length": 11970,
+            "sha256": "16a9d76bf67156887e4a33b8b13e25943687a2c850a9807ecd398868651810d1"
+          }
+        ]
+      }
+    },
+    {
+      "case": "18c-list",
+      "renderer": "classic",
+      "what": "'tidy /rev' and 'tidy /sim': the list while typing, Tab, Down, Up, Enter, Escape, further letters",
+      "steps": [
+        {
+          "step": "rev",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "rev2",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev2-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev2-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev2-tab-again",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev2-esc2",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev3",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev3-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev3-i",
+          "sent": "type:i",
+          "composer": [
+            "❯ tidy /review-all i"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "rev3-x",
+          "sent": "type:x",
+          "composer": [
+            "❯ tidy /review-all ix"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "rev3-back1",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-all i"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "rev3-back2",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev3-back3",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev3-back4",
+          "sent": "Backspace",
+          "ghost": "l",
+          "composer": [
+            "❯ tidy /review-al"
+          ],
+          "caret": "0:17"
+        },
+        {
+          "step": "rev3-slash",
+          "sent": "type:/",
+          "composer": [
+            "❯ tidy /review-al/"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev3-s",
+          "sent": "type:sim",
+          "composer": [
+            "❯ tidy /review-al/sim"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "rev4",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev4-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev4-tab2",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev5",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev5-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev5-space",
+          "sent": "type: ",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "rev6",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev6-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev6-up",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev6-up2",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev6-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "rev7",
+          "sent": "type:tidy /rev",
+          "ghost": "iew-all",
+          "composer": [
+            "❯ tidy /rev"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "rev7-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "rev7-left",
+          "sent": "Left",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:18"
+        },
+        {
+          "step": "rev7-left2",
+          "sent": "Left",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:17"
+        },
+        {
+          "step": "rev7-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "sim",
+          "sent": "type:tidy /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "sim-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "sim-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /simplify"
+          ],
+          "caret": "0:17"
+        },
+        {
+          "step": "demo",
+          "sent": "type:tidy the code and then /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29"
+        },
+        {
+          "step": "demo-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "demo-tab2",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy the code and then /simplify"
+          ],
+          "caret": "0:35"
+        }
+      ]
+    },
+    {
+      "case": "18c-slash-alone",
+      "renderer": "classic",
+      "what": "'tidy /', Tab, eight times Down, Escape",
+      "steps": [
+        {
+          "step": "bare",
+          "sent": "type:tidy /",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8"
+        },
+        {
+          "step": "bare-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "  ❯ /add-dir                    Add a working directory",
+            "    /auto-mode-setup            Teach auto mode about your environment",
+            "    /autocompact                Set how full the context gets before auto-summarizing",
+            "    /background                 Send this session to the background and free the terminal",
+            "    /branch                     Create a branch of the current conversation at this point",
+            "    /btw                        Ask a side question without interrupting Claude",
+            "    /bug                        Report a bug or share your session",
+            "    /cd                         Move this session to a new working directory",
+            "    /changelog                  View release notes",
+            "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in /r…",
+            "    /color                      Set the prompt bar color for this session",
+            "    /compact                    Free up context by summarizing the conversation so far",
+            "    /config                     Open settings",
+            "    /context                    Show what fills the context",
+            "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+            "    /diff                       Toggle the diff panel showing uncommitted changes",
+            "    /effort                     Set the model's effort level",
+            "    /exit                       Exit the CLI",
+            "    /export                     Export this session to a file or clipboard",
+            "    ↓ 61 more"
+          ]
+        },
+        {
+          "step": "bare-down8",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "    /add-dir                    Add a working directory",
+            "    /auto-mode-setup            Teach auto mode about your environment",
+            "    /autocompact                Set how full the context gets before auto-summarizing",
+            "    /background                 Send this session to the background and free the terminal",
+            "    /branch                     Create a branch of the current conversation at this point",
+            "    /btw                        Ask a side question without interrupting Claude",
+            "    /bug                        Report a bug or share your session",
+            "    /cd                         Move this session to a new working directory",
+            "  ❯ /changelog                  View release notes",
+            "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in /r…",
+            "    /color                      Set the prompt bar color for this session",
+            "    /compact                    Free up context by summarizing the conversation so far",
+            "    /config                     Open settings",
+            "    /context                    Show what fills the context",
+            "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+            "    /diff                       Toggle the diff panel showing uncommitted changes",
+            "    /effort                     Set the model's effort level",
+            "    /exit                       Exit the CLI",
+            "    /export                     Export this session to a file or clipboard",
+            "    ↓ 61 more"
+          ]
+        },
+        {
+          "step": "bare-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8"
+        }
+      ]
+    },
+    {
+      "case": "18c-trigger",
+      "renderer": "classic",
+      "what": "what starts a name: one text each, then Tab",
+      "entries": [
+        {
+          "case": "nosuch",
+          "typed": "tidy /nosuch",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /nosuch"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "a-rev",
+          "typed": "a/rev",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ a/rev"
+          ],
+          "caretColumnAfterTab": 7
+        },
+        {
+          "case": "nospace",
+          "typed": "tidy/rev",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy/rev"
+          ],
+          "caretColumnAfterTab": 10
+        },
+        {
+          "case": "single",
+          "typed": "tidy /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 19
+        },
+        {
+          "case": "exact",
+          "typed": "tidy /review-all",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 18
+        },
+        {
+          "case": "caps",
+          "typed": "tidy /REVIEW-A",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ tidy /review-all"
+          ],
+          "caretColumnAfterTab": 19
+        },
+        {
+          "case": "help",
+          "typed": "/help /rev-nothing",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /help /rev-nothing"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "help-rev",
+          "typed": "/help /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ /help /review-all"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "resume",
+          "typed": "/resume /review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /resume /review-a"
+          ],
+          "caretColumnAfterTab": 19
+        },
+        {
+          "case": "plugin",
+          "typed": "/plugin /review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /plugin /review-a"
+          ],
+          "caretColumnAfterTab": 19
+        },
+        {
+          "case": "plugins",
+          "typed": "/plugins /review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /plugins /review-a"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "marketplace",
+          "typed": "/marketplace /review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /marketplace /review-a"
+          ],
+          "caretColumnAfterTab": 24
+        },
+        {
+          "case": "add-dir",
+          "typed": "/add-dir /review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /add-dir /review-a"
+          ],
+          "caretColumnAfterTab": 20
+        },
+        {
+          "case": "model",
+          "typed": "/model /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ /model /review-all"
+          ],
+          "caretColumnAfterTab": 21
+        },
+        {
+          "case": "cd",
+          "typed": "/cd /review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ /cd /review-a"
+          ],
+          "caretColumnAfterTab": 15
+        },
+        {
+          "case": "unknown",
+          "typed": "/nosuchcmd /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ /nosuchcmd /review-all"
+          ],
+          "caretColumnAfterTab": 25
+        },
+        {
+          "case": "skillfirst",
+          "typed": "/simplify /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ /simplify /review-all"
+          ],
+          "caretColumnAfterTab": 24
+        },
+        {
+          "case": "bare-slash-first",
+          "typed": "/ /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯ / /review-all"
+          ],
+          "caretColumnAfterTab": 16
+        },
+        {
+          "case": "ideo-stop",
+          "typed": "a。/review-a",
+          "listWhileTyping": [],
+          "ghost": "l",
+          "afterTab": [
+            "❯ a。/review-all"
+          ],
+          "caretColumnAfterTab": 17
+        },
+        {
+          "case": "ideo-comma",
+          "typed": "a、/review-a",
+          "listWhileTyping": [],
+          "ghost": "l",
+          "afterTab": [
+            "❯ a、/review-all"
+          ],
+          "caretColumnAfterTab": 17
+        },
+        {
+          "case": "wide-q",
+          "typed": "a？/review-a",
+          "listWhileTyping": [],
+          "ghost": "l",
+          "afterTab": [
+            "❯ a？/review-all"
+          ],
+          "caretColumnAfterTab": 17
+        },
+        {
+          "case": "wide-bang",
+          "typed": "a！/review-a",
+          "listWhileTyping": [],
+          "ghost": "l",
+          "afterTab": [
+            "❯ a！/review-all"
+          ],
+          "caretColumnAfterTab": 17
+        },
+        {
+          "case": "paren",
+          "typed": "a (/review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ a (/review-a"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "dot",
+          "typed": "a ./review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ a ./review-a"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "comma",
+          "typed": "a,/review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ a,/review-a"
+          ],
+          "caretColumnAfterTab": 13
+        },
+        {
+          "case": "two-slash",
+          "typed": "a //review-a",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ a //review-a"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "path",
+          "typed": "see /review-a/x",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ see /review-a/x"
+          ],
+          "caretColumnAfterTab": 17
+        },
+        {
+          "case": "bang-mode-space",
+          "typed": "  /review-a",
+          "listWhileTyping": [],
+          "ghost": "ll",
+          "afterTab": [
+            "❯   /review-all"
+          ],
+          "caretColumnAfterTab": 16
+        },
+        {
+          "case": "plain",
+          "typed": "tidy ",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy"
+          ],
+          "caretColumnAfterTab": 7
+        }
+      ]
+    },
+    {
+      "case": "18c-cursor",
+      "renderer": "classic",
+      "what": "the caret inside the name, at the slash, before it, after a space, and a second line",
+      "steps": [
+        {
+          "step": "inside",
+          "sent": "type:tidy /revxy",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:13"
+        },
+        {
+          "step": "inside-left",
+          "sent": "Left x2",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "inside-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "inside-esc",
+          "sent": "Escape",
+          "composer": [
+            "❯ tidy /revxy"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "inside1",
+          "sent": "type:tidy /review-axy now",
+          "composer": [
+            "❯ tidy /review-axy now"
+          ],
+          "caret": "0:22"
+        },
+        {
+          "step": "inside1-left",
+          "sent": "Left x6",
+          "composer": [
+            "❯ tidy /review-axy now"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "inside1-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-axy now"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "space",
+          "sent": "type:tidy /review-a now",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "space-left",
+          "sent": "Left x4",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "space-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all now"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "after-slash",
+          "sent": "type:tidy /review-a",
+          "ghost": "ll",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "after-slash-left",
+          "sent": "Left x8",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:8"
+        },
+        {
+          "step": "after-slash-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-all"
+          ],
+          "caret": "0:19"
+        },
+        {
+          "step": "before-slash",
+          "sent": "type:tidy /review-a",
+          "ghost": "ll",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "before-slash-left",
+          "sent": "Left x9",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:7"
+        },
+        {
+          "step": "before-slash-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:7"
+        },
+        {
+          "step": "past",
+          "sent": "type:tidy /review-a now",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "past-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /review-a now"
+          ],
+          "caret": "0:20"
+        },
+        {
+          "step": "follow",
+          "sent": "type:tidy /sim now",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:15"
+        },
+        {
+          "step": "follow-left",
+          "sent": "Left x4",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "follow-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /sim now"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "follow-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /simple-notes now"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "line",
+          "sent": "type:one",
+          "composer": [
+            "❯ one"
+          ],
+          "caret": "0:5"
+        },
+        {
+          "step": "line-newline",
+          "sent": "Ctrl+J",
+          "composer": [
+            "❯ one",
+            ""
+          ],
+          "caret": "1:2"
+        },
+        {
+          "step": "line2",
+          "sent": "type:/review-a",
+          "ghost": "ll",
+          "composer": [
+            "❯ one",
+            "  /review-a"
+          ],
+          "caret": "1:11"
+        },
+        {
+          "step": "line-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ one",
+            "  /review-all"
+          ],
+          "caret": "1:14"
+        }
+      ]
+    },
+    {
+      "case": "18c-right",
+      "renderer": "classic",
+      "what": "one match: Right, and Enter",
+      "steps": [
+        {
+          "step": "right",
+          "sent": "type:tidy /review-a",
+          "ghost": "ll",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "right-right",
+          "sent": "Right",
+          "ghost": "ll",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "enter",
+          "sent": "type:tidy /review-a",
+          "ghost": "ll",
+          "composer": [
+            "❯ tidy /review-a"
+          ],
+          "caret": "0:16"
+        },
+        {
+          "step": "enter-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2"
+        },
+        {
+          "step": "enter-later",
+          "sent": "",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy /review-a",
+            "● RIGHT-DONE"
+          ]
+        }
+      ],
+      "sent": {
+        "mainModelRequests": 1,
+        "lastUserMessage": [
+          {
+            "type": "text",
+            "length": 580,
+            "sha256": "a930a992595a7cae5bcbadd383f930b3f133811efe937cbbc04624f3d855487e"
+          },
+          {
+            "type": "text",
+            "text": "tidy /review-a"
+          }
+        ],
+        "rolesAfterIt": [
+          "system"
+        ]
+      }
+    },
+    {
+      "case": "18c-kinds",
+      "renderer": "classic",
+      "what": "with a custom command, a nested one, a hidden and a manual-only skill: which names complete",
+      "entries": [
+        {
+          "case": "rev",
+          "typed": "tidy /rev",
+          "listWhileTyping": [],
+          "ghost": "iew-all +2",
+          "afterTab": [
+            "❯ tidy /rev"
+          ],
+          "caretColumnAfterTab": 11,
+          "listAfterTab": [
+            "/review-all",
+            "/revert-notes",
+            "/revise-manual"
+          ]
+        },
+        {
+          "case": "reb",
+          "typed": "tidy /reb",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /git:rebase-me"
+          ],
+          "caretColumnAfterTab": 22
+        },
+        {
+          "case": "git",
+          "typed": "tidy /git:",
+          "listWhileTyping": [],
+          "ghost": "rebase-me",
+          "afterTab": [
+            "❯ tidy /git:rebase-me"
+          ],
+          "caretColumnAfterTab": 22
+        },
+        {
+          "case": "comp",
+          "typed": "tidy /comp",
+          "listWhileTyping": [],
+          "ghost": "act",
+          "afterTab": [
+            "❯ tidy /compact"
+          ],
+          "caretColumnAfterTab": 16
+        },
+        {
+          "case": "hel",
+          "typed": "tidy /hel",
+          "listWhileTyping": [],
+          "ghost": "p",
+          "afterTab": [
+            "❯ tidy /help"
+          ],
+          "caretColumnAfterTab": 13
+        },
+        {
+          "case": "cle",
+          "typed": "tidy /cle",
+          "listWhileTyping": [],
+          "ghost": "ar",
+          "afterTab": [
+            "❯ tidy /clear"
+          ],
+          "caretColumnAfterTab": 14
+        },
+        {
+          "case": "ini",
+          "typed": "tidy /ini",
+          "listWhileTyping": [],
+          "ghost": "t",
+          "afterTab": [
+            "❯ tidy /init"
+          ],
+          "caretColumnAfterTab": 13
+        },
+        {
+          "case": "con",
+          "typed": "tidy /con",
+          "listWhileTyping": [],
+          "ghost": "fig +1",
+          "afterTab": [
+            "❯ tidy /con"
+          ],
+          "caretColumnAfterTab": 11,
+          "listAfterTab": [
+            "/config",
+            "/context"
+          ]
+        },
+        {
+          "case": "revo",
+          "typed": "tidy /revo",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /revo"
+          ],
+          "caretColumnAfterTab": 12
+        },
+        {
+          "case": "revis",
+          "typed": "tidy /revis",
+          "listWhileTyping": [],
+          "ghost": "e-manual",
+          "afterTab": [
+            "❯ tidy /revise-manual"
+          ],
+          "caretColumnAfterTab": 22
+        },
+        {
+          "case": "sec",
+          "typed": "tidy /sec",
+          "listWhileTyping": [],
+          "ghost": "urity-review",
+          "afterTab": [
+            "❯ tidy /security-review"
+          ],
+          "caretColumnAfterTab": 24
+        },
+        {
+          "case": "qui",
+          "typed": "tidy /qui",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /qui"
+          ],
+          "caretColumnAfterTab": 11
+        },
+        {
+          "case": "reset",
+          "typed": "tidy /rese",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /rese"
+          ],
+          "caretColumnAfterTab": 12
+        },
+        {
+          "case": "conti",
+          "typed": "tidy /conti",
+          "listWhileTyping": [],
+          "ghost": null,
+          "afterTab": [
+            "❯ tidy /conti"
+          ],
+          "caretColumnAfterTab": 13
+        },
+        {
+          "case": "lo",
+          "typed": "tidy /lo",
+          "listWhileTyping": [],
+          "ghost": "op +2",
+          "afterTab": [
+            "❯ tidy /lo"
+          ],
+          "caretColumnAfterTab": 10,
+          "listAfterTab": [
+            "/loop",
+            "/login",
+            "/logout"
+          ]
+        },
+        {
+          "case": "m",
+          "typed": "tidy /m",
+          "listWhileTyping": [],
+          "ghost": "cp +3",
+          "afterTab": [
+            "❯ tidy /m"
+          ],
+          "caretColumnAfterTab": 9,
+          "listAfterTab": [
+            "/mcp",
+            "/model",
+            "/memory",
+            "/mobile"
+          ]
+        },
+        {
+          "case": "verif",
+          "typed": "tidy /verif",
+          "listWhileTyping": [],
+          "ghost": "y",
+          "afterTab": [
+            "❯ tidy /verify"
+          ],
+          "caretColumnAfterTab": 15
+        }
+      ]
+    },
+    {
+      "case": "18c-submit",
+      "renderer": "classic",
+      "what": "Tab, Down, Enter on the list, then Enter: what goes to the Model",
+      "steps": [
+        {
+          "step": "q",
+          "sent": "type:tidy the code and then /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29"
+        },
+        {
+          "step": "tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy the code and then /sim"
+          ],
+          "caret": "0:29",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy the code and then /simple-notes"
+          ],
+          "caret": "0:39"
+        },
+        {
+          "step": "submit",
+          "sent": "Enter",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy the code and then /simple-notes",
+            "● SUBMIT-DONE"
+          ]
+        },
+        {
+          "step": "answer",
+          "sent": "",
+          "composer": [
+            "❯"
+          ],
+          "caret": "0:2",
+          "transcript": [
+            "❯ tidy the code and then /simple-notes",
+            "● SUBMIT-DONE"
+          ]
+        }
+      ],
+      "sent": {
+        "mainModelRequests": 1,
+        "lastUserMessage": [
+          {
+            "type": "text",
+            "length": 580,
+            "sha256": "a930a992595a7cae5bcbadd383f930b3f133811efe937cbbc04624f3d855487e"
+          },
+          {
+            "type": "text",
+            "text": "tidy the code and then /simple-notes"
+          }
+        ],
+        "rolesAfterIt": [
+          "system"
+        ],
+        "skillNameNote": [
+          {
+            "role": "system",
+            "phrase": "The user's message contains /simple-notes, which is the name of a skill.",
+            "length": 11979,
+            "sha256": "274652ed14043466cf9ad4a65667f3757ed7eb2ae5294ed762b06aca9cc55cf7"
+          }
+        ]
+      }
+    },
+    {
+      "case": "18c-follow",
+      "renderer": "classic",
+      "what": "the list that Tab opened follows the typing; Escape, Up, Tab, Left, Enter",
+      "steps": [
+        {
+          "step": "f",
+          "sent": "type:tidy /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "f-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "f-p",
+          "sent": "type:p",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "f-down",
+          "sent": "Down",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "f-l",
+          "sent": "type:l",
+          "composer": [
+            "❯ tidy /simpl"
+          ],
+          "caret": "0:13",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "f-back",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "f-back2",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "f-zz",
+          "sent": "type:zz",
+          "composer": [
+            "❯ tidy /simzz"
+          ],
+          "caret": "0:13"
+        },
+        {
+          "step": "f-back3",
+          "sent": "Backspace x2",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "f-space",
+          "sent": "type: ",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:12"
+        },
+        {
+          "step": "g",
+          "sent": "type:tidy /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "g-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "g-back",
+          "sent": "Backspace x3",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8",
+          "list": [
+            "    /subtask                    Send a subagent off with your full context; its result comes back here",
+            "    /tasks                      View and manage this session's background work",
+            "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+            "    /theme                      Change the theme",
+            "    /tui                        Set the terminal UI renderer (classic | fullscreen)",
+            "    /usage                      Show session cost, plan usage, and activity stats",
+            "    /workflows                  Browse running and completed workflows",
+            "    /review-all                 Review all probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)",
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /batch                      Plan a large change; background agents each open a PR",
+            "    /claude-api                 Build and debug apps that use the Claude API",
+            "    /code-review                Review the current diff or a PR for bugs",
+            "    /dataviz                    Chart and dashboard design guidance",
+            "    /debug                      Turn on debug logging and investigate problems",
+            "    /deep-research              [dynamic workflow] Deep research harness — fan-out web searches, fetch sources, adver…",
+            "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated o…",
+            "    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+            "    /init                       Initialize a new CLAUDE.md file with codebase documentation",
+            "    ↑ 50 more  ↓ 11 more"
+          ]
+        },
+        {
+          "step": "g-back-slash",
+          "sent": "Backspace",
+          "composer": [
+            "❯ tidy"
+          ],
+          "caret": "0:7"
+        },
+        {
+          "step": "g-slash",
+          "sent": "type:/",
+          "composer": [
+            "❯ tidy /"
+          ],
+          "caret": "0:8"
+        },
+        {
+          "step": "h",
+          "sent": "type:tidy /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "h-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "h-esc",
+          "sent": "Escape",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "h-p",
+          "sent": "type:p",
+          "ghost": "lify +1",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12"
+        },
+        {
+          "step": "h-tab2",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "h-up",
+          "sent": "Up",
+          "composer": [
+            "❯ tidy /simp"
+          ],
+          "caret": "0:12",
+          "list": [
+            "    /simplify                   Simplify probe skill (project)",
+            "  ❯ /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "h-tabsel",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /simple-notes"
+          ],
+          "caret": "0:21"
+        },
+        {
+          "step": "i",
+          "sent": "type:tidy /sim",
+          "ghost": "plify +1",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11"
+        },
+        {
+          "step": "i-tab",
+          "sent": "Tab",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:11",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "i-left",
+          "sent": "Left",
+          "composer": [
+            "❯ tidy /sim"
+          ],
+          "caret": "0:10",
+          "list": [
+            "  ❯ /simplify                   Simplify probe skill (project)",
+            "    /simple-notes               Simple notes probe skill (project)"
+          ]
+        },
+        {
+          "step": "i-enter",
+          "sent": "Enter",
+          "composer": [
+            "❯ tidy /simplify"
+          ],
+          "caret": "0:17"
+        }
+      ]
+    }
+  ]
+}

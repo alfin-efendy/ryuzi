@@ -1,0 +1,1654 @@
+{
+  "case": "resume-titles-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "platform": "win32",
+  "host": "ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-f03-a/driver/f03_17_cases.py",
+    "fixtureFile": "stock/cap-f03-a/driver/f03_17_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "fresh profile, home, app data, temporary and working folder for each case, inside the run's own folder; mock Provider on a loopback port; no non-loopback connection and no process left over in any run used",
+    "120x40, NO_COLOR=1, fullscreen renderer (the default of the run); the working folder is not a git repository",
+    "thirteen Session files are written by script before the start, in the record form that the reference writes with -p --name: twelve in the folder of the working folder's project, one (13) in another project's folder; 'sessions' lists title, AI title, first prompt, age of the file, age of the records and git branch",
+    "a step lists what was sent since the step before; the screen was read 0.9 s after the last of it",
+    "each draft is cleared with Ctrl+E and Ctrl+U between the queries of case 17-list (those steps are left out)"
+  ],
+  "summary": {
+    "when": "rows appear when the draft is '/resume ', then any text with a non-space character; not for '/resume', '/resume ', '/RESUME probe' or '/continue probe'",
+    "match": "the text, trimmed, is found anywhere in the title without regard to case; the title is the custom title, else the AI title; the first prompt is not searched",
+    "set": "Sessions of this project only, the running one included when its title matches; at most ten, newest first by the file's modification time",
+    "row": "title, then 'age · branch · file size'; the branch is left out when the records hold none; five rows show at once and the window scrolls",
+    "choice": "no row is chosen at first; Down takes the first, Up the last, and both wrap; a chosen row stays chosen while it is in the new rows, else none is chosen",
+    "keys": "Enter on a chosen row submits '/resume <id>' and the Session opens; Tab puts '/resume <id>' in the draft and does not submit, and with no row chosen takes the first row; Escape closes the list and keeps the draft; Enter with no row chosen submits the draft as typed"
+  },
+  "coverage": {
+    "recorded": [
+      "the rows, descriptions, order and limit",
+      "Down, Up, Enter, Tab, Escape",
+      "the draft and the Session that opens",
+      "the history line",
+      "the running Session"
+    ],
+    "notRecorded": [
+      "the classic renderer",
+      "a list that answers late: the rows of an old query were not provoked",
+      "Sessions of other git worktrees of the same repository, and archived or background Sessions",
+      "a tag, an agent or a pull request number in the description",
+      "the colours of the rows (NO_COLOR=1)"
+    ],
+    "observed once": "in one earlier run of 17-current no rows were on screen 0.9 s after '/resume probe' was typed right after /rename; the run kept here shows them"
+  },
+  "normalizations": [
+    "Session ids of the seeded files are <session-NN>, NN being the key in 'sessions'; the id of the running Session shows nowhere",
+    "the ages, and the file size of the running Session, are as shown in the run and depend on its clock",
+    "rows are right-trimmed; the character after the composer's '❯' is a no-break space",
+    "caretColumn is the column of the inverse cell in the composer row"
+  ],
+  "sessions": [
+    {
+      "key": "01",
+      "customTitle": "probe 1",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 01",
+      "fileAgeSeconds": 600,
+      "recordAgeSeconds": 600,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-01>"
+    },
+    {
+      "key": "02",
+      "customTitle": "probe 2",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 02",
+      "fileAgeSeconds": 300,
+      "recordAgeSeconds": 300,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-02>"
+    },
+    {
+      "key": "03",
+      "customTitle": "the PROBE in the middle",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 03",
+      "fileAgeSeconds": 3600,
+      "recordAgeSeconds": 3600,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-03>"
+    },
+    {
+      "key": "04",
+      "customTitle": null,
+      "aiTitle": "probe 4 named by the model",
+      "firstPrompt": "first prompt 04",
+      "fileAgeSeconds": 7200,
+      "recordAgeSeconds": 7200,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-04>"
+    },
+    {
+      "key": "05",
+      "customTitle": "probe 5",
+      "aiTitle": "other words",
+      "firstPrompt": "first prompt 05",
+      "fileAgeSeconds": 10800,
+      "recordAgeSeconds": 10800,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-05>"
+    },
+    {
+      "key": "06",
+      "customTitle": "probe 6 a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on END",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 06",
+      "fileAgeSeconds": 14400,
+      "recordAgeSeconds": 14400,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-06>"
+    },
+    {
+      "key": "07",
+      "customTitle": "reprobe7",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 07",
+      "fileAgeSeconds": 18000,
+      "recordAgeSeconds": 18000,
+      "gitBranch": null,
+      "otherProject": false,
+      "sessionId": "<session-07>"
+    },
+    {
+      "key": "08",
+      "customTitle": "probe 8",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 08",
+      "fileAgeSeconds": 86400,
+      "recordAgeSeconds": 86400,
+      "gitBranch": "feature/x",
+      "otherProject": false,
+      "sessionId": "<session-08>"
+    },
+    {
+      "key": "09",
+      "customTitle": "probe 9",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 09",
+      "fileAgeSeconds": 172800,
+      "recordAgeSeconds": 1728000,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-09>"
+    },
+    {
+      "key": "10",
+      "customTitle": "probe 10",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 10",
+      "fileAgeSeconds": 864000,
+      "recordAgeSeconds": 864000,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-10>"
+    },
+    {
+      "key": "11",
+      "customTitle": "probe 11",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 11",
+      "fileAgeSeconds": 3456000,
+      "recordAgeSeconds": 3456000,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-11>"
+    },
+    {
+      "key": "12",
+      "customTitle": "plain title",
+      "aiTitle": null,
+      "firstPrompt": "probe only in the prompt",
+      "fileAgeSeconds": 60,
+      "recordAgeSeconds": 60,
+      "gitBranch": "HEAD",
+      "otherProject": false,
+      "sessionId": "<session-12>"
+    },
+    {
+      "key": "13",
+      "customTitle": "probe elsewhere",
+      "aiTitle": null,
+      "firstPrompt": "first prompt 13",
+      "fileAgeSeconds": 30,
+      "recordAgeSeconds": 30,
+      "gitBranch": "HEAD",
+      "otherProject": true,
+      "sessionId": "<session-13>"
+    }
+  ],
+  "cases": [
+    {
+      "case": "17-list",
+      "what": "typed queries, no row chosen at first; Down, Up, wrap, typing on after a choice, caret moved inside the draft",
+      "steps": [
+        {
+          "step": "empty",
+          "sent": [
+            {
+              "type": "/resume "
+            }
+          ],
+          "composer": [
+            "❯ /resume  [session ID or search term]"
+          ],
+          "list": [],
+          "caretColumn": 10
+        },
+        {
+          "step": "p",
+          "sent": [
+            {
+              "type": "/resume p"
+            }
+          ],
+          "composer": [
+            "❯ /resume p"
+          ],
+          "list": [],
+          "caretColumn": 11
+        },
+        {
+          "step": "probe",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down1",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "  ❯ probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down2",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "  ❯ probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down3",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "  ❯ the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down4",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "  ❯ probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB",
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down5",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "  ❯ probe 5                                         3 hours ago · HEAD · 1.4KB",
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down6",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB",
+            "  ❯ probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down7",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB",
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "  ❯ reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB",
+            "    probe 9                                         2 days ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down8",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "  ❯ probe 8                                         1 day ago · feature/x · 1.3KB",
+            "    probe 9                                         2 days ago · HEAD · 1.3KB",
+            "    probe 10                                        1 week ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down9",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB",
+            "  ❯ probe 9                                         2 days ago · HEAD · 1.3KB",
+            "    probe 10                                        1 week ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down10",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB",
+            "    probe 9                                         2 days ago · HEAD · 1.3KB",
+            "  ❯ probe 10                                        1 week ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-down11",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "  ❯ probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-up1",
+          "sent": [
+            {
+              "key": "Up"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB",
+            "    probe 9                                         2 days ago · HEAD · 1.3KB",
+            "  ❯ probe 10                                        1 week ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "probe-up2",
+          "sent": [
+            {
+              "key": "Up"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB",
+            "  ❯ probe 9                                         2 days ago · HEAD · 1.3KB",
+            "    probe 10                                        1 week ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "upnone",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "upnone-up1",
+          "sent": [
+            {
+              "key": "Up"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB",
+            "    reprobe7                                        5 hours ago · 1.3KB",
+            "    probe 8                                         1 day ago · feature/x · 1.3KB",
+            "    probe 9                                         2 days ago · HEAD · 1.3KB",
+            "  ❯ probe 10                                        1 week ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "follow",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "follow-down1",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "  ❯ probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "follow-down2",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "  ❯ probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "follow-down3",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "  ❯ the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "follow-space",
+          "sent": [
+            {
+              "type": " "
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         6 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         11 minutes ago · HEAD · 1.3KB",
+            "  ❯ the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 16
+        },
+        {
+          "step": "follow-1",
+          "sent": [
+            {
+              "type": "1"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe 1"
+          ],
+          "list": [
+            "    probe 1    11 minutes ago · HEAD · 1.3KB",
+            "    probe 10   1 week ago · HEAD · 1.3KB",
+            "    probe 11   1 month ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 17
+        },
+        {
+          "step": "follow-back",
+          "sent": [
+            {
+              "key": "Backspace"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         6 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         11 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 16
+        },
+        {
+          "step": "upper",
+          "sent": [
+            {
+              "type": "/resume PROBE 1"
+            }
+          ],
+          "composer": [
+            "❯ /resume PROBE 1"
+          ],
+          "list": [
+            "    probe 1    11 minutes ago · HEAD · 1.3KB",
+            "    probe 10   1 week ago · HEAD · 1.3KB",
+            "    probe 11   1 month ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 17
+        },
+        {
+          "step": "nosuch",
+          "sent": [
+            {
+              "type": "/resume nosuch"
+            }
+          ],
+          "composer": [
+            "❯ /resume nosuch"
+          ],
+          "list": [],
+          "caretColumn": 16
+        },
+        {
+          "step": "trail",
+          "sent": [
+            {
+              "type": "/resume probe "
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         6 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         11 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 16
+        },
+        {
+          "step": "lead",
+          "sent": [
+            {
+              "type": "/resume    probe 1"
+            }
+          ],
+          "composer": [
+            "❯ /resume    probe 1"
+          ],
+          "list": [
+            "    probe 1    11 minutes ago · HEAD · 1.3KB",
+            "    probe 10   1 week ago · HEAD · 1.3KB",
+            "    probe 11   1 month ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 20
+        },
+        {
+          "step": "model-title",
+          "sent": [
+            {
+              "type": "/resume model"
+            }
+          ],
+          "composer": [
+            "❯ /resume model"
+          ],
+          "list": [
+            "    probe 4 named by the model   2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "hidden-ai",
+          "sent": [
+            {
+              "type": "/resume other"
+            }
+          ],
+          "composer": [
+            "❯ /resume other"
+          ],
+          "list": [],
+          "caretColumn": 15
+        },
+        {
+          "step": "long-tail",
+          "sent": [
+            {
+              "type": "/resume END"
+            }
+          ],
+          "composer": [
+            "❯ /resume END"
+          ],
+          "list": [
+            "    probe 6 a very long title that goes on a very…  4 hours ago · HEAD · 1.5KB"
+          ],
+          "caretColumn": 13
+        },
+        {
+          "step": "prompt-only",
+          "sent": [
+            {
+              "type": "/resume only in"
+            }
+          ],
+          "composer": [
+            "❯ /resume only in"
+          ],
+          "list": [],
+          "caretColumn": 17
+        },
+        {
+          "step": "noargspace",
+          "sent": [
+            {
+              "type": "/resume"
+            }
+          ],
+          "composer": [
+            "❯ /resume"
+          ],
+          "list": [
+            "  ❯ /resume                     Resume a previous session",
+            "    /workflow-authoring         Load the reference for writing Workflow tool scripts",
+            "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+            "                                /resume"
+          ],
+          "caretColumn": 9
+        },
+        {
+          "step": "caps-cmd",
+          "sent": [
+            {
+              "type": "/RESUME probe"
+            }
+          ],
+          "composer": [
+            "❯ /RESUME probe"
+          ],
+          "list": [],
+          "caretColumn": 15
+        },
+        {
+          "step": "alias",
+          "sent": [
+            {
+              "type": "/continue probe"
+            }
+          ],
+          "composer": [
+            "❯ /continue probe"
+          ],
+          "list": [],
+          "caretColumn": 17
+        },
+        {
+          "step": "mid",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         7 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         12 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "mid-left",
+          "sent": [
+            {
+              "key": "Left"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         7 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         12 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 14
+        },
+        {
+          "step": "mid-left2",
+          "sent": [
+            {
+              "key": "Left"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         7 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         12 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 13
+        }
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-enter",
+      "what": "Down three times and Enter",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down1",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "  ❯ probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down2",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "  ❯ probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down3",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "  ❯ the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "enter",
+          "sent": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2
+        },
+        {
+          "step": "after",
+          "sent": [],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2,
+          "transcript": [
+            "❯ first prompt 03",
+            "● REPLY-OF-SESSION-03"
+          ]
+        }
+      ],
+      "historyLines": [
+        "/resume <session-03>"
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-tab",
+      "what": "Down three times, Tab, then Enter",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down1",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "  ❯ probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down2",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "  ❯ probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down3",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "  ❯ the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "tab",
+          "sent": [
+            {
+              "key": "Tab"
+            }
+          ],
+          "composer": [
+            "❯ /resume <session-03>"
+          ],
+          "list": [],
+          "caretColumn": 46
+        },
+        {
+          "step": "tab-later",
+          "sent": [],
+          "composer": [
+            "❯ /resume <session-03>"
+          ],
+          "list": [],
+          "caretColumn": 46
+        },
+        {
+          "step": "enter",
+          "sent": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2
+        },
+        {
+          "step": "after",
+          "sent": [],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2,
+          "transcript": [
+            "❯ first prompt 03",
+            "● REPLY-OF-SESSION-03"
+          ]
+        }
+      ],
+      "historyLines": [
+        "/resume <session-03>"
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-tab-norow",
+      "what": "Tab with no row chosen",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.4KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "tab",
+          "sent": [
+            {
+              "key": "Tab"
+            }
+          ],
+          "composer": [
+            "❯ /resume <session-02>"
+          ],
+          "list": [],
+          "caretColumn": 46
+        },
+        {
+          "step": "tab-later",
+          "sent": [],
+          "composer": [
+            "❯ /resume <session-02>"
+          ],
+          "list": [],
+          "caretColumn": 46
+        }
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-esc",
+      "what": "Escape with a row chosen and with none; typing again after Escape",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "down1",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "  ❯ probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "esc",
+          "sent": [
+            {
+              "key": "Escape"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [],
+          "caretColumn": 15
+        },
+        {
+          "step": "esc-later",
+          "sent": [],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [],
+          "caretColumn": 15
+        },
+        {
+          "step": "again",
+          "sent": [
+            {
+              "type": " 1"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe 1"
+          ],
+          "list": [
+            "    probe 1    10 minutes ago · HEAD · 1.3KB",
+            "    probe 10   1 week ago · HEAD · 1.3KB",
+            "    probe 11   1 month ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 17
+        },
+        {
+          "step": "esc2",
+          "sent": [
+            {
+              "key": "Escape"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe 1"
+          ],
+          "list": [],
+          "caretColumn": 17
+        },
+        {
+          "step": "fresh",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "esc-norow",
+          "sent": [
+            {
+              "key": "Escape"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [],
+          "caretColumn": 15
+        },
+        {
+          "step": "down-after",
+          "sent": [
+            {
+              "key": "Down"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [],
+          "caretColumn": 15
+        }
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-enter-norow",
+      "what": "Enter with no row chosen, several titles match",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.4KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB",
+            "    probe 5                                         3 hours ago · HEAD · 1.4KB"
+          ],
+          "caretColumn": 15
+        },
+        {
+          "step": "enter",
+          "sent": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2
+        },
+        {
+          "step": "after",
+          "sent": [],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2,
+          "transcript": [
+            "❯ /resume probe",
+            "  ⎿  Session probe was not found."
+          ]
+        }
+      ],
+      "historyLines": [
+        "/resume probe"
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-enter-norow-exact",
+      "what": "Enter with no row chosen, the text is one whole title",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe 8"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe 8"
+          ],
+          "list": [
+            "    probe 8   1 day ago · feature/x · 1.4KB"
+          ],
+          "caretColumn": 17
+        },
+        {
+          "step": "enter",
+          "sent": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2
+        },
+        {
+          "step": "after",
+          "sent": [],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2,
+          "transcript": [
+            "❯ first prompt 08",
+            "● REPLY-OF-SESSION-08"
+          ]
+        }
+      ],
+      "historyLines": [
+        "/resume probe 8"
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-enter-norow-one",
+      "what": "Enter with no row chosen, the text is a part of the only matching title",
+      "steps": [
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume reprobe"
+            }
+          ],
+          "composer": [
+            "❯ /resume reprobe"
+          ],
+          "list": [
+            "    reprobe7   5 hours ago · 1.3KB"
+          ],
+          "caretColumn": 17
+        },
+        {
+          "step": "enter",
+          "sent": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2
+        },
+        {
+          "step": "after",
+          "sent": [],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2,
+          "transcript": [
+            "❯ /resume reprobe",
+            "  ⎿  Session reprobe was not found."
+          ]
+        }
+      ],
+      "historyLines": [
+        "/resume reprobe"
+      ],
+      "mainModelRequests": 0
+    },
+    {
+      "case": "17-current",
+      "what": "the running Session after /rename",
+      "steps": [
+        {
+          "step": "rename",
+          "sent": [
+            {
+              "type": "/rename probe current"
+            }
+          ],
+          "composer": [
+            "❯ /rename probe current"
+          ],
+          "list": [],
+          "caretColumn": 23
+        },
+        {
+          "step": "rename-enter",
+          "sent": [
+            {
+              "key": "Enter"
+            }
+          ],
+          "composer": [
+            "❯"
+          ],
+          "list": [],
+          "caretColumn": 2,
+          "composerRuleLabel": "probe current",
+          "transcript": [
+            "❯ hello there",
+            "● HELLO-DONE",
+            "❯ /rename probe current",
+            "  ⎿  Session renamed to: probe current"
+          ]
+        },
+        {
+          "step": "q",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe current                                   3 seconds ago · HEAD · 169.5KB",
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15,
+          "composerRuleLabel": "probe current"
+        },
+        {
+          "step": "q-late",
+          "sent": [],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe current                                   3 seconds ago · HEAD · 169.5KB",
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15,
+          "composerRuleLabel": "probe current"
+        },
+        {
+          "step": "q-more",
+          "sent": [
+            {
+              "type": " "
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe current                                   3 seconds ago · HEAD · 169.5KB",
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 16,
+          "composerRuleLabel": "probe current"
+        },
+        {
+          "step": "q-back",
+          "sent": [
+            {
+              "key": "Backspace"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe current                                   3 seconds ago · HEAD · 169.5KB",
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15,
+          "composerRuleLabel": "probe current"
+        },
+        {
+          "step": "q2",
+          "sent": [
+            {
+              "type": "/resume current"
+            }
+          ],
+          "composer": [
+            "❯ /resume current"
+          ],
+          "list": [
+            "    probe current   17 seconds ago · HEAD · 169.5KB"
+          ],
+          "caretColumn": 17,
+          "composerRuleLabel": "probe current"
+        },
+        {
+          "step": "q3",
+          "sent": [
+            {
+              "type": "/resume probe"
+            }
+          ],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe current                                   22 seconds ago · HEAD · 169.5KB",
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15,
+          "composerRuleLabel": "probe current"
+        },
+        {
+          "step": "q3-late",
+          "sent": [],
+          "composer": [
+            "❯ /resume probe"
+          ],
+          "list": [
+            "    probe current                                   22 seconds ago · HEAD · 169.5KB",
+            "    probe 2                                         5 minutes ago · HEAD · 1.3KB",
+            "    probe 1                                         10 minutes ago · HEAD · 1.3KB",
+            "    the PROBE in the middle                         1 hour ago · HEAD · 1.3KB",
+            "    probe 4 named by the model                      2 hours ago · HEAD · 1.3KB"
+          ],
+          "caretColumn": 15,
+          "composerRuleLabel": "probe current"
+        }
+      ],
+      "historyLines": [
+        "hello there",
+        "/rename probe current"
+      ],
+      "mainModelRequests": 1
+    }
+  ]
+}

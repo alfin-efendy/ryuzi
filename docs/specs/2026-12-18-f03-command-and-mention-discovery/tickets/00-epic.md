@@ -3,10 +3,10 @@ id: f03-command-and-mention-discovery/00
 type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
 status: in-progress
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:dc909d072ae6f9defba07b6760b79c9d9a866dccf743e316bbc895c8a06227cf"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:4b26d723a19a6bc6577c2b47483d113a1a1ac4dfb138867aecadda1c97135856"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md
-spec_digest: "sha256:0c40a548d81e7396600c5699426b8e697788b6d56250a55d934d6d0771411c03"
+spec_digest: "sha256:d20cf97ad0a3e71128dc50d757558400df0eb5f53869c0365113789d5d1111d6"
 method: flow
 tracker: local
 tracker_container: ""
@@ -53,7 +53,7 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 | 1 | 12 An approved tool server's prompts are listed and completed as commands | story | none | M | low | review |
 | 1 | 15 The @ list offers a file that was made during the Session | story | none | S | low | review |
 | 1 | 17 /resume with a text lists the Sessions whose title matches | story | none | S | low | review |
-| 1 | 18 Tab completes a command name inside a prompt | story | none | S | low | review |
+| 1 | 18 Tab completes a command name inside a prompt | story | none | M | low | review |
 | 1 | 19 A command takes a quoted or dragged-in path | story | none | S | low | review |
 | 1 | 21 A prompt that names an agent tells the Model so | story | none | S | low | review |
 | 2 | 11 The @ list's keys, word rule and inserted forms match their recordings | story | 09 | M | low | review |
