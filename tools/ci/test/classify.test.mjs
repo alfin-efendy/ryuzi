@@ -115,6 +115,17 @@ for (const [systems, started] of Object.entries({
   })
 }
 
+test('ci: the daily run runs macos-suite and no other job', () => {
+  // Neither the variable nor an input adds a job to such a run, or takes this one away.
+  for (const CI_ALL_SYSTEMS of ['', 'true', 'windows', 'macos']) {
+    for (const SYSTEMS of ['', 'windows', 'both']) {
+      const { status, lines } = classify(['ci'], { ...pullRequest, EVENT_NAME: 'schedule', SYSTEMS, CI_ALL_SYSTEMS })
+      assert.equal(status, 0)
+      assert.deepEqual(lines.filter(line => !line.endsWith('=false')), ['macos-suite=true'])
+    }
+  }
+})
+
 test('ci: with CI_ALL_SYSTEMS true a pull request that runs the Linux suite runs both suites', t => {
   const facts = { ...pullRequest, CI_ALL_SYSTEMS: 'true' }
   assert.deepEqual(saidForSuites(facts), said(true, true))

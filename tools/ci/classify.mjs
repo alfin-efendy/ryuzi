@@ -10,19 +10,21 @@ import { readFileSync, realpathSync } from 'node:fs'
 // unknown, say nothing about what changed, and a push to main is checked whatever it changed.
 const specsOnly = ({ event, changedPaths }) => event === 'pull_request'
   && changedPaths?.length > 0 && changedPaths.every(path => path.startsWith('docs/specs/'))
-// A run started by hand runs only the suites that its input names.
-const byHand = ({ event }) => event === 'workflow_dispatch'
-const code = facts => !byHand(facts) && !specsOnly(facts)
+// A run started by hand runs only the suites that its input names, and the daily run only macOS's.
+const suitesOnly = ({ event }) => ['workflow_dispatch', 'schedule'].includes(event)
+const code = facts => !suitesOnly(facts) && !specsOnly(facts)
 
 // The Windows and macOS suites. They run beside the Linux suite when the variable CI_ALL_SYSTEMS
 // asks for it: `true` for both, `windows` or `macos` for that one. GitHub hides the variable from a
 // fork's pull request, so one into the public repository runs both whenever it runs the Linux suite.
-const suite = system => facts => byHand(facts)
-  ? facts.systems === system || facts.systems === 'both'
-  : code(facts) && (['true', system].includes(facts.allSystems) || (facts.fromFork && !facts.privateRepository))
+const suite = system => facts => {
+  if (facts.event === 'schedule') return system === 'macos'
+  if (facts.event === 'workflow_dispatch') return [system, 'both'].includes(facts.systems)
+  return code(facts) && (['true', system].includes(facts.allSystems) || (facts.fromFork && !facts.privateRepository))
+}
 
 const ci = {
-  checks: facts => !byHand(facts),
+  checks: facts => !suitesOnly(facts),
   lint: code,
   'windows-code': code,
   'linux-suite': code,

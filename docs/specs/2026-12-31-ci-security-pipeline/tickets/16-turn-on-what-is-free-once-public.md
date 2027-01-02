@@ -39,17 +39,18 @@ Produces: nothing that another ticket builds on.
 - [ ] AC3 The Windows and macOS suites passed on `main` at least once, the two tests of R24 are repaired, and only then `CI_ALL_SYSTEMS` was set to `windows`. Verify: links to the green runs and to the repair, and `gh variable list`.
 - [ ] AC4 The next pull request with a code change runs the Windows suite and CodeQL, and "CI Gate" and "Security Gate" need them. Verify: a link to its runs.
 - [ ] AC5 Each macOS job of three runs on three different days got a runner, and only then `CI_ALL_SYSTEMS` was set to `true`. Verify: links to the runs, and `gh variable list`.
+- [ ] AC6 Until `CI_ALL_SYSTEMS` is `true`, GitHub runs the macOS suite on `main` once a day, with no other job than Classify and the gate. The schedule is removed when the variable becomes `true`. Verify: the tests of the CI scripts, a link to the first run that the schedule started, and `ci.yml` without the schedule after the switch.
 
 ## Test seam
 
-No test: settings of a hosted service, read back with `gh api`.
+AC6: the tests of `tools/ci/classify.mjs` and of the workflow files. The rest has no test: settings of a hosted service, read back with `gh api`.
 
 ## Scope
 
 Owns: settings/public.
-Touches shared: none. No file of the repository changes.
+Touches shared: ci/workflow (`.github/workflows/ci.yml`) and ci/gate-scripts (`tools/ci/classify.mjs`), for AC6 only.
 Out of scope: opening the repository, which has a spec of its own.
 
 ## Open questions
 
-- This ticket waits until the tests of R24 are repaired, and for AC5 until GitHub has enough macOS runners.
+- AC5 waits until GitHub has enough macOS runners. The daily run of AC6 starts before that.

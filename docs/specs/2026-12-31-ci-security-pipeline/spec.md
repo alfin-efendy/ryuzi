@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-31
 approved: "2027-01-02 by alfin-efendy"
-approved_digest: "sha256:e85f7d206d16012371857b20aee33d575d6a558cafc905247a9b3f776eedc6bd"
+approved_digest: "sha256:41d8b4d3523bb626deb5f094edf5ab3ca04924670fbe387a6b2f33d8b8a675e4"
 language: id
 published: []
 tickets: docs/specs/2026-12-31-ci-security-pipeline/tickets/
@@ -105,6 +105,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
   - It must not become `windows` before the two Windows tests are repaired that failed by chance. [The measurements](research/suites-in-parts.md) name them.
   - It must not become `true` while GitHub is short of macOS runners. The shortage counts as over when each macOS job of three runs, started on three different days, got a runner.
   - The 10 minutes of SC6 and R25 do not hold for a run with one of these suites or with CodeQL.
+  - Until it is `true`, GitHub runs the macOS suite on `main` once a day, with no other job than Classify and the gate. These runs count for the shortage. The schedule is removed when `CI_ALL_SYSTEMS` becomes `true`, because each push to `main` then runs the suite.
 
 ## Current state
 
@@ -157,7 +158,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 
 ### Workflows and jobs
 
-CI starts on a pull request into `main`, on a push to `main`, and by hand with one input, `systems`, which is `windows`, `macos` or `both`.
+CI starts on a pull request into `main`, on a push to `main`, every day at 03:17 UTC (R24), and by hand. A start by hand has one input, `systems`, which is `windows`, `macos` or `both`.
 
 | Job | Runner | What it does | When |
 |---|---|---|---|
@@ -167,10 +168,10 @@ CI starts on a pull request into `main`, on a push to `main`, and by hand with o
 | Windows code | Linux | Clippy for `x86_64-pc-windows-gnu`, root and tools, with the limit of R28 | R2, R7 |
 | Linux suite, several jobs | Linux | Each runs its part of `tools/test/test.sh --no-fail-fast` or of the tests of the tools (R25) | R2, R7 |
 | Windows suite, several jobs | Windows | Each runs its part of `tools/test/test.ps1 --no-fail-fast`, and one also the tests of `tools/conpty-capture` | R4, R5, R7 |
-| macOS suite, several jobs | macOS | Each runs its part of `tools/test/test.sh --no-fail-fast`, and one also Clippy for the root | R4, R5, R7 |
+| macOS suite, several jobs | macOS | Each runs its part of `tools/test/test.sh --no-fail-fast`, and one also Clippy for the root | R4, R5, R7, R24 |
 | CI Gate | Linux | R3 | always |
 
-A run started by hand runs only Classify, the suites that its input names, and the gate.
+A run started by hand runs only Classify, the suites that its input names, and the gate. The daily run does the same with the macOS suite.
 
 Security starts on a pull request into `main`, on a push to `main`, every Saturday, and by hand.
 
@@ -219,7 +220,7 @@ No API contract, no data model and no user interface are part of this work.
 - A new function is above the limit of R28 and cannot be split without harm. It gets the mark with a reason, and the reviewer decides whether the reason is good enough.
 - The first Windows or macOS run reaches its limit. The builder splits that suite into several jobs, so that the list of SC4 is complete.
 - A pull request changes code that only macOS has, while `CI_ALL_SYSTEMS` does not ask for the macOS suite. "CI Gate" does not cover it. The owner starts the macOS suite by hand for such a branch.
-- GitHub has no macOS runner free. It cancels the job after about 15 minutes, and the gate turns red. A person starts the job again. This is no retry of a test, because none ran.
+- GitHub has no macOS runner free. It cancels the job after about 15 minutes, and the gate turns red. A person starts the job again. This is no retry of a test, because none ran. A daily run (R24) stays red, and GitHub may send a mail about it. The next day brings another one.
 - A pull request adds a secret in one commit and removes it in a later one. "Security Gate" stays red, because the value is still in the commits. The author revokes the secret and rewrites the branch.
 - A download fails, such as the advisory database or a tool's release file. The job fails, and a person starts it again.
 - A new version of cargo-deny, Gitleaks, zizmor, actionlint, jscpd or cargo-machete appears. Dependabot does not see these programs, so a person changes the version and the SHA-256 by hand.
@@ -282,6 +283,7 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 | D30 | The Windows and macOS suites use as many test threads as the runner has processors | as many, 8, 16 as on Linux | as many: with 8 and with 16, tests failed that passed on `main` | agent's call |
 | D31 | A push to `main` runs the tests | run, compile only | run: on the public repository the minutes are free, and two pull requests that are green by themselves are tested together nowhere else | user: "setuju" |
 | D32 | A branch may lack newer commits of `main` when it is merged | may, must be up to date | may: otherwise each merge makes every other open pull request run again, for about 16 minutes | user: "setuju" |
+| D33 | GitHub starts the daily macOS run that shows whether runners are short | GitHub, a person, nobody | GitHub: nobody has to remember it, and it stops when the suite runs on each push | user: "bisa tidak di jadwalkan nya dari github saja?" |
 
 ## Left to the builder
 
