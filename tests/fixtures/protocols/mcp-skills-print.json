@@ -1,0 +1,562 @@
+{
+  "case": "mcp-skills-print",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-markets/driver/f11_61_cases.py",
+    "fixtureFile": "stock/cap-s1-markets/driver/f11_61_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "A stdio tool server 'peer' of the probe, given with --mcp-config and --strict-mcp-config. Unless a case says otherwise it answers server/discover with supportedVersions 2026-07-28, declares the extension io.modelcontextprotocol/skills and the capabilities tools and resources, has the tool echo, and would answer skills/list, skills/get and resources/read with the skills alpha and beta.",
+    "API key, no account, ANTHROPIC_BASE_URL on 127.0.0.1, model claude-opus-5-6, manual permission mode, offline against a scripted mock Provider."
+  ],
+  "summary": [
+    "With an API key print mode offers no skill of a tool server: no skills/list, no peer entry in slash_commands or skills of init or in the Skill tool's list, also with disableDirectMcpSkills false from --settings.",
+    "A Skill call for peer:alpha is answered '<tool_use_error>Unknown skill: peer:alpha</tool_use_error>' with and without --allowedTools Skill, and no permission is denied.",
+    "The prompt /peer:alpha goes to the Model with a system reminder that no such command is available.",
+    "The client's server/discover declares roots and elicitation and no extension."
+  ],
+  "coverage": {
+    "recorded": "what the build does with an API key: it offers no skill of a tool server",
+    "notRecorded": [
+      "Every case in which the build offers such a skill: the skill list and / menu entries, the Skill tool's question and result, skills/list with its cursor, skills/get, resources/read, the typed command, a failed listing, a name clash, the limit for 300 skills, and 'View skills' in /mcp. The build sent no skills/list in any run.",
+      "The container of ADR 0078 with managed disableDirectMcpSkills false: no Linux build of 2.1.358 is on the machine, nothing is downloaded, and the harness starts only the Windows pin.",
+      "Also tried once each, outside this fixture, with no skills/list: the feature value tengu_wiggly_crystal true in the profile's cache, non-essential traffic and telemetry left on, a dummy CLAUDE_CODE_OAUTH_TOKEN with CLAUDE_CODE_SUBSCRIPTION_TYPE=max, and an empty policy-limits.json.",
+      "The source of 2.1.337 (static reading, not a recording) decides these cases, as the ticket says."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder; <time> the time after 'done'; '<verb> for <duration>' the completion line.",
+    "screens lists for each snapshot the rows that the one before did not have, as 'row|text'. Header, rules, footer and spinner are left out.",
+    "serverRequests is the method of every message the server got, in order. Of init only the members that name the probe's names are kept; of the first request's skill list its count and the names that match peer, alpha, beta or s000."
+  ],
+  "clientDiscoverMeta": {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": {
+      "name": "claude-code",
+      "title": "Claude Code",
+      "version": "2.1.358",
+      "description": "Anthropic's agentic coding tool",
+      "websiteUrl": "https://claude.com/claude-code"
+    },
+    "io.modelcontextprotocol/clientCapabilities": {
+      "roots": {
+        "listChanged": true
+      },
+      "elicitation": {
+        "form": {},
+        "url": {}
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "p-two",
+      "does": "(a) a server with two skills",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    },
+    {
+      "name": "p-call",
+      "does": "(b) the Model calls Skill with peer:alpha, no permission given",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "result": "CALL-DONE",
+      "permissionDenials": [],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 9516,
+                "names": [
+                  "mcp__peer__echo"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Skill",
+              "input": {
+                "skill": "peer:alpha"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "<tool_use_error>Unknown skill: peer:alpha</tool_use_error>",
+              "isError": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "p-call-allowed",
+      "does": "(b) the same with --allowedTools Skill",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default",
+        "--allowedTools",
+        "Skill"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "result": "CALL-DONE",
+      "permissionDenials": [],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 9516,
+                "names": [
+                  "mcp__peer__echo"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Skill",
+              "input": {
+                "skill": "peer:alpha"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "<tool_use_error>Unknown skill: peer:alpha</tool_use_error>",
+              "isError": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "p-typed",
+      "does": "(c) the prompt /peer:alpha some words",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "/peer:alpha some words",
+      "permissionDenials": [],
+      "result": "ok",
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 708,
+              "sha256": "4685da658e753a4f",
+              "lines": [
+                "<system-reminder>",
+                "The user's message starts with the slash command /peer:alpha, but no command …",
+                "</system-reminder>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "/peer:alpha some words"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 9516,
+                "names": [
+                  "mcp__peer__echo"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "p-older",
+      "does": "(d) a server of revision 2025-11-25 that declares the extension",
+      "serverRequests": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "resources/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    },
+    {
+      "name": "p-no-extension",
+      "does": "a 2026-07-28 server without the extension",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    },
+    {
+      "name": "p-list-fails",
+      "does": "(d) a server whose skills/list would fail",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    },
+    {
+      "name": "p-clash",
+      "does": "(d) the project has the skill alpha and the command peer/beta",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 15,
+        "peerOrProjectSkills": [
+          "alpha",
+          "peer:beta"
+        ],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [
+          "alpha",
+          "peer:beta"
+        ],
+        "skills": [
+          "alpha"
+        ],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    },
+    {
+      "name": "p-many",
+      "does": "(d) a server with 300 skills in pages of 50",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    },
+    {
+      "name": "p-setting-false",
+      "does": "--settings {\"disableDirectMcpSkills\": false}",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "argv": [
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "default",
+        "--settings",
+        "{\"disableDirectMcpSkills\": false}"
+      ],
+      "init": {
+        "slash_commands": [],
+        "skills": [],
+        "agents": [],
+        "plugins": [],
+        "mcp_servers": [
+          {
+            "name": "peer",
+            "status": "connected"
+          }
+        ],
+        "mcpTools": [
+          "mcp__peer__echo"
+        ]
+      },
+      "sent": "one",
+      "permissionDenials": [],
+      "result": "ok"
+    }
+  ]
+}

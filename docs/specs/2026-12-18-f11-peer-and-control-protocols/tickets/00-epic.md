@@ -3,10 +3,10 @@ id: f11-peer-and-control-protocols/00
 type: epic
 title: "Cut the open work of F11 Peer and control protocols into tickets"
 status: in-progress
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:b8d25c0cf1eec2304560468f4afbe6a24ece8001331d24ef580b6b59695b8aee"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:817cbd136db36c9b50665519a2a852dc57850c0087ef6203f7157c455286794a"
 spec: docs/specs/2026-12-18-f11-peer-and-control-protocols/spec.md
-spec_digest: "sha256:9dd0552b9b02e3e252a0c8c4d1d7c41dae4dad158c0218e8d5388379a957ab9f"
+spec_digest: "sha256:add57157d6438b18b4b34ac9dfd9753817f4cb49b9cf5467256c10f14e3d5f61"
 method: flow
 tracker: local
 tracker_container: ""

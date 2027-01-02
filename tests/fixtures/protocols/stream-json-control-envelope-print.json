@@ -1,0 +1,1132 @@
+{
+  "case": "stream-json-control-envelope-print",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "stdin, stdout and stderr piped, the process in a hidden console of its own; screen cases in ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f11/driver/f11_02_cases.py",
+    "fixtureFile": "stock/cap-s1-f11/driver/f11_02_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "one fresh run folder per case: profile, workspace and temp inside it, no file of an instruction or profile in any ancestor",
+    "environment built from scratch: dummy key, ANTHROPIC_BASE_URL at a scripted mock on 127.0.0.1, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "the profile's .claude.json trusts the workspace; no settings file and no rule unless a case states one",
+    "every run ended with no process left and no connection to a host other than loopback",
+    "stdin holds the lines of the case, each ending with LF, written at once and closed"
+  ],
+  "summary": [
+    "A control_cancel_request for an id nothing runs under writes nothing and changes nothing, with or without the id; so does a control_response nobody asked for, with or without its members.",
+    "A control_request with no request member, or with request null, ends the run: 'Error: Missing request on control_request' on stderr, exit 1. Lines before it are already handled; lines after it are not.",
+    "A request that is a string or an object with no subtype is answered 'Unsupported control request subtype: undefined'. A missing request_id gives a response with no request_id; a number is echoed as a number. The same id sent twice is answered twice.",
+    "update_environment_variables with a string request_id is answered success {\"applied\":[]} or, for variables that are not an object of strings, the error text. Without a string request_id it writes nothing. LANG and a new name are not seen by a hook.",
+    "A line of an unknown type writes nothing."
+  ],
+  "coverage": {
+    "recorded": [
+      "AC3, AC7 and AC8 of ticket 02, each line alone or beside a user record",
+      "the unknown subtype of AC1 on 2.1.358"
+    ],
+    "notRecorded": [
+      "a control_cancel_request for a request that is in flight (the harness writes all of stdin at once)",
+      "the sign-in tokens that update_environment_variables applies (R53, deferred)",
+      "one run per case, except no-request-after-user (three agreeing runs), no-request-before-user and env-with-id (two)"
+    ]
+  },
+  "normalizations": [
+    "Records other than control_response keep only type, subtype, is_error and result. The initialize response of cancel-of-answered keeps only its member names."
+  ],
+  "argv": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "cases": [
+    {
+      "name": "baseline-user",
+      "stdinLines": [
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "baseline-empty",
+      "stdinLines": [],
+      "stdout": [],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "unknown-subtype-alone",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-unknown-1\",\"request\":{\"subtype\":\"no_such_subtype\"}}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-unknown-1",
+            "error": "Unsupported control request subtype: no_such_subtype",
+            "error_code": "unsupported_request"
+          }
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "unknown-subtype-before-user",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-unknown-1\",\"request\":{\"subtype\":\"no_such_subtype\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-unknown-1",
+            "error": "Unsupported control request subtype: no_such_subtype",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "unknown-subtype-twice-same-id",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-unknown-1\",\"request\":{\"subtype\":\"no_such_subtype\"}}",
+        "{\"type\":\"control_request\",\"request_id\":\"req-unknown-1\",\"request\":{\"subtype\":\"no_such_subtype\"}}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-unknown-1",
+            "error": "Unsupported control request subtype: no_such_subtype",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-unknown-1",
+            "error": "Unsupported control request subtype: no_such_subtype",
+            "error_code": "unsupported_request"
+          }
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "cancel-unknown-alone",
+      "stdinLines": [
+        "{\"type\":\"control_cancel_request\",\"request_id\":\"req-nobody-1\"}"
+      ],
+      "stdout": [],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "cancel-unknown-before-user",
+      "stdinLines": [
+        "{\"type\":\"control_cancel_request\",\"request_id\":\"req-nobody-1\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "cancel-no-id",
+      "stdinLines": [
+        "{\"type\":\"control_cancel_request\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "cancel-number-id",
+      "stdinLines": [
+        "{\"type\":\"control_cancel_request\",\"request_id\":5}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "cancel-of-answered",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-i\",\"request\":{\"subtype\":\"initialize\"}}",
+        "{\"type\":\"control_cancel_request\",\"request_id\":\"req-i\"}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": "req-i",
+            "responseKeys": [
+              "account",
+              "agents",
+              "analytics_disabled",
+              "available_output_styles",
+              "capabilities",
+              "claude_code_version",
+              "commands",
+              "current_permission_mode",
+              "fast_mode_disabled_reason",
+              "fast_mode_state",
+              "feedback_mode",
+              "hook_on_failure_supported",
+              "hooks_when_unanswered_kept",
+              "ide_rc_auto_enable_gate",
+              "models",
+              "other_hook_ask_outranks_host",
+              "output_style",
+              "pid",
+              "remote_control_auto_connect_default",
+              "remote_control_auto_enable",
+              "remote_control_auto_on_by_default",
+              "remote_control_available",
+              "sandbox_enabled",
+              "session_state",
+              "user_output_styles_dir",
+              "work_in_flight"
+            ]
+          }
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "response-unknown-alone",
+      "stdinLines": [
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"req-nobody-2\",\"response\":{}}}"
+      ],
+      "stdout": [],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "response-unknown-before-user",
+      "stdinLines": [
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"req-nobody-2\",\"response\":{}}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "response-error-unknown-before-user",
+      "stdinLines": [
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"req-nobody-3\",\"error\":\"x\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "response-no-member",
+      "stdinLines": [
+        "{\"type\":\"control_response\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "response-no-id",
+      "stdinLines": [
+        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "no-request-alone",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-noreq-1\"}"
+      ],
+      "stdout": [],
+      "stderr": "Error: Missing request on control_request\n",
+      "exitCode": 1,
+      "modelRequests": 0
+    },
+    {
+      "name": "no-request-before-user",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-noreq-1\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [],
+      "stderr": "Error: Missing request on control_request\n",
+      "exitCode": 1,
+      "modelRequests": 0
+    },
+    {
+      "name": "no-request-after-user",
+      "stdinLines": [
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}",
+        "{\"type\":\"control_request\",\"request_id\":\"req-noreq-1\"}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "Error: Missing request on control_request\n",
+      "exitCode": 1,
+      "modelRequests": 1
+    },
+    {
+      "name": "request-null",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-n\",\"request\":null}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [],
+      "stderr": "Error: Missing request on control_request\n",
+      "exitCode": 1,
+      "modelRequests": 0
+    },
+    {
+      "name": "request-string",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-s\",\"request\":\"x\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-s",
+            "error": "Unsupported control request subtype: undefined",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "request-empty-object",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-e\",\"request\":{}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-e",
+            "error": "Unsupported control request subtype: undefined",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "request-subtype-number",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":\"req-num\",\"request\":{\"subtype\":5}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-num",
+            "error": "Unsupported control request subtype: 5",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "request-no-id",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request\":{\"subtype\":\"no_such_subtype\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "error": "Unsupported control request subtype: no_such_subtype",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "request-id-number",
+      "stdinLines": [
+        "{\"type\":\"control_request\",\"request_id\":7,\"request\":{\"subtype\":\"no_such_subtype\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": 7,
+            "error": "Unsupported control request subtype: no_such_subtype",
+            "error_code": "unsupported_request"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "request-no-id-no-request",
+      "stdinLines": [
+        "{\"type\":\"control_request\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [],
+      "stderr": "Error: Missing request on control_request\n",
+      "exitCode": 1,
+      "modelRequests": 0
+    },
+    {
+      "name": "unknown-type",
+      "stdinLines": [
+        "{\"type\":\"no_such_type\",\"request_id\":\"x\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-no-id",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"variables\":{\"LANG\":\"C\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-with-id",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-1\",\"variables\":{\"LANG\":\"C\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": "req-env-1",
+            "response": {
+              "applied": []
+            }
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-with-id-alone",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-1\",\"variables\":{\"LANG\":\"C\"}}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": "req-env-1",
+            "response": {
+              "applied": []
+            }
+          }
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 0
+    },
+    {
+      "name": "env-empty-object",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-2\",\"variables\":{}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": "req-env-2",
+            "response": {
+              "applied": []
+            }
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-value-number",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-3\",\"variables\":{\"LANG\":5}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-env-3",
+            "error": "update_environment_variables: variables must be an object of string values"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-value-null",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-4\",\"variables\":{\"LANG\":null}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-env-4",
+            "error": "update_environment_variables: variables must be an object of string values"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-array",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-5\",\"variables\":[\"a\"]}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-env-5",
+            "error": "update_environment_variables: variables must be an object of string values"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-string",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-6\",\"variables\":\"a\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-env-6",
+            "error": "update_environment_variables: variables must be an object of string values"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-missing",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-7\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "error",
+            "request_id": "req-env-7",
+            "error": "update_environment_variables: variables must be an object of string values"
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-bad-no-id",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"variables\":\"a\"}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-number-id",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":8,\"variables\":{\"LANG\":\"C\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-after-user",
+      "stdinLines": [
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}",
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-9\",\"variables\":{\"LANG\":\"C\"}}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": "req-env-9",
+            "response": {
+              "applied": []
+            }
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1
+    },
+    {
+      "name": "env-hook-sees",
+      "stdinLines": [
+        "{\"type\":\"update_environment_variables\",\"request_id\":\"req-env-h\",\"variables\":{\"LANG\":\"C\",\"PV_NEW\":\"n\"}}",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": "req-env-h",
+            "response": {
+              "applied": []
+            }
+          }
+        },
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1,
+      "addedEnv": {
+        "LANG": "A"
+      },
+      "userSettings": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "printf '%s|%s' \"$LANG\" \"$PV_NEW\" > seen.txt"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "seenByUserPromptSubmitHook": "A|"
+    },
+    {
+      "name": "env-hook-baseline",
+      "stdinLines": [
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"parent_tool_use_id\":null}"
+      ],
+      "stdout": [
+        {
+          "type": "system",
+          "subtype": "init"
+        },
+        {
+          "type": "assistant"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "ok"
+        }
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "modelRequests": 1,
+      "addedEnv": {
+        "LANG": "A"
+      },
+      "userSettings": {
+        "hooks": {
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "printf '%s|%s' \"$LANG\" \"$PV_NEW\" > seen.txt"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "seenByUserPromptSubmitHook": "A|"
+    }
+  ]
+}

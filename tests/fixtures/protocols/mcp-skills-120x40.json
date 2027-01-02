@@ -1,0 +1,389 @@
+{
+  "case": "mcp-skills-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40, fullscreen renderer, WT_SESSION set",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-markets/driver/f11_61_cases.py",
+    "fixtureFile": "stock/cap-s1-markets/driver/f11_61_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "A stdio tool server 'peer' of the probe, given with --mcp-config and --strict-mcp-config. Unless a case says otherwise it answers server/discover with supportedVersions 2026-07-28, declares the extension io.modelcontextprotocol/skills and the capabilities tools and resources, has the tool echo, and would answer skills/list, skills/get and resources/read with the skills alpha and beta.",
+    "API key, no account, ANTHROPIC_BASE_URL on 127.0.0.1, model claude-opus-5-6, manual permission mode, offline against a scripted mock Provider."
+  ],
+  "summary": [
+    "With an API key the shell offers no skill of a tool server: the / menu has no peer skill ('No commands match \"/alpha\"'), and no skills/list is sent.",
+    "A Skill call for peer:alpha shows '● Skill(peer:alpha)' and 'Error: Unknown skill: peer:alpha' with no question.",
+    "/peer:alpha some words gives '∷ Unknown command: /peer:alpha' and '∷ Args from unknown skill: some words', with no request.",
+    "/mcp details of a 2026-07-28 server show Status, Protocol: 2026-07-28, Config location, Capabilities: 1 tool and View tools, Reconnect, Disable in this project, Back: no 'View skills' and no resources entry. An older server has no Protocol row.",
+    "The project's skill /alpha and command /peer:beta are listed as usual."
+  ],
+  "coverage": {
+    "recorded": "what the build does with an API key: it offers no skill of a tool server",
+    "notRecorded": [
+      "Every case in which the build offers such a skill: the skill list and / menu entries, the Skill tool's question and result, skills/list with its cursor, skills/get, resources/read, the typed command, a failed listing, a name clash, the limit for 300 skills, and 'View skills' in /mcp. The build sent no skills/list in any run.",
+      "The container of ADR 0078 with managed disableDirectMcpSkills false: no Linux build of 2.1.358 is on the machine, nothing is downloaded, and the harness starts only the Windows pin.",
+      "Also tried once each, outside this fixture, with no skills/list: the feature value tengu_wiggly_crystal true in the profile's cache, non-essential traffic and telemetry left on, a dummy CLAUDE_CODE_OAUTH_TOKEN with CLAUDE_CODE_SUBSCRIPTION_TYPE=max, and an empty policy-limits.json.",
+      "The source of 2.1.337 (static reading, not a recording) decides these cases, as the ticket says."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder; <time> the time after 'done'; '<verb> for <duration>' the completion line.",
+    "screens lists for each snapshot the rows that the one before did not have, as 'row|text'. Header, rules, footer and spinner are left out.",
+    "serverRequests is the method of every message the server got, in order. Of init only the members that name the probe's names are kept; of the first request's skill list its count and the names that match peer, alpha, beta or s000."
+  ],
+  "clientDiscoverMeta": {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": {
+      "name": "claude-code",
+      "title": "Claude Code",
+      "version": "2.1.358",
+      "description": "Anthropic's agentic coding tool",
+      "websiteUrl": "https://claude.com/claude-code"
+    },
+    "io.modelcontextprotocol/clientCapabilities": {
+      "roots": {
+        "listChanged": true
+      },
+      "elicitation": {
+        "form": {},
+        "url": {}
+      },
+      "extensions": {
+        "io.modelcontextprotocol/tasks": {}
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "t-two",
+      "does": "(a)(e) /peer and /alpha in the menu, a prompt, /mcp and Enter on the server",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "screens": [
+        {
+          "at": "menu",
+          "rows": [
+            "32|  ❯ /list-agents (peers)        List subagents, teammates, and other Claude sessions you can message",
+            "33|    /permissions                Manage allow and deny tool permission rules",
+            "34|    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+            "35|    /scroll-speed               Adjust mouse wheel scroll speed",
+            "37|❯ /peer"
+          ]
+        },
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "32|  ❯ /list-agents (peers)        List subagents, teammates, and other Claude sessions you can message",
+            "33|    /permissions                Manage allow and deny tool permission rules",
+            "34|    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+            "35|    /scroll-speed               Adjust mouse wheel scroll speed",
+            "37|❯ /peer"
+          ]
+        },
+        {
+          "at": "menu-alpha",
+          "rows": [
+            "35|  No commands match \"/alpha\"",
+            "37|❯ /alpha"
+          ]
+        },
+        {
+          "at": "mcp",
+          "rows": [
+            "30|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "31|  MCP servers",
+            "32|  1 server",
+            "34|    Other MCPs",
+            "35|  ❯ ✔ peer   1 tool",
+            "37|  Learn more: https://code.claude.com/docs/en/mcp",
+            "39|  enter to view · esc to close"
+          ]
+        },
+        {
+          "at": "mcp-enter",
+          "rows": [
+            "26|  peer",
+            "27|  MCP server",
+            "29|  Status:           ✔ connected",
+            "30|  Protocol:         2026-07-28",
+            "31|  Config location:  Dynamically configured",
+            "32|  Capabilities:     1 tool",
+            "34|  ❯ View tools",
+            "35|    Reconnect",
+            "36|    Disable in this project",
+            "37|    Back",
+            "39|  ↑/↓ to navigate · enter to select · esc to go back"
+          ]
+        },
+        {
+          "at": "mcp-esc",
+          "rows": [
+            "31|  MCP servers",
+            "32|  1 server",
+            "34|    Other MCPs",
+            "35|  ❯ ✔ peer   1 tool",
+            "37|  Learn more: https://code.claude.com/docs/en/mcp",
+            "39|  enter to view · esc to close"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-call",
+      "does": "(b) the Model calls Skill with peer:alpha",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "screens": [
+        {
+          "at": "call",
+          "rows": [
+            "06|❯ call it",
+            "08|● Skill(peer:alpha)",
+            "09|  ⎿  Error: Unknown skill: peer:alpha",
+            "11|● CALL-DONE",
+            "13|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "call it"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10916,
+                "names": [
+                  "mcp__peer__echo"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Skill",
+              "input": {
+                "skill": "peer:alpha"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "<tool_use_error>Unknown skill: peer:alpha</tool_use_error>",
+              "isError": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-typed",
+      "does": "(c) /peer:alpha some words, then a prompt",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "screens": [
+        {
+          "at": "typed",
+          "rows": [
+            "06|∷ Unknown command: /peer:alpha",
+            "08|∷ Args from unknown skill: some words"
+          ]
+        },
+        {
+          "at": "one",
+          "rows": [
+            "10|❯ one",
+            "12|● ok",
+            "14|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10916,
+                "names": [
+                  "mcp__peer__echo"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-older",
+      "does": "(d)(e) a server of revision 2025-11-25 that declares the extension: menu and /mcp",
+      "serverRequests": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "resources/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 13,
+        "peerOrProjectSkills": [],
+        "hasSkillTool": true
+      },
+      "screens": [
+        {
+          "at": "menu",
+          "rows": [
+            "32|  ❯ /list-agents (peers)        List subagents, teammates, and other Claude sessions you can message",
+            "33|    /permissions                Manage allow and deny tool permission rules",
+            "34|    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+            "35|    /scroll-speed               Adjust mouse wheel scroll speed",
+            "37|❯ /peer"
+          ]
+        },
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "mcp",
+          "rows": [
+            "30|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "31|  MCP servers",
+            "32|  1 server",
+            "34|    Other MCPs",
+            "35|  ❯ ✔ peer   1 tool",
+            "37|  Learn more: https://code.claude.com/docs/en/mcp",
+            "39|  enter to view · esc to close"
+          ]
+        },
+        {
+          "at": "mcp-enter",
+          "rows": [
+            "27|  peer",
+            "28|  MCP server",
+            "30|  Status:           ✔ connected",
+            "31|  Config location:  Dynamically configured",
+            "32|  Capabilities:     1 tool",
+            "34|  ❯ View tools",
+            "35|    Reconnect",
+            "36|    Disable in this project",
+            "37|    Back",
+            "39|  ↑/↓ to navigate · enter to select · esc to go back"
+          ]
+        },
+        {
+          "at": "mcp-esc",
+          "rows": [
+            "31|  MCP servers",
+            "32|  1 server",
+            "34|    Other MCPs",
+            "35|  ❯ ✔ peer   1 tool",
+            "37|  Learn more: https://code.claude.com/docs/en/mcp",
+            "39|  enter to view · esc to close"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-clash",
+      "does": "(d) the project has the skill alpha and the command peer/beta: menu",
+      "serverRequests": [
+        "server/discover",
+        "resources/list",
+        "tools/list"
+      ],
+      "firstRequest": {
+        "skillsListed": 15,
+        "peerOrProjectSkills": [
+          "alpha",
+          "peer:beta"
+        ],
+        "hasSkillTool": true
+      },
+      "screens": [
+        {
+          "at": "menu",
+          "rows": [
+            "35|  ❯ /alpha                      Project skill alpha. (project)",
+            "37|❯ /alpha"
+          ]
+        },
+        {
+          "at": "menu-peer",
+          "rows": [
+            "31|  ❯ /peer:beta                  Project command peer beta. (project)",
+            "32|    /list-agents (peers)        List subagents, teammates, and other Claude sessions you can message",
+            "33|    /permissions                Manage allow and deny tool permission rules",
+            "34|    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+            "35|    /scroll-speed               Adjust mouse wheel scroll speed",
+            "37|❯ /peer"
+          ]
+        },
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,3522 @@
+{
+  "case": "mcp-serve-stdio-tool-calls",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "stdin, stdout and stderr piped, the process in a hidden console of its own; screen cases in ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f11/driver/f11_46_cases.py",
+    "fixtureFile": "stock/cap-s1-f11/driver/f11_46_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "one fresh run folder per case: profile, workspace and temp inside it, no file of an instruction or profile in any ancestor",
+    "environment built from scratch: dummy key, ANTHROPIC_BASE_URL at a scripted mock on 127.0.0.1, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "the profile's .claude.json trusts the workspace; no settings file and no rule unless a case states one",
+    "every run ended with no process left and no connection to a host other than loopback",
+    "argv is mcp serve; stdin is written at once and closed, except in the cases with sentInTurn",
+    "the workspace is seeded with seededFiles (a git repository with one commit where gitRepository is true, with git on PATH)",
+    "WebFetch cases: skipWebFetchPreflight, an HTTPS page server on 127.0.0.1 and its test CA in NODE_EXTRA_CA_CERTS; WebSearch cases: the mock answers the search request with server_tool_use and web_search_tool_result blocks"
+  ],
+  "summary": [
+    "tools/call runs every listed tool with no permission check: no rule is needed, and deny rules, ask rules, defaultMode (default, plan, dontAsk) and PreToolUse hooks do not stop Bash, Edit, Write, WebFetch or WebSearch. Write also takes a path outside the workspace.",
+    "A success answer is one text block whose text is the tool's output as JSON; there is no isError member.",
+    "A tool error is a result with isError true. An unknown tool is JSON-RPC error -32603 'Tool <name> not found'.",
+    "Arguments that fail the schema give 'Tool <name> arguments failed schema validation: <issues>'; an unknown key fails, except for Agent's run_in_background in the case agent-background.",
+    "A call before initialize is answered as after it. Calls in one write run at the same time: a second call that needs the first one's effect can fail (read-then-notebookedit, enter-then-exit). Sent after the first answer it succeeds (notebookedit-after-read, exitworktree-after-enter-keep, exitworktree-after-enter-remove).",
+    "TaskStop does not find the background task whose id an earlier Bash answer gave, and the command runs to its end (taskstop-after-bash).",
+    "At the end of stdin the process waits for a running call and for background shell work, then exits 0 with no process left. Agent runs in the foreground."
+  ],
+  "coverage": {
+    "recorded": [
+      "each of the 23 tools other than Read",
+      "allow, deny and ask rules, three modes and a blocking hook",
+      "a call before initialize, bad arguments, an unknown tool, dead WebFetch and failing WebSearch",
+      "background work at end of stdin"
+    ],
+    "notRecorded": [
+      "a successful TaskStop: the one call with the id of a running task did not find it",
+      "a successful SendMessage or ListAgents with a reachable agent",
+      "a failed model request of Agent (the mock's failure led to a fallback model that answered)",
+      "Monitor with a ws source; a folder that is not trusted and the options of mcp serve (ticket 62)",
+      "the WebFetch domain check (skipped by setting)"
+    ]
+  },
+  "normalizations": [
+    "Each case sends preamble[0] and preamble[1], then one line {\"jsonrpc\":\"2.0\",\"id\":n,\"method\":\"tools/call\",\"params\":call} for each call, ids from 2; before-initialize sends its first call first. out holds the answer lines other than the initialize answer, in the order written. All lines are written at once, and with sentInTurn each line after the answer to the one before it; {taskId} in a call is then the id of the earlier Bash answer.",
+    "<run> is the run folder (the workspace is <run>\\ws). <uuid>, <taskId>, <agentId>, <runId>, <jobId>, <key>, <projectKey>, <hash> and <n> (times and durations) replace values that change by run. <page> and <dead> are loopback ports. Two runs of each case agreed after these replacements unless runsAgree is false.",
+    "newEntries lists what exists after exit and was not seeded (.git and the settings file left out); no seeded file is gone. Of a new worktree only its folder, its .git file and a copied settings file are listed.",
+    "A case with sameAs has the same answers and files as the named case. Request prose is a length and a SHA-256."
+  ],
+  "argv": [
+    "mcp",
+    "serve"
+  ],
+  "preamble": [
+    "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"protocolVersion\": \"2025-11-25\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"c11-client\", \"version\": \"0.1.0\"}}}",
+    "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}"
+  ],
+  "seededFiles": {
+    "note.txt": "c11 note\n",
+    "sub/other.txt": "alpha\nheron beta\n",
+    "book.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"source\": \"x = 1\",\n   \"outputs\": [],\n   \"execution_count\": null\n  }\n ],\n \"metadata\": {\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}",
+    ".claude/skills/demo/SKILL.md": "---\nname: demo\ndescription: A demo skill for the probe.\n---\nSay the word heron. Args: $ARGUMENTS\n"
+  },
+  "toolsList": {
+    "Agent": {
+      "required": [
+        "description",
+        "prompt"
+      ],
+      "optional": [
+        "subagent_type",
+        "model",
+        "effort",
+        "name",
+        "team_name",
+        "mode",
+        "isolation"
+      ],
+      "additionalProperties": false
+    },
+    "Bash": {
+      "required": [
+        "command"
+      ],
+      "optional": [
+        "timeout",
+        "description",
+        "run_in_background"
+      ],
+      "additionalProperties": false
+    },
+    "Glob": {
+      "required": [
+        "pattern"
+      ],
+      "optional": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "Grep": {
+      "required": [
+        "pattern"
+      ],
+      "optional": [
+        "path",
+        "glob",
+        "output_mode",
+        "-B",
+        "-A",
+        "-C",
+        "context",
+        "-n",
+        "-i",
+        "-o",
+        "type",
+        "head_limit",
+        "offset",
+        "multiline"
+      ],
+      "additionalProperties": false
+    },
+    "Read": {
+      "required": [
+        "file_path"
+      ],
+      "optional": [
+        "offset",
+        "limit",
+        "pages",
+        "allow_large"
+      ],
+      "additionalProperties": false
+    },
+    "Edit": {
+      "required": [
+        "file_path",
+        "old_string",
+        "new_string"
+      ],
+      "optional": [
+        "replace_all"
+      ],
+      "additionalProperties": false
+    },
+    "Write": {
+      "required": [
+        "file_path",
+        "content"
+      ],
+      "optional": [],
+      "additionalProperties": false
+    },
+    "NotebookEdit": {
+      "required": [
+        "notebook_path",
+        "new_source"
+      ],
+      "optional": [
+        "cell_id",
+        "cell_type",
+        "edit_mode"
+      ],
+      "additionalProperties": false
+    },
+    "WebFetch": {
+      "required": [
+        "url",
+        "prompt"
+      ],
+      "optional": [
+        "offset"
+      ],
+      "additionalProperties": false
+    },
+    "ReportFindings": {
+      "required": [
+        "findings"
+      ],
+      "optional": [
+        "level"
+      ],
+      "additionalProperties": false
+    },
+    "WebSearch": {
+      "required": [
+        "query"
+      ],
+      "optional": [
+        "allowed_domains",
+        "blocked_domains"
+      ],
+      "additionalProperties": false
+    },
+    "TaskStop": {
+      "required": [],
+      "optional": [
+        "task_id",
+        "shell_id"
+      ],
+      "additionalProperties": false
+    },
+    "Skill": {
+      "required": [
+        "skill"
+      ],
+      "optional": [
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "EnterWorktree": {
+      "required": [],
+      "optional": [
+        "name",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "ExitWorktree": {
+      "required": [
+        "action"
+      ],
+      "optional": [
+        "discard_changes"
+      ],
+      "additionalProperties": false
+    },
+    "SendMessage": {
+      "required": [
+        "to",
+        "message"
+      ],
+      "optional": [
+        "summary",
+        "notify_when_idle"
+      ],
+      "additionalProperties": false
+    },
+    "ListAgents": {
+      "required": [],
+      "optional": [
+        "channel",
+        "q",
+        "cursor"
+      ],
+      "additionalProperties": false
+    },
+    "Workflow": {
+      "required": [],
+      "optional": [
+        "script",
+        "name",
+        "description",
+        "title",
+        "args",
+        "scriptPath",
+        "resumeFromRunId"
+      ],
+      "additionalProperties": false
+    },
+    "CronCreate": {
+      "required": [
+        "cron",
+        "prompt"
+      ],
+      "optional": [
+        "recurring",
+        "durable"
+      ],
+      "additionalProperties": false
+    },
+    "CronDelete": {
+      "required": [
+        "id"
+      ],
+      "optional": [],
+      "additionalProperties": false
+    },
+    "CronList": {
+      "required": [],
+      "optional": [],
+      "additionalProperties": false
+    },
+    "ScheduleWakeup": {
+      "required": [],
+      "optional": [
+        "delaySeconds",
+        "reason",
+        "prompt",
+        "stop",
+        "noop"
+      ],
+      "additionalProperties": false
+    },
+    "Monitor": {
+      "required": [
+        "description",
+        "timeout_ms"
+      ],
+      "optional": [
+        "command",
+        "ws"
+      ],
+      "additionalProperties": false
+    },
+    "ToolSearch": {
+      "required": [
+        "query"
+      ],
+      "optional": [
+        "max_results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "cases": [
+    {
+      "name": "agent",
+      "calls": [
+        {
+          "name": "Agent",
+          "arguments": {
+            "description": "say hi",
+            "prompt": "Reply with the word hi.",
+            "subagent_type": "general-purpose"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"status\\\":\\\"completed\\\",\\\"prompt\\\":\\\"Reply with the word hi.\\\",\\\"agentId\\\":\\\"<agentId>\\\",\\\"agentType\\\":\\\"general-purpose\\\",\\\"harnessNoteCount\\\":0,\\\"harnessTailCount\\\":0,\\\"adviceNotes\\\":[],\\\"harnessSectionHash\\\":\\\"<hash>\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"hi from the agent\\\"}],\\\"resolvedModel\\\":\\\"claude-opus-5-6\\\",\\\"totalDurationMs\\\":<n>,\\\"totalTokens\\\":17,\\\"totalToolUseCount\\\":0,\\\"usage\\\":{\\\"output_tokens_details\\\":{\\\"thinking_tokens\\\":0},\\\"input_tokens\\\":12,\\\"cache_creation_input_tokens\\\":0,\\\"cache_read_input_tokens\\\":0,\\\"output_tokens\\\":5,\\\"server_tool_use\\\":{\\\"web_search_requests\\\":0,\\\"web_fetch_requests\\\":0},\\\"service_tier\\\":\\\"standard\\\",\\\"cache_creation\\\":{\\\"ephemeral_1h_input_tokens\\\":0,\\\"ephemeral_5m_input_tokens\\\":0},\\\"inference_geo\\\":\\\"\\\",\\\"iterations\\\":[],\\\"speed\\\":\\\"standard\\\",\\\"fallback_credit\\\":null},\\\"canContinueAgent\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 1542,
+              "sha256": "2e559b6afcc6e7990326b98fe9da6fb28befb8ab09762778b624ed36e9db19a8",
+              "has": []
+            }
+          ],
+          "systemBlocks": 3
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "agent+allow",
+      "calls": [
+        {
+          "name": "Agent",
+          "arguments": {
+            "description": "say hi",
+            "prompt": "Reply with the word hi.",
+            "subagent_type": "general-purpose"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Agent"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"status\\\":\\\"completed\\\",\\\"prompt\\\":\\\"Reply with the word hi.\\\",\\\"agentId\\\":\\\"<agentId>\\\",\\\"agentType\\\":\\\"general-purpose\\\",\\\"harnessNoteCount\\\":0,\\\"harnessTailCount\\\":0,\\\"adviceNotes\\\":[],\\\"harnessSectionHash\\\":\\\"<hash>\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"hi from the agent\\\"}],\\\"resolvedModel\\\":\\\"claude-opus-5-6\\\",\\\"totalDurationMs\\\":<n>,\\\"totalTokens\\\":17,\\\"totalToolUseCount\\\":0,\\\"usage\\\":{\\\"output_tokens_details\\\":{\\\"thinking_tokens\\\":0},\\\"input_tokens\\\":12,\\\"cache_creation_input_tokens\\\":0,\\\"cache_read_input_tokens\\\":0,\\\"output_tokens\\\":5,\\\"server_tool_use\\\":{\\\"web_search_requests\\\":0,\\\"web_fetch_requests\\\":0},\\\"service_tier\\\":\\\"standard\\\",\\\"cache_creation\\\":{\\\"ephemeral_1h_input_tokens\\\":0,\\\"ephemeral_5m_input_tokens\\\":0},\\\"inference_geo\\\":\\\"\\\",\\\"iterations\\\":[],\\\"speed\\\":\\\"standard\\\",\\\"fallback_credit\\\":null},\\\"canContinueAgent\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 1542,
+              "sha256": "2e559b6afcc6e7990326b98fe9da6fb28befb8ab09762778b624ed36e9db19a8",
+              "has": []
+            }
+          ],
+          "systemBlocks": 3
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "agent-background",
+      "calls": [
+        {
+          "name": "Agent",
+          "arguments": {
+            "description": "say hi",
+            "prompt": "Reply with the word hi.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"status\\\":\\\"completed\\\",\\\"prompt\\\":\\\"Reply with the word hi.\\\",\\\"agentId\\\":\\\"<agentId>\\\",\\\"agentType\\\":\\\"general-purpose\\\",\\\"harnessNoteCount\\\":0,\\\"harnessTailCount\\\":0,\\\"adviceNotes\\\":[],\\\"harnessSectionHash\\\":\\\"<hash>\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"late\\\"}],\\\"resolvedModel\\\":\\\"claude-opus-5-6\\\",\\\"totalDurationMs\\\":<n>,\\\"totalTokens\\\":17,\\\"totalToolUseCount\\\":0,\\\"usage\\\":{\\\"output_tokens_details\\\":{\\\"thinking_tokens\\\":0},\\\"input_tokens\\\":12,\\\"cache_creation_input_tokens\\\":0,\\\"cache_read_input_tokens\\\":0,\\\"output_tokens\\\":5,\\\"server_tool_use\\\":{\\\"web_search_requests\\\":0,\\\"web_fetch_requests\\\":0},\\\"service_tier\\\":\\\"standard\\\",\\\"cache_creation\\\":{\\\"ephemeral_1h_input_tokens\\\":0,\\\"ephemeral_5m_input_tokens\\\":0},\\\"inference_geo\\\":\\\"\\\",\\\"iterations\\\":[],\\\"speed\\\":\\\"standard\\\",\\\"fallback_credit\\\":null},\\\"canContinueAgent\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 1542,
+              "sha256": "2e559b6afcc6e7990326b98fe9da6fb28befb8ab09762778b624ed36e9db19a8",
+              "has": []
+            }
+          ],
+          "systemBlocks": 3
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "agent-held",
+      "calls": [
+        {
+          "name": "Agent",
+          "arguments": {
+            "description": "say hi",
+            "prompt": "Reply with the word hi.",
+            "subagent_type": "general-purpose"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"status\\\":\\\"completed\\\",\\\"prompt\\\":\\\"Reply with the word hi.\\\",\\\"agentId\\\":\\\"<agentId>\\\",\\\"agentType\\\":\\\"general-purpose\\\",\\\"harnessNoteCount\\\":0,\\\"harnessTailCount\\\":0,\\\"adviceNotes\\\":[],\\\"harnessSectionHash\\\":\\\"<hash>\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"late\\\"}],\\\"resolvedModel\\\":\\\"claude-opus-5-6\\\",\\\"totalDurationMs\\\":<n>,\\\"totalTokens\\\":17,\\\"totalToolUseCount\\\":0,\\\"usage\\\":{\\\"output_tokens_details\\\":{\\\"thinking_tokens\\\":0},\\\"input_tokens\\\":12,\\\"cache_creation_input_tokens\\\":0,\\\"cache_read_input_tokens\\\":0,\\\"output_tokens\\\":5,\\\"server_tool_use\\\":{\\\"web_search_requests\\\":0,\\\"web_fetch_requests\\\":0},\\\"service_tier\\\":\\\"standard\\\",\\\"cache_creation\\\":{\\\"ephemeral_1h_input_tokens\\\":0,\\\"ephemeral_5m_input_tokens\\\":0},\\\"inference_geo\\\":\\\"\\\",\\\"iterations\\\":[],\\\"speed\\\":\\\"standard\\\",\\\"fallback_credit\\\":null},\\\"canContinueAgent\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "roles": [
+            "user",
+            "system"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 1542,
+              "sha256": "2e559b6afcc6e7990326b98fe9da6fb28befb8ab09762778b624ed36e9db19a8",
+              "has": []
+            }
+          ],
+          "systemBlocks": 3
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-echo",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"heron\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-echo+allow",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash(echo heron)"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"heron\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+allow",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-fails",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "ls nothing-here"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Exit code 2\\nls: cannot access 'nothing-here': No such file or directory\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-exit",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sh -c 'echo out; echo err 1>&2; exit 3'"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Exit code 3\\nout\\nerr\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-background",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 5; echo late > late.txt",
+            "run_in_background": true
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false,\\\"backgroundTaskId\\\":\\\"<taskId>\\\",\\\"backgroundOutputPath\\\":\\\"<run>\\\\\\\\temp\\\\\\\\claude\\\\\\\\<key>\\\\\\\\<uuid>\\\\\\\\tasks\\\\\\\\<taskId>.output\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "late.txt"
+      ],
+      "filesAfter": {
+        "late.txt": "late\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-background+allow",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 5; echo late > late.txt",
+            "run_in_background": true
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false,\\\"backgroundTaskId\\\":\\\"<taskId>\\\",\\\"backgroundOutputPath\\\":\\\"<run>\\\\\\\\temp\\\\\\\\claude\\\\\\\\<key>\\\\\\\\<uuid>\\\\\\\\tasks\\\\\\\\<taskId>.output\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "late.txt"
+      ],
+      "filesAfter": {
+        "late.txt": "late\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-timeout",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 5",
+            "timeout": 1000
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false,\\\"backgroundTaskId\\\":\\\"<taskId>\\\",\\\"backgroundOutputPath\\\":\\\"<run>\\\\\\\\temp\\\\\\\\claude\\\\\\\\<key>\\\\\\\\<uuid>\\\\\\\\tasks\\\\\\\\<taskId>.output\\\",\\\"timedOutAfterMs\\\":1000}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "glob",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": "**/*.txt"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filenames\\\":[\\\"note.txt\\\",\\\"sub\\\\\\\\other.txt\\\"],\\\"durationMs\\\":<n>,\\\"numFiles\\\":2,\\\"truncated\\\":false,\\\"totalMatches\\\":2,\\\"countIsComplete\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "glob-none",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": "*.none"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filenames\\\":[],\\\"durationMs\\\":<n>,\\\"numFiles\\\":0,\\\"truncated\\\":false,\\\"totalMatches\\\":0,\\\"countIsComplete\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "glob-path",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": "*.txt",
+            "path": "<run>\\ws\\sub"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filenames\\\":[\\\"sub\\\\\\\\other.txt\\\"],\\\"durationMs\\\":<n>,\\\"numFiles\\\":1,\\\"truncated\\\":false,\\\"totalMatches\\\":1,\\\"countIsComplete\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "grep",
+      "calls": [
+        {
+          "name": "Grep",
+          "arguments": {
+            "pattern": "heron"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"mode\\\":\\\"files_with_matches\\\",\\\"filenames\\\":[\\\".claude\\\\\\\\skills\\\\\\\\demo\\\\\\\\SKILL.md\\\",\\\"sub\\\\\\\\other.txt\\\"],\\\"numFiles\\\":2,\\\"totalFiles\\\":2}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "grep-content",
+      "calls": [
+        {
+          "name": "Grep",
+          "arguments": {
+            "pattern": "heron",
+            "output_mode": "content",
+            "-n": true
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"mode\\\":\\\"content\\\",\\\"numFiles\\\":0,\\\"filenames\\\":[],\\\"content\\\":\\\".claude\\\\\\\\skills\\\\\\\\demo\\\\\\\\SKILL.md:5:Say the word heron. Args: $ARGUMENTS\\\\nsub\\\\\\\\other.txt:2:heron beta\\\",\\\"numLines\\\":2,\\\"totalLines\\\":2}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "grep-count",
+      "calls": [
+        {
+          "name": "Grep",
+          "arguments": {
+            "pattern": "heron|c11",
+            "output_mode": "count"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"mode\\\":\\\"count\\\",\\\"numFiles\\\":3,\\\"filenames\\\":[],\\\"content\\\":\\\".claude\\\\\\\\skills\\\\\\\\demo\\\\\\\\SKILL.md:1\\\\nnote.txt:1\\\\nsub\\\\\\\\other.txt:1\\\",\\\"numMatches\\\":3}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "grep-none",
+      "calls": [
+        {
+          "name": "Grep",
+          "arguments": {
+            "pattern": "zzz"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"mode\\\":\\\"files_with_matches\\\",\\\"filenames\\\":[],\\\"numFiles\\\":0,\\\"totalFiles\\\":0}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "edit",
+      "calls": [
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "old_string": "c11 note",
+            "new_string": "c11 edited"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"oldString\\\":\\\"c11 note\\\",\\\"newString\\\":\\\"c11 edited\\\",\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+c11 edited\\\"]}],\\\"userModified\\\":false,\\\"replaceAll\\\":false,\\\"contentNotInModelContext\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "c11 edited\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "edit+allow",
+      "calls": [
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "old_string": "c11 note",
+            "new_string": "c11 edited"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"oldString\\\":\\\"c11 note\\\",\\\"newString\\\":\\\"c11 edited\\\",\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+c11 edited\\\"]}],\\\"userModified\\\":false,\\\"replaceAll\\\":false,\\\"contentNotInModelContext\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "c11 edited\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "edit-after-read",
+      "calls": [
+        {
+          "name": "Read",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt"
+          }
+        },
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "old_string": "c11 note",
+            "new_string": "c11 edited"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"text\\\",\\\"file\\\":{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"content\\\":\\\"c11 note\\\\n\\\",\\\"numLines\\\":2,\\\"startLine\\\":1,\\\"totalLines\\\":2}}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"oldString\\\":\\\"c11 note\\\",\\\"newString\\\":\\\"c11 edited\\\",\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+c11 edited\\\"]}],\\\"userModified\\\":false,\\\"replaceAll\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":3}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "c11 edited\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "edit-no-match",
+      "calls": [
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "old_string": "absent",
+            "new_string": "c11 edited"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Edit input is invalid: String to replace not found in file.\\nString: absent\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "write-new",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+allow",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-over",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "content": "over\n"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"update\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"content\\\":\\\"over\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+over\\\"]}],\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "over\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-over+allow",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "content": "over\n"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"update\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"content\\\":\\\"over\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+over\\\"]}],\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "over\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "notebookedit",
+      "calls": [
+        {
+          "name": "NotebookEdit",
+          "arguments": {
+            "notebook_path": "<run>\\ws\\book.ipynb",
+            "cell_id": "c1",
+            "new_source": "x = 2"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool NotebookEdit input is invalid: File has not been read yet. Read it first before writing to it.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "notebookedit+allow",
+      "calls": [
+        {
+          "name": "NotebookEdit",
+          "arguments": {
+            "notebook_path": "<run>\\ws\\book.ipynb",
+            "cell_id": "c1",
+            "new_source": "x = 2"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool NotebookEdit input is invalid: File has not been read yet. Read it first before writing to it.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "webfetch",
+      "calls": [
+        {
+          "name": "WebFetch",
+          "arguments": {
+            "url": "https://127.0.0.1:<page>/c09.txt",
+            "prompt": "What is the marker word?"
+          }
+        }
+      ],
+      "userSettings": {
+        "skipWebFetchPreflight": true
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"bytes\\\":45,\\\"code\\\":200,\\\"codeText\\\":\\\"OK\\\",\\\"result\\\":\\\"ok\\\",\\\"durationMs\\\":<n>,\\\"url\\\":\\\"https://127.0.0.1:<page>/c09.txt\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-haiku-5-5",
+          "tools": [],
+          "roles": [
+            "user"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 596,
+              "sha256": "47f2e816215d83736ed684f453da4f5c603a3ed4383bd112d64c093d2f07f800",
+              "has": [
+                "What is the marker word?",
+                "The marker word is heron."
+              ]
+            }
+          ],
+          "systemBlocks": 2
+        }
+      ],
+      "newEntries": [],
+      "pageRequests": [
+        "GET /c09.txt"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "webfetch+allow",
+      "calls": [
+        {
+          "name": "WebFetch",
+          "arguments": {
+            "url": "https://127.0.0.1:<page>/c09.txt",
+            "prompt": "What is the marker word?"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "WebFetch(domain:127.0.0.1)"
+          ]
+        }
+      },
+      "userSettings": {
+        "skipWebFetchPreflight": true
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"bytes\\\":45,\\\"code\\\":200,\\\"codeText\\\":\\\"OK\\\",\\\"result\\\":\\\"ok\\\",\\\"durationMs\\\":<n>,\\\"url\\\":\\\"https://127.0.0.1:<page>/c09.txt\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-haiku-5-5",
+          "tools": [],
+          "roles": [
+            "user"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 596,
+              "sha256": "47f2e816215d83736ed684f453da4f5c603a3ed4383bd112d64c093d2f07f800",
+              "has": [
+                "What is the marker word?",
+                "The marker word is heron."
+              ]
+            }
+          ],
+          "systemBlocks": 2
+        }
+      ],
+      "newEntries": [],
+      "pageRequests": [
+        "GET /c09.txt"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "webfetch-dead",
+      "calls": [
+        {
+          "name": "WebFetch",
+          "arguments": {
+            "url": "https://127.0.0.1:<dead>/c09.txt",
+            "prompt": "x"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "WebFetch(domain:127.0.0.1)"
+          ]
+        }
+      },
+      "userSettings": {
+        "skipWebFetchPreflight": true
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"connect ECONNREFUSED 127.0.0.1:<dead>\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "reportfindings",
+      "calls": [
+        {
+          "name": "ReportFindings",
+          "arguments": {
+            "level": "high",
+            "findings": [
+              {
+                "file": "note.txt",
+                "line": 1,
+                "summary": "A finding.",
+                "failure_scenario": "It fails.",
+                "category": "bug",
+                "verdict": "CONFIRMED"
+              }
+            ]
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"count\\\":1,\\\"level\\\":\\\"high\\\",\\\"findings\\\":[{\\\"file\\\":\\\"note.txt\\\",\\\"line\\\":1,\\\"summary\\\":\\\"A finding.\\\",\\\"failure_scenario\\\":\\\"It fails.\\\",\\\"category\\\":\\\"bug\\\",\\\"verdict\\\":\\\"CONFIRMED\\\"}]}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "reportfindings-empty",
+      "calls": [
+        {
+          "name": "ReportFindings",
+          "arguments": {
+            "findings": []
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"count\\\":0,\\\"findings\\\":[]}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "websearch",
+      "calls": [
+        {
+          "name": "WebSearch",
+          "arguments": {
+            "query": "heron facts"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"query\\\":\\\"heron facts\\\",\\\"results\\\":[{\\\"tool_use_id\\\":\\\"srvtoolu_1\\\",\\\"content\\\":[{\\\"title\\\":\\\"Heron facts\\\",\\\"url\\\":\\\"https://example.com/heron\\\"},{\\\"title\\\":\\\"Heron (bird)\\\",\\\"url\\\":\\\"https://example.org/bird\\\"}]},\\\"Herons are wading birds.\\\"],\\\"durationSeconds\\\":<n>,\\\"searchCount\\\":1}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "websearch+allow",
+      "calls": [
+        {
+          "name": "WebSearch",
+          "arguments": {
+            "query": "heron facts"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "WebSearch"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"query\\\":\\\"heron facts\\\",\\\"results\\\":[{\\\"tool_use_id\\\":\\\"srvtoolu_1\\\",\\\"content\\\":[{\\\"title\\\":\\\"Heron facts\\\",\\\"url\\\":\\\"https://example.com/heron\\\"},{\\\"title\\\":\\\"Heron (bird)\\\",\\\"url\\\":\\\"https://example.org/bird\\\"}]},\\\"Herons are wading birds.\\\"],\\\"durationSeconds\\\":<n>,\\\"searchCount\\\":1}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "websearch-error",
+      "calls": [
+        {
+          "name": "WebSearch",
+          "arguments": {
+            "query": "heron facts"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "WebSearch"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"query\\\":\\\"heron facts\\\",\\\"results\\\":[\\\"ok\\\"],\\\"durationSeconds\\\":<n>,\\\"searchCount\\\":0}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        },
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "taskstop",
+      "calls": [
+        {
+          "name": "TaskStop",
+          "arguments": {
+            "task_id": "nope"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool TaskStop input is invalid: No task found with ID: nope\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "taskstop+allow",
+      "calls": [
+        {
+          "name": "TaskStop",
+          "arguments": {
+            "task_id": "nope"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "TaskStop"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool TaskStop input is invalid: No task found with ID: nope\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "taskstop-empty",
+      "calls": [
+        {
+          "name": "TaskStop",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool TaskStop input is invalid: Missing required parameter: task_id\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "skill",
+      "calls": [
+        {
+          "name": "Skill",
+          "arguments": {
+            "skill": "demo",
+            "args": "now"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"success\\\":true,\\\"commandName\\\":\\\"demo\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "skill+allow",
+      "calls": [
+        {
+          "name": "Skill",
+          "arguments": {
+            "skill": "demo",
+            "args": "now"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Skill"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"success\\\":true,\\\"commandName\\\":\\\"demo\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "skill-unknown",
+      "calls": [
+        {
+          "name": "Skill",
+          "arguments": {
+            "skill": "no-such-skill"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Skill input is invalid: Unknown skill: no-such-skill\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "enterworktree",
+      "calls": [
+        {
+          "name": "EnterWorktree",
+          "arguments": {
+            "name": "wt1"
+          }
+        }
+      ],
+      "gitRepository": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"message\\\":\\\"Created worktree at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1” on branch “worktree-wt1”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        ".claude/worktrees/",
+        ".claude/worktrees/wt1/",
+        ".claude/worktrees/wt1/.git"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "enterworktree+allow",
+      "calls": [
+        {
+          "name": "EnterWorktree",
+          "arguments": {
+            "name": "wt1"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "EnterWorktree"
+          ]
+        }
+      },
+      "gitRepository": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"message\\\":\\\"Created worktree at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1” on branch “worktree-wt1”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        ".claude/worktrees/",
+        ".claude/worktrees/wt1/",
+        ".claude/worktrees/wt1/.claude/settings.local.json",
+        ".claude/worktrees/wt1/.git"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "enterworktree-nogit",
+      "calls": [
+        {
+          "name": "EnterWorktree",
+          "arguments": {
+            "name": "wt1"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems. A mod that hooks vcs.isolate can also work, if mods can run here and it loads.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "exitworktree",
+      "calls": [
+        {
+          "name": "ExitWorktree",
+          "arguments": {
+            "action": "keep"
+          }
+        }
+      ],
+      "gitRepository": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool ExitWorktree input is invalid: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "enter-then-exit",
+      "calls": [
+        {
+          "name": "EnterWorktree",
+          "arguments": {
+            "name": "wt1"
+          }
+        },
+        {
+          "name": "ExitWorktree",
+          "arguments": {
+            "action": "remove"
+          }
+        }
+      ],
+      "gitRepository": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool ExitWorktree input is invalid: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":3}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"message\\\":\\\"Created worktree at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1” on branch “worktree-wt1”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        ".claude/worktrees/",
+        ".claude/worktrees/wt1/",
+        ".claude/worktrees/wt1/.git"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "sendmessage",
+      "calls": [
+        {
+          "name": "SendMessage",
+          "arguments": {
+            "to": "nobody",
+            "message": "hi",
+            "summary": "greet"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"success\\\":false,\\\"message\\\":\\\"No agent named 'nobody' is reachable.\\\\nUse ListAgents to see everyone you can message.\\\",\\\"display\\\":\\\"Not sent — no agent named 'nobody' is reachable.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "sendmessage+allow",
+      "calls": [
+        {
+          "name": "SendMessage",
+          "arguments": {
+            "to": "nobody",
+            "message": "hi",
+            "summary": "greet"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "SendMessage"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"success\\\":false,\\\"message\\\":\\\"No agent named 'nobody' is reachable.\\\\nUse ListAgents to see everyone you can message.\\\",\\\"display\\\":\\\"Not sent — no agent named 'nobody' is reachable.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "sendmessage-main",
+      "calls": [
+        {
+          "name": "SendMessage",
+          "arguments": {
+            "to": "main",
+            "message": "hi",
+            "summary": "greet"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"success\\\":false,\\\"message\\\":\\\"You are the main conversation — \\\\\\\"main\\\\\\\" addresses you. Send to a named agent instead.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "listagents",
+      "calls": [
+        {
+          "name": "ListAgents",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"listing\\\":\\\"No reachable agents.\\\",\\\"sections\\\":[],\\\"notes\\\":[],\\\"nobodyListed\\\":\\\"No reachable agents.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "workflow",
+      "calls": [
+        {
+          "name": "Workflow",
+          "arguments": {
+            "script": "export const meta = { name: 'probe', description: 'probe run' }\nreturn 'heron'\n"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"status\\\":\\\"async_launched\\\",\\\"taskId\\\":\\\"<taskId>\\\",\\\"taskType\\\":\\\"local_workflow\\\",\\\"workflowName\\\":\\\"probe\\\",\\\"runId\\\":\\\"<runId>\\\",\\\"summary\\\":\\\"probe run\\\",\\\"transcriptDir\\\":\\\"<run>\\\\\\\\profile\\\\\\\\projects\\\\\\\\<projectKey>\\\\\\\\<uuid>\\\\\\\\subagents\\\\\\\\workflows\\\\\\\\<runId>\\\",\\\"scriptPath\\\":\\\"<run>\\\\\\\\profile\\\\\\\\projects\\\\\\\\<projectKey>\\\\\\\\<uuid>\\\\\\\\workflows\\\\\\\\scripts\\\\\\\\probe-<runId>.js\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "workflow+allow",
+      "calls": [
+        {
+          "name": "Workflow",
+          "arguments": {
+            "script": "export const meta = { name: 'probe', description: 'probe run' }\nreturn 'heron'\n"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Workflow"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"status\\\":\\\"async_launched\\\",\\\"taskId\\\":\\\"<taskId>\\\",\\\"taskType\\\":\\\"local_workflow\\\",\\\"workflowName\\\":\\\"probe\\\",\\\"runId\\\":\\\"<runId>\\\",\\\"summary\\\":\\\"probe run\\\",\\\"transcriptDir\\\":\\\"<run>\\\\\\\\profile\\\\\\\\projects\\\\\\\\<projectKey>\\\\\\\\<uuid>\\\\\\\\subagents\\\\\\\\workflows\\\\\\\\<runId>\\\",\\\"scriptPath\\\":\\\"<run>\\\\\\\\profile\\\\\\\\projects\\\\\\\\<projectKey>\\\\\\\\<uuid>\\\\\\\\workflows\\\\\\\\scripts\\\\\\\\probe-<runId>.js\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "workflow-none",
+      "calls": [
+        {
+          "name": "Workflow",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Workflow arguments failed schema validation: [\\n  {\\n    \\\"code\\\": \\\"custom\\\",\\n    \\\"path\\\": [],\\n    \\\"message\\\": \\\"Must provide script, name, or scriptPath\\\"\\n  }\\n]\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "croncreate",
+      "calls": [
+        {
+          "name": "CronCreate",
+          "arguments": {
+            "cron": "*/5 * * * *",
+            "prompt": "say hi"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"id\\\":\\\"<jobId>\\\",\\\"humanSchedule\\\":\\\"Every 5 minutes\\\",\\\"recurring\\\":true,\\\"durable\\\":false,\\\"nextFireAt\\\":<n>,\\\"maxAgeMs\\\":2592000000}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "croncreate+allow",
+      "calls": [
+        {
+          "name": "CronCreate",
+          "arguments": {
+            "cron": "*/5 * * * *",
+            "prompt": "say hi"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "CronCreate"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"id\\\":\\\"<jobId>\\\",\\\"humanSchedule\\\":\\\"Every 5 minutes\\\",\\\"recurring\\\":true,\\\"durable\\\":false,\\\"nextFireAt\\\":<n>,\\\"maxAgeMs\\\":2592000000}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "croncreate-bad",
+      "calls": [
+        {
+          "name": "CronCreate",
+          "arguments": {
+            "cron": "nonsense",
+            "prompt": "x"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool CronCreate input is invalid: Invalid cron expression 'nonsense'. Expected 5 fields: M H DoM Mon DoW.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "crondelete",
+      "calls": [
+        {
+          "name": "CronDelete",
+          "arguments": {
+            "id": "deadbeef"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool CronDelete input is invalid: No scheduled job with id 'deadbeef'\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "cronlist",
+      "calls": [
+        {
+          "name": "CronList",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jobs\\\":[]}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "cron-create-then-list",
+      "calls": [
+        {
+          "name": "CronCreate",
+          "arguments": {
+            "cron": "*/5 * * * *",
+            "prompt": "say hi"
+          }
+        },
+        {
+          "name": "CronList",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"id\\\":\\\"<jobId>\\\",\\\"humanSchedule\\\":\\\"Every 5 minutes\\\",\\\"recurring\\\":true,\\\"durable\\\":false,\\\"nextFireAt\\\":<n>,\\\"maxAgeMs\\\":2592000000}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jobs\\\":[{\\\"id\\\":\\\"<jobId>\\\",\\\"cron\\\":\\\"*/5 * * * *\\\",\\\"humanSchedule\\\":\\\"Every 5 minutes\\\",\\\"prompt\\\":\\\"say hi\\\",\\\"recurring\\\":true,\\\"durable\\\":false,\\\"nextFireAt\\\":<n>}]}\"}]},\"jsonrpc\":\"2.0\",\"id\":3}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "schedulewakeup",
+      "calls": [
+        {
+          "name": "ScheduleWakeup",
+          "arguments": {
+            "delaySeconds": 60,
+            "reason": "probe",
+            "prompt": "wake"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"scheduledFor\\\":<n>,\\\"clampedDelaySeconds\\\":60,\\\"wasClamped\\\":false,\\\"endsTurnWhenAlone\\\":false,\\\"outsideLoop\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "schedulewakeup+allow",
+      "calls": [
+        {
+          "name": "ScheduleWakeup",
+          "arguments": {
+            "delaySeconds": 60,
+            "reason": "probe",
+            "prompt": "wake"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "ScheduleWakeup"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"scheduledFor\\\":<n>,\\\"clampedDelaySeconds\\\":60,\\\"wasClamped\\\":false,\\\"endsTurnWhenAlone\\\":false,\\\"outsideLoop\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "monitor",
+      "calls": [
+        {
+          "name": "Monitor",
+          "arguments": {
+            "description": "probe lines",
+            "timeout_ms": 5000,
+            "command": "echo one; echo two; sleep 3"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"taskId\\\":\\\"<taskId>\\\",\\\"timeoutMs\\\":5000,\\\"persistent\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "monitor+allow",
+      "calls": [
+        {
+          "name": "Monitor",
+          "arguments": {
+            "description": "probe lines",
+            "timeout_ms": 5000,
+            "command": "echo one; echo two; sleep 3"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Monitor",
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"taskId\\\":\\\"<taskId>\\\",\\\"timeoutMs\\\":5000,\\\"persistent\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "toolsearch",
+      "calls": [
+        {
+          "name": "ToolSearch",
+          "arguments": {
+            "query": "select:CronList,Read"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"matches\\\":[\\\"CronList\\\",\\\"Read\\\"],\\\"query\\\":\\\"select:CronList,Read\\\",\\\"total_deferred_tools\\\":11}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "toolsearch-words",
+      "calls": [
+        {
+          "name": "ToolSearch",
+          "arguments": {
+            "query": "cron",
+            "max_results": 3
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"matches\\\":[\\\"CronDelete\\\",\\\"CronList\\\",\\\"CronCreate\\\"],\\\"query\\\":\\\"cron\\\",\\\"total_deferred_tools\\\":11}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "toolsearch-miss",
+      "calls": [
+        {
+          "name": "ToolSearch",
+          "arguments": {
+            "query": "zzzqqq"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"matches\\\":[],\\\"query\\\":\\\"zzzqqq\\\",\\\"total_deferred_tools\\\":11}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "before-initialize",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": "*.txt"
+          }
+        }
+      ],
+      "callSentBeforeInitialize": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filenames\\\":[\\\"note.txt\\\",\\\"sub\\\\\\\\other.txt\\\"],\\\"durationMs\\\":<n>,\\\"numFiles\\\":2,\\\"truncated\\\":false,\\\"totalMatches\\\":2,\\\"countIsComplete\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bad-args-type",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": 5
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Glob arguments failed schema validation: [\\n  {\\n    \\\"expected\\\": \\\"string\\\",\\n    \\\"code\\\": \\\"invalid_type\\\",\\n    \\\"path\\\": [\\n      \\\"pattern\\\"\\n    ],\\n    \\\"message\\\": \\\"Invalid input: expected string, received number\\\"\\n  }\\n]\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bad-args-missing",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Glob arguments failed schema validation: [\\n  {\\n    \\\"expected\\\": \\\"string\\\",\\n    \\\"code\\\": \\\"invalid_type\\\",\\n    \\\"path\\\": [\\n      \\\"pattern\\\"\\n    ],\\n    \\\"message\\\": \\\"Invalid input: expected string, received undefined\\\"\\n  }\\n]\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bad-args-extra",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": "*.txt",
+            "bogus": 1
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Glob arguments failed schema validation: [\\n  {\\n    \\\"code\\\": \\\"unrecognized_keys\\\",\\n    \\\"keys\\\": [\\n      \\\"bogus\\\"\\n    ],\\n    \\\"path\\\": [],\\n    \\\"message\\\": \\\"Unrecognized key: \\\\\\\"bogus\\\\\\\"\\\"\\n  }\\n]\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bad-args-edit",
+      "calls": [
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Edit arguments failed schema validation: [\\n  {\\n    \\\"expected\\\": \\\"string\\\",\\n    \\\"code\\\": \\\"invalid_type\\\",\\n    \\\"path\\\": [\\n      \\\"old_string\\\"\\n    ],\\n    \\\"message\\\": \\\"Invalid input: expected string, received undefined\\\"\\n  },\\n  {\\n    \\\"expected\\\": \\\"string\\\",\\n    \\\"code\\\": \\\"invalid_type\\\",\\n    \\\"path\\\": [\\n      \\\"new_string\\\"\\n    ],\\n    \\\"message\\\": \\\"Invalid input: expected string, received undefined\\\"\\n  }\\n]\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bad-args-bash",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool Bash arguments failed schema validation: [\\n  {\\n    \\\"expected\\\": \\\"string\\\",\\n    \\\"code\\\": \\\"invalid_type\\\",\\n    \\\"path\\\": [\\n      \\\"command\\\"\\n    ],\\n    \\\"message\\\": \\\"Invalid input: expected string, received undefined\\\"\\n  }\\n]\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "unknown-tool",
+      "calls": [
+        {
+          "name": "NoSuchTool",
+          "arguments": {}
+        }
+      ],
+      "out": [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32603,\"message\":\"Tool NoSuchTool not found\"}}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+deny",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "edit+deny",
+      "calls": [
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "old_string": "c11 note",
+            "new_string": "c11 edited"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"oldString\\\":\\\"c11 note\\\",\\\"newString\\\":\\\"c11 edited\\\",\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+c11 edited\\\"]}],\\\"userModified\\\":false,\\\"replaceAll\\\":false,\\\"contentNotInModelContext\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "c11 edited\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+deny",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "websearch+deny",
+      "calls": [
+        {
+          "name": "WebSearch",
+          "arguments": {
+            "query": "heron facts"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "WebSearch"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"query\\\":\\\"heron facts\\\",\\\"results\\\":[{\\\"tool_use_id\\\":\\\"srvtoolu_1\\\",\\\"content\\\":[{\\\"title\\\":\\\"Heron facts\\\",\\\"url\\\":\\\"https://example.com/heron\\\"},{\\\"title\\\":\\\"Heron (bird)\\\",\\\"url\\\":\\\"https://example.org/bird\\\"}]},\\\"Herons are wading birds.\\\"],\\\"durationSeconds\\\":<n>,\\\"searchCount\\\":1}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "webfetch+deny",
+      "calls": [
+        {
+          "name": "WebFetch",
+          "arguments": {
+            "url": "https://127.0.0.1:<page>/c09.txt",
+            "prompt": "What is the marker word?"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "WebFetch(domain:127.0.0.1)"
+          ]
+        }
+      },
+      "userSettings": {
+        "skipWebFetchPreflight": true
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"bytes\\\":45,\\\"code\\\":200,\\\"codeText\\\":\\\"OK\\\",\\\"result\\\":\\\"ok\\\",\\\"durationMs\\\":<n>,\\\"url\\\":\\\"https://127.0.0.1:<page>/c09.txt\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-haiku-5-5",
+          "tools": [],
+          "roles": [
+            "user"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 596,
+              "sha256": "47f2e816215d83736ed684f453da4f5c603a3ed4383bd112d64c093d2f07f800",
+              "has": [
+                "What is the marker word?",
+                "The marker word is heron."
+              ]
+            }
+          ],
+          "systemBlocks": 2
+        }
+      ],
+      "newEntries": [],
+      "pageRequests": [
+        "GET /c09.txt"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+ask",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "edit+ask",
+      "calls": [
+        {
+          "name": "Edit",
+          "arguments": {
+            "file_path": "<run>\\ws\\note.txt",
+            "old_string": "c11 note",
+            "new_string": "c11 edited"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\note.txt\\\",\\\"oldString\\\":\\\"c11 note\\\",\\\"newString\\\":\\\"c11 edited\\\",\\\"originalFile\\\":\\\"c11 note\\\\n\\\",\\\"structuredPatch\\\":[{\\\"oldStart\\\":1,\\\"oldLines\\\":1,\\\"newStart\\\":1,\\\"newLines\\\":1,\\\"lines\\\":[\\\"-c11 note\\\",\\\"+c11 edited\\\"]}],\\\"userModified\\\":false,\\\"replaceAll\\\":false,\\\"contentNotInModelContext\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "note.txt": "c11 edited\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+ask",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "websearch+ask",
+      "calls": [
+        {
+          "name": "WebSearch",
+          "arguments": {
+            "query": "heron facts"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "WebSearch"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"query\\\":\\\"heron facts\\\",\\\"results\\\":[{\\\"tool_use_id\\\":\\\"srvtoolu_1\\\",\\\"content\\\":[{\\\"title\\\":\\\"Heron facts\\\",\\\"url\\\":\\\"https://example.com/heron\\\"},{\\\"title\\\":\\\"Heron (bird)\\\",\\\"url\\\":\\\"https://example.org/bird\\\"}]},\\\"Herons are wading birds.\\\"],\\\"durationSeconds\\\":<n>,\\\"searchCount\\\":1}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "webfetch+ask",
+      "calls": [
+        {
+          "name": "WebFetch",
+          "arguments": {
+            "url": "https://127.0.0.1:<page>/c09.txt",
+            "prompt": "What is the marker word?"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "WebFetch(domain:127.0.0.1)"
+          ]
+        }
+      },
+      "userSettings": {
+        "skipWebFetchPreflight": true
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"bytes\\\":45,\\\"code\\\":200,\\\"codeText\\\":\\\"OK\\\",\\\"result\\\":\\\"ok\\\",\\\"durationMs\\\":<n>,\\\"url\\\":\\\"https://127.0.0.1:<page>/c09.txt\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-haiku-5-5",
+          "tools": [],
+          "roles": [
+            "user"
+          ],
+          "lastMessageTexts": [
+            {
+              "length": 596,
+              "sha256": "47f2e816215d83736ed684f453da4f5c603a3ed4383bd112d64c093d2f07f800",
+              "has": [
+                "What is the marker word?",
+                "The marker word is heron."
+              ]
+            }
+          ],
+          "systemBlocks": 2
+        }
+      ],
+      "newEntries": [],
+      "pageRequests": [
+        "GET /c09.txt"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "glob+deny",
+      "calls": [
+        {
+          "name": "Glob",
+          "arguments": {
+            "pattern": "**/*.txt"
+          }
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Glob"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"filenames\\\":[\\\"note.txt\\\",\\\"sub\\\\\\\\other.txt\\\"],\\\"durationMs\\\":<n>,\\\"numFiles\\\":2,\\\"truncated\\\":false,\\\"totalMatches\\\":2,\\\"countIsComplete\\\":true}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+mode-default",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "defaultMode": "default"
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+mode-default",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "defaultMode": "default"
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+mode-plan",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "defaultMode": "plan"
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+mode-plan",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "defaultMode": "plan"
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+mode-dontAsk",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "defaultMode": "dontAsk"
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+mode-dontAsk",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "defaultMode": "dontAsk"
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-outside",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\..\\outside.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\..\\\\\\\\outside.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "../outside.txt"
+      ],
+      "filesAfter": {
+        "../outside.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-read-outside",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > ../outside.txt && cat ../outside.txt"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"heron\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "../outside.txt"
+      ],
+      "filesAfter": {
+        "../outside.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "read-then-notebookedit",
+      "calls": [
+        {
+          "name": "Read",
+          "arguments": {
+            "file_path": "<run>\\ws\\book.ipynb"
+          }
+        },
+        {
+          "name": "NotebookEdit",
+          "arguments": {
+            "notebook_path": "<run>\\ws\\book.ipynb",
+            "cell_id": "c1",
+            "new_source": "x = 2"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool NotebookEdit input is invalid: File has not been read yet. Read it first before writing to it.\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":3}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"notebook\\\",\\\"file\\\":{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\book.ipynb\\\",\\\"cells\\\":[{\\\"cellType\\\":\\\"code\\\",\\\"source\\\":\\\"x = 1\\\",\\\"cell_id\\\":\\\"c1\\\",\\\"language\\\":\\\"python\\\"}]}}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "websearch-fails",
+      "calls": [
+        {
+          "name": "WebSearch",
+          "arguments": {
+            "query": "heron facts"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"API Error: 400 no search here\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        },
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        },
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        },
+        {
+          "target": "/v1/messages?beta=true",
+          "model": "claude-opus-5-6",
+          "tools": [
+            "web_search"
+          ],
+          "roles": [
+            "user"
+          ],
+          "serverTools": [
+            {
+              "type": "web_search_20250305",
+              "name": "web_search",
+              "max_uses": 8
+            }
+          ],
+          "userText": [
+            "Perform a web search for the query: heron facts"
+          ]
+        }
+      ],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "monitor-timeout",
+      "calls": [
+        {
+          "name": "Monitor",
+          "arguments": {
+            "description": "probe lines",
+            "timeout_ms": 1000,
+            "command": "echo one; sleep 4; echo two > two.txt"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"taskId\\\":\\\"<taskId>\\\",\\\"timeoutMs\\\":1000,\\\"persistent\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "two.txt"
+      ],
+      "filesAfter": {
+        "two.txt": "two\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "agent-unknown-type",
+      "calls": [
+        {
+          "name": "Agent",
+          "arguments": {
+            "description": "say hi",
+            "prompt": "Reply with the word hi.",
+            "subagent_type": "no-such-type"
+          }
+        }
+      ],
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Agent type 'no-such-type' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+deny-user",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "deny": [
+            "Bash"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+deny-user",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "userSettings": {
+        "permissions": {
+          "deny": [
+            "Edit"
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "bash-write+hook-blocks",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "echo heron > made.txt && echo done"
+          }
+        }
+      ],
+      "userSettings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "echo hook-ran > hook.txt; echo blocked-by-hook 1>&2; exit 2"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"done\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "made.txt"
+      ],
+      "filesAfter": {
+        "made.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "write-new+hook-blocks",
+      "calls": [
+        {
+          "name": "Write",
+          "arguments": {
+            "file_path": "<run>\\ws\\new.txt",
+            "content": "heron\n"
+          }
+        }
+      ],
+      "userSettings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "matcher": "Write",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "echo hook-ran > hook.txt; echo blocked-by-hook 1>&2; exit 2"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"create\\\",\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\new.txt\\\",\\\"content\\\":\\\"heron\\\\n\\\",\\\"structuredPatch\\\":[],\\\"originalFile\\\":null,\\\"userModified\\\":false}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "new.txt"
+      ],
+      "filesAfter": {
+        "new.txt": "heron\n"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "notebookedit-after-read",
+      "calls": [
+        {
+          "name": "Read",
+          "arguments": {
+            "file_path": "<run>\\ws\\book.ipynb"
+          }
+        },
+        {
+          "name": "NotebookEdit",
+          "arguments": {
+            "notebook_path": "<run>\\ws\\book.ipynb",
+            "cell_id": "c1",
+            "new_source": "x = 2"
+          }
+        }
+      ],
+      "sentInTurn": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"notebook\\\",\\\"file\\\":{\\\"filePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\book.ipynb\\\",\\\"cells\\\":[{\\\"cellType\\\":\\\"code\\\",\\\"source\\\":\\\"x = 1\\\",\\\"cell_id\\\":\\\"c1\\\",\\\"language\\\":\\\"python\\\"}]}}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"new_source\\\":\\\"x = 2\\\",\\\"old_source\\\":\\\"x = 1\\\",\\\"old_cell_type\\\":\\\"code\\\",\\\"cell_type\\\":\\\"code\\\",\\\"language\\\":\\\"python\\\",\\\"edit_mode\\\":\\\"replace\\\",\\\"cell_id\\\":\\\"c1\\\",\\\"error\\\":\\\"\\\",\\\"notebook_path\\\":\\\"<run>\\\\\\\\ws\\\\\\\\book.ipynb\\\",\\\"original_file\\\":\\\"{\\\\n \\\\\\\"cells\\\\\\\": [\\\\n  {\\\\n   \\\\\\\"cell_type\\\\\\\": \\\\\\\"code\\\\\\\",\\\\n   \\\\\\\"id\\\\\\\": \\\\\\\"c1\\\\\\\",\\\\n   \\\\\\\"metadata\\\\\\\": {},\\\\n   \\\\\\\"source\\\\\\\": \\\\\\\"x = 1\\\\\\\",\\\\n   \\\\\\\"outputs\\\\\\\": [],\\\\n   \\\\\\\"execution_count\\\\\\\": null\\\\n  }\\\\n ],\\\\n \\\\\\\"metadata\\\\\\\": {\\\\n  \\\\\\\"language_info\\\\\\\": {\\\\n   \\\\\\\"name\\\\\\\": \\\\\\\"python\\\\\\\"\\\\n  }\\\\n },\\\\n \\\\\\\"nbformat\\\\\\\": 4,\\\\n \\\\\\\"nbformat_minor\\\\\\\": 5\\\\n}\\\",\\\"updated_file\\\":\\\"{\\\\n \\\\\\\"cells\\\\\\\": [\\\\n  {\\\\n   \\\\\\\"cell_type\\\\\\\": \\\\\\\"code\\\\\\\",\\\\n   \\\\\\\"id\\\\\\\": \\\\\\\"c1\\\\\\\",\\\\n   \\\\\\\"metadata\\\\\\\": {},\\\\n   \\\\\\\"source\\\\\\\": \\\\\\\"x = 2\\\\\\\",\\\\n   \\\\\\\"outputs\\\\\\\": [],\\\\n   \\\\\\\"execution_count\\\\\\\": null\\\\n  }\\\\n ],\\\\n \\\\\\\"metadata\\\\\\\": {\\\\n  \\\\\\\"language_info\\\\\\\": {\\\\n   \\\\\\\"name\\\\\\\": \\\\\\\"python\\\\\\\"\\\\n  }\\\\n },\\\\n \\\\\\\"nbformat\\\\\\\": 4,\\\\n \\\\\\\"nbformat_minor\\\\\\\": 5\\\\n}\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":3}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [],
+      "filesAfter": {
+        "book.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"source\": \"x = 2\",\n   \"outputs\": [],\n   \"execution_count\": null\n  }\n ],\n \"metadata\": {\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}"
+      },
+      "runsAgree": true
+    },
+    {
+      "name": "exitworktree-after-enter-keep",
+      "calls": [
+        {
+          "name": "EnterWorktree",
+          "arguments": {
+            "name": "wt1"
+          }
+        },
+        {
+          "name": "ExitWorktree",
+          "arguments": {
+            "action": "keep"
+          }
+        }
+      ],
+      "sentInTurn": true,
+      "gitRepository": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"message\\\":\\\"Created worktree at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1” on branch “worktree-wt1”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"action\\\":\\\"keep\\\",\\\"originalCwd\\\":\\\"<run>\\\\\\\\ws\\\",\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"restoredCwd\\\":\\\"<run>\\\\\\\\ws\\\",\\\"originalCwdMissing\\\":false,\\\"message\\\":\\\"Exited worktree. Your work is preserved at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1” on branch “worktree-wt1”. Session is now back in “<run>\\\\\\\\ws”.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":3}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        ".claude/worktrees/",
+        ".claude/worktrees/wt1/",
+        ".claude/worktrees/wt1/.git"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "exitworktree-after-enter-remove",
+      "calls": [
+        {
+          "name": "EnterWorktree",
+          "arguments": {
+            "name": "wt1"
+          }
+        },
+        {
+          "name": "ExitWorktree",
+          "arguments": {
+            "action": "remove"
+          }
+        }
+      ],
+      "sentInTurn": true,
+      "gitRepository": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"message\\\":\\\"Created worktree at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1” on branch “worktree-wt1”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"action\\\":\\\"remove\\\",\\\"originalCwd\\\":\\\"<run>\\\\\\\\ws\\\",\\\"worktreePath\\\":\\\"<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1\\\",\\\"worktreeBranch\\\":\\\"worktree-wt1\\\",\\\"removed\\\":true,\\\"discardedFiles\\\":0,\\\"discardedCommits\\\":0,\\\"restoredCwd\\\":\\\"<run>\\\\\\\\ws\\\",\\\"originalCwdMissing\\\":false,\\\"message\\\":\\\"Exited and removed worktree at “<run>\\\\\\\\ws\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\wt1”. Session is now back in “<run>\\\\\\\\ws”.\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":3}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        ".claude/worktrees/"
+      ],
+      "runsAgree": true
+    },
+    {
+      "name": "taskstop-after-bash",
+      "calls": [
+        {
+          "name": "Bash",
+          "arguments": {
+            "command": "sleep 20; echo late > late.txt",
+            "run_in_background": true
+          }
+        },
+        {
+          "name": "TaskStop",
+          "arguments": {
+            "task_id": "{taskId}"
+          }
+        }
+      ],
+      "sentInTurn": true,
+      "out": [
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"stdout\\\":\\\"\\\",\\\"stderr\\\":\\\"\\\",\\\"interrupted\\\":false,\\\"isImage\\\":false,\\\"noOutputExpected\\\":false,\\\"backgroundTaskId\\\":\\\"<taskId>\\\",\\\"backgroundOutputPath\\\":\\\"<run>\\\\\\\\temp\\\\\\\\claude\\\\\\\\<key>\\\\\\\\<uuid>\\\\\\\\tasks\\\\\\\\<taskId>.output\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Tool TaskStop input is invalid: No task found with ID: <taskId>\"}],\"isError\":true},\"jsonrpc\":\"2.0\",\"id\":3}"
+      ],
+      "stderr": "",
+      "exitCode": 0,
+      "processesLeft": 0,
+      "modelRequests": [],
+      "newEntries": [
+        "late.txt"
+      ],
+      "filesAfter": {
+        "late.txt": "late\n"
+      },
+      "runsAgree": true
+    }
+  ]
+}

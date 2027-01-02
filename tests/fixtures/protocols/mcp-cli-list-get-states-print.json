@@ -1,0 +1,2173 @@
+{
+  "case": "mcp-cli-list-get-states-print",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "stdin, stdout and stderr piped, the process in a hidden console of its own; screen cases in ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f11/driver/f11_26_cases.py",
+    "fixtureFile": "stock/cap-s1-f11/driver/f11_26_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "one fresh run folder per case: profile, workspace and temp inside it, no file of an instruction or profile in any ancestor",
+    "environment built from scratch: dummy key, ANTHROPIC_BASE_URL at a scripted mock on 127.0.0.1, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "the profile's .claude.json trusts the workspace; no settings file and no rule unless a case states one",
+    "every run ended with no process left and no connection to a host other than loopback",
+    "each case is one process with stdin closed; servers are seeded straight into the profile's .claude.json (user and local scope) and .mcp.json (project scope)"
+  ],
+  "summary": [
+    "list prints 'Checking MCP server health…', an empty line, then one line per server: user, then project, then local scope, each in file order. With no server it prints the 'No MCP servers configured' line only.",
+    "A .mcp.json server that nothing approves shows '⏸ Pending approval (run `claude` here and approve when asked)' in list and get, and is neither contacted nor started, in a trusted and an untrusted folder.",
+    "States: '√ Connected', '! Needs authentication', '× Failed to connect — <issue>' (get puts the issue on an 'Issue:' line). A stdio server that exits or cannot start reads 'CONNECTION_CLOSED: Connection closed'.",
+    "get of an unknown name exits 1: a close name (case matters) gives Did you mean; else the configured names sorted by code unit, at most 8, then '(and N more …)'. Waiting .mcp.json servers add a note.",
+    "Against 2.1.337: the pending text changed, and get of a stdio server with an empty env prints no Environment block. The connected and ECONNREFUSED lines and the requests to a peer are the same."
+  ],
+  "coverage": {
+    "recorded": [
+      "pending .mcp.json servers",
+      "401 with and without OAuth metadata and with a configured header",
+      "a stdio server that exits, does not exist or hangs",
+      "HTTP 403, 404 and 500",
+      "close names",
+      "8, 9 and 10 configured names",
+      "the server set of the two 2.1.337 list fixtures"
+    ],
+    "notRecorded": [
+      "disabled, rejected and not-checked states, the diagnostics section, a JSON option (ticket 59)",
+      "a server that managed policy withholds (ticket 29), ws servers (ticket 9), plugin and connector servers",
+      "an add or remove step (the older fixtures hold them)",
+      "one run per case"
+    ]
+  },
+  "normalizations": [
+    "<peer> is the port of tools/mcp-peer --listen, <auth> of the same with --auth, <status> of a server that answers every request with the status in its first path segment (401 with 'WWW-Authenticate: Bearer'), <down> a port nothing listens on. <python>, <driver> (the probe stdio server srv.py) and <run> stand for paths.",
+    "peerRequests is sorted; legacy session numbers are <n>. The sse 401 issue text of states-* comes from the resource that mcp-peer's metadata names, which does not match an sse address."
+  ],
+  "cases": [
+    {
+      "name": "empty-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {},
+      "stdout": "No MCP servers configured. Use `claude mcp add` to add a server.\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "name": "empty-get",
+      "argv": [
+        "mcp",
+        "get",
+        "nope"
+      ],
+      "servers": {},
+      "stdout": "",
+      "stderr": "No MCP server named \"nope\". Run `claude mcp add` to add one.\n",
+      "exitCode": 1
+    },
+    {
+      "name": "old-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "Checking MCP server health…\n\npeer-user: http://127.0.0.1:<peer>/mcp (HTTP) - √ Connected\npeer-sse-user: http://127.0.0.1:<peer>/sse (SSE) - √ Connected\npeer-sse: http://127.0.0.1:<peer>/sse (SSE) - ⏸ Pending approval (run `claude` here and approve when asked)\npeer-http: http://127.0.0.1:<peer>/mcp (HTTP) - √ Connected\npeer-down: http://127.0.0.1:<down>/mcp (HTTP) - × Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?\npeer-bad: not a url (HTTP) - × Failed to connect — 'url' is not a valid URL. Update the server's config and reconnect.\nprobe2: <python> -I <driver>/srv.py probe2.jsonl - √ Connected\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /mcp",
+        "GET /mcp",
+        "GET /sse",
+        "POST /mcp initialize",
+        "POST /mcp initialize",
+        "POST /mcp notifications/initialized",
+        "POST /mcp notifications/initialized",
+        "POST /mcp server/discover",
+        "POST /mcp server/discover",
+        "POST /mcp tools/list",
+        "POST /mcp tools/list",
+        "POST /messages?sessionId=legacy-<n> initialize",
+        "POST /messages?sessionId=legacy-<n> notifications/initialized",
+        "POST /messages?sessionId=legacy-<n> tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": [
+        "probe2"
+      ]
+    },
+    {
+      "name": "old-get-peer-user",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-user"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "peer-user:\n  Scope: User config (available in all your projects)\n  Status: √ Connected\n  Type: http\n  URL: http://127.0.0.1:<peer>/mcp\n  Headers:\n    X-Test: one\n\nTo remove this server, run: claude mcp remove peer-user -s user\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /mcp",
+        "POST /mcp initialize",
+        "POST /mcp notifications/initialized",
+        "POST /mcp server/discover",
+        "POST /mcp tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "old-get-peer-sse-user",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-sse-user"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "peer-sse-user:\n  Scope: User config (available in all your projects)\n  Status: √ Connected\n  Type: sse\n  URL: http://127.0.0.1:<peer>/sse\n\nTo remove this server, run: claude mcp remove peer-sse-user -s user\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /sse",
+        "POST /messages?sessionId=legacy-<n> initialize",
+        "POST /messages?sessionId=legacy-<n> notifications/initialized",
+        "POST /messages?sessionId=legacy-<n> tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "old-get-peer-http",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-http"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "peer-http:\n  Scope: Local config (private to you in this project)\n  Status: √ Connected\n  Type: http\n  URL: http://127.0.0.1:<peer>/mcp\n\nTo remove this server, run: claude mcp remove peer-http -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /mcp",
+        "POST /mcp initialize",
+        "POST /mcp notifications/initialized",
+        "POST /mcp server/discover",
+        "POST /mcp tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "old-get-peer-down",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-down"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "peer-down:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n  Type: http\n  URL: http://127.0.0.1:<down>/mcp\n\nTo remove this server, run: claude mcp remove peer-down -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "old-get-peer-bad",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-bad"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "peer-bad:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: 'url' is not a valid URL. Update the server's config and reconnect.\n  Type: http\n  URL: not a url\n\nTo remove this server, run: claude mcp remove peer-bad -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "old-get-probe2",
+      "argv": [
+        "mcp",
+        "get",
+        "probe2"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "probe2:\n  Scope: Local config (private to you in this project)\n  Status: √ Connected\n  Type: stdio\n  Command: <python>\n  Args: -I <driver>/srv.py probe2.jsonl\n\nTo remove this server, run: claude mcp remove probe2 -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": [
+        "probe2"
+      ]
+    },
+    {
+      "name": "old-get-peer-sse",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-sse"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "peer-sse:\n  Scope: Project config (shared via .mcp.json)\n  Status: ⏸ Pending approval (run `claude` here and approve when asked)\n  Type: sse\n  URL: http://127.0.0.1:<peer>/sse\n\nTo remove this server, run: claude mcp remove peer-sse -s project\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "old-get-nope",
+      "argv": [
+        "mcp",
+        "get",
+        "nope"
+      ],
+      "servers": {
+        "user": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        },
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          },
+          "probe2": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "probe2.jsonl"
+            ],
+            "env": {}
+          }
+        },
+        "project": {
+          "peer-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<peer>/sse"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nope\". Configured servers: peer-bad, peer-down, peer-http, peer-sse-user, peer-user, probe2 (.mcp.json servers are awaiting approval — run `claude` in this directory to review them.)\n",
+      "exitCode": 1,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "Checking MCP server health…\n\npend-stdio: <python> -I <driver>/srv.py pend-stdio.jsonl - ⏸ Pending approval (run `claude` here and approve when asked)\npend-http: http://127.0.0.1:<peer>/mcp (HTTP) - ⏸ Pending approval (run `claude` here and approve when asked)\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-list-beside",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "user": {
+          "ok-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        },
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "Checking MCP server health…\n\nok-user: http://127.0.0.1:<peer>/mcp (HTTP) - √ Connected\npend-stdio: <python> -I <driver>/srv.py pend-stdio.jsonl - ⏸ Pending approval (run `claude` here and approve when asked)\npend-http: http://127.0.0.1:<peer>/mcp (HTTP) - ⏸ Pending approval (run `claude` here and approve when asked)\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /mcp",
+        "POST /mcp initialize",
+        "POST /mcp notifications/initialized",
+        "POST /mcp server/discover",
+        "POST /mcp tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-get-stdio",
+      "argv": [
+        "mcp",
+        "get",
+        "pend-stdio"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "pend-stdio:\n  Scope: Project config (shared via .mcp.json)\n  Status: ⏸ Pending approval (run `claude` here and approve when asked)\n  Type: stdio\n  Command: <python>\n  Args: -I <driver>/srv.py pend-stdio.jsonl\n\nTo remove this server, run: claude mcp remove pend-stdio -s project\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-get-http",
+      "argv": [
+        "mcp",
+        "get",
+        "pend-http"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "pend-http:\n  Scope: Project config (shared via .mcp.json)\n  Status: ⏸ Pending approval (run `claude` here and approve when asked)\n  Type: http\n  URL: http://127.0.0.1:<peer>/mcp\n\nTo remove this server, run: claude mcp remove pend-http -s project\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-get-missing",
+      "argv": [
+        "mcp",
+        "get",
+        "nope"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nope\". .mcp.json servers are awaiting approval — run `claude` in this directory to review them.\n",
+      "exitCode": 1,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-get-close",
+      "argv": [
+        "mcp",
+        "get",
+        "pend-stdi"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"pend-stdi\". .mcp.json servers are awaiting approval — run `claude` in this directory to review them.\n",
+      "exitCode": 1,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-get-missing-beside",
+      "argv": [
+        "mcp",
+        "get",
+        "nope"
+      ],
+      "servers": {
+        "user": {
+          "ok-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        },
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nope\". Configured servers: ok-user (.mcp.json servers are awaiting approval — run `claude` in this directory to review them.)\n",
+      "exitCode": 1,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "pending-get-close-beside",
+      "argv": [
+        "mcp",
+        "get",
+        "ok-usr"
+      ],
+      "servers": {
+        "user": {
+          "ok-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        },
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"ok-usr\". Did you mean \"ok-user\"? Run `claude mcp list` to see all. (.mcp.json servers are awaiting approval — run `claude` in this directory to review them.)\n",
+      "exitCode": 1,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "untrusted-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "user": {
+          "ok-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        },
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "workspaceTrusted": false,
+      "stdout": "Checking MCP server health…\n\nok-user: http://127.0.0.1:<peer>/mcp (HTTP) - √ Connected\npend-stdio: <python> -I <driver>/srv.py pend-stdio.jsonl - ⏸ Pending approval (run `claude` here and approve when asked)\npend-http: http://127.0.0.1:<peer>/mcp (HTTP) - ⏸ Pending approval (run `claude` here and approve when asked)\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /mcp",
+        "POST /mcp initialize",
+        "POST /mcp notifications/initialized",
+        "POST /mcp server/discover",
+        "POST /mcp tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "untrusted-get",
+      "argv": [
+        "mcp",
+        "get",
+        "pend-http"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "workspaceTrusted": false,
+      "stdout": "pend-http:\n  Scope: Project config (shared via .mcp.json)\n  Status: ⏸ Pending approval (run `claude` here and approve when asked)\n  Type: http\n  URL: http://127.0.0.1:<peer>/mcp\n\nTo remove this server, run: claude mcp remove pend-http -s project\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "approved-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "project": {
+          "pend-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "pend-stdio.jsonl"
+            ],
+            "env": {}
+          },
+          "pend-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<peer>/mcp"
+          }
+        }
+      },
+      "localSettings": {
+        "enabledMcpjsonServers": [
+          "pend-stdio",
+          "pend-http"
+        ]
+      },
+      "stdout": "Checking MCP server health…\n\npend-stdio: <python> -I <driver>/srv.py pend-stdio.jsonl - √ Connected\npend-http: http://127.0.0.1:<peer>/mcp (HTTP) - √ Connected\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /mcp",
+        "POST /mcp initialize",
+        "POST /mcp notifications/initialized",
+        "POST /mcp server/discover",
+        "POST /mcp tools/list"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": [
+        "pend-stdio"
+      ]
+    },
+    {
+      "name": "states-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "Checking MCP server health…\n\nauth-http: http://127.0.0.1:<auth>/mcp (HTTP) - ! Needs authentication\nauth-sse: http://127.0.0.1:<auth>/sse (SSE) - × Failed to connect — Protected resource http://127.0.0.1:<auth>/mcp does not match expected http://127.0.0.1:<auth> (or origin)\nauth-header: http://127.0.0.1:<auth>/mcp (HTTP) - × Failed to connect — Server rejected the configured Authorization header (HTTP 401). Check that the token is valid for this MCP endpoint — OAuth fallback is disabled when headers.Authorization is set. Error detail: {\"error\":\"invalid_token\",\"error_description\":\"Missing or invalid access token\"}\nexit-stdio: <python> -I -c raise SystemExit(3) - × Failed to connect — CONNECTION_CLOSED: Connection closed\nnoisy-exit: <python> -I -c import sys;sys.stderr.write('boom');raise SystemExit(1) - × Failed to connect — CONNECTION_CLOSED: Connection closed\nno-command: no-such-program-358 - × Failed to connect — CONNECTION_CLOSED: Connection closed\nspaced: <python> -I <driver>/srv.py spaced.jsonl - √ Connected\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /.well-known/oauth-authorization-server",
+        "GET /.well-known/oauth-authorization-server",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "GET /sse",
+        "POST /mcp initialize",
+        "POST /mcp server/discover",
+        "POST /mcp server/discover"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": [
+        "spaced"
+      ]
+    },
+    {
+      "name": "states-get-auth-http",
+      "argv": [
+        "mcp",
+        "get",
+        "auth-http"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "auth-http:\n  Scope: Local config (private to you in this project)\n  Status: ! Needs authentication\n  Type: http\n  URL: http://127.0.0.1:<auth>/mcp\n\nTo remove this server, run: claude mcp remove auth-http -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /.well-known/oauth-authorization-server",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "POST /mcp server/discover"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "states-get-auth-sse",
+      "argv": [
+        "mcp",
+        "get",
+        "auth-sse"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "auth-sse:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: Protected resource http://127.0.0.1:<auth>/mcp does not match expected http://127.0.0.1:<auth> (or origin)\n  Type: sse\n  URL: http://127.0.0.1:<auth>/sse\n\nTo remove this server, run: claude mcp remove auth-sse -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "GET /.well-known/oauth-authorization-server",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "GET /sse"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "states-get-auth-header",
+      "argv": [
+        "mcp",
+        "get",
+        "auth-header"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "auth-header:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: Server rejected the configured Authorization header (HTTP 401). Check that the token is valid for this MCP endpoint — OAuth fallback is disabled when headers.Authorization is set. Error detail: {\"error\":\"invalid_token\",\"error_description\":\"Missing or invalid access token\"}\n  Type: http\n  URL: http://127.0.0.1:<auth>/mcp\n  Headers:\n    Authorization: [REDACTED]\n\nTo remove this server, run: claude mcp remove auth-header -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [
+        "POST /mcp initialize",
+        "POST /mcp server/discover"
+      ],
+      "peerUserAgent": [
+        "claude-code/2.1.358 (sdk-cli)"
+      ],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "states-get-exit-stdio",
+      "argv": [
+        "mcp",
+        "get",
+        "exit-stdio"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "exit-stdio:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: CONNECTION_CLOSED: Connection closed\n  Type: stdio\n  Command: <python>\n  Args: -I -c raise SystemExit(3)\n\nTo remove this server, run: claude mcp remove exit-stdio -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "states-get-noisy-exit",
+      "argv": [
+        "mcp",
+        "get",
+        "noisy-exit"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "noisy-exit:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: CONNECTION_CLOSED: Connection closed\n  Type: stdio\n  Command: <python>\n  Args: -I -c import sys;sys.stderr.write('boom');raise SystemExit(1)\n\nTo remove this server, run: claude mcp remove noisy-exit -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "states-get-no-command",
+      "argv": [
+        "mcp",
+        "get",
+        "no-command"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "no-command:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: CONNECTION_CLOSED: Connection closed\n  Type: stdio\n  Command: no-such-program-358\n\nTo remove this server, run: claude mcp remove no-command -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": []
+    },
+    {
+      "name": "states-get-spaced",
+      "argv": [
+        "mcp",
+        "get",
+        "spaced"
+      ],
+      "servers": {
+        "local": {
+          "auth-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp"
+          },
+          "auth-sse": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<auth>/sse"
+          },
+          "auth-header": {
+            "type": "http",
+            "url": "http://127.0.0.1:<auth>/mcp",
+            "headers": {
+              "Authorization": "Bearer wrong"
+            }
+          },
+          "exit-stdio": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "env": {}
+          },
+          "noisy-exit": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import sys;sys.stderr.write('boom');raise SystemExit(1)"
+            ],
+            "env": {}
+          },
+          "no-command": {
+            "type": "stdio",
+            "command": "no-such-program-358",
+            "args": [],
+            "env": {}
+          },
+          "spaced": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "<driver>/srv.py",
+              "spaced.jsonl"
+            ],
+            "env": {
+              "PV_A": "1",
+              "PV_TOKEN": "value two"
+            }
+          }
+        }
+      },
+      "stdout": "spaced:\n  Scope: Local config (private to you in this project)\n  Status: √ Connected\n  Type: stdio\n  Command: <python>\n  Args: -I <driver>/srv.py spaced.jsonl\n  Environment:\n    PV_A=1\n    PV_TOKEN=[REDACTED]\n\nTo remove this server, run: claude mcp remove spaced -s local\n",
+      "stderr": "",
+      "exitCode": 0,
+      "peerRequests": [],
+      "stdioServersStarted": [
+        "spaced"
+      ]
+    },
+    {
+      "name": "codes-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "local": {
+          "http-401": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/401/mcp"
+          },
+          "sse-401": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/401/sse"
+          },
+          "http-403": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/403/mcp"
+          },
+          "sse-403": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/403/sse"
+          },
+          "http-404": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/404/mcp"
+          },
+          "sse-404": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/404/sse"
+          },
+          "http-500": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/500/mcp"
+          },
+          "sse-500": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/500/sse"
+          }
+        }
+      },
+      "stdout": "Checking MCP server health…\n\nhttp-401: http://127.0.0.1:<status>/401/mcp (HTTP) - × Failed to connect — Dynamic Client Registration rejected (HTTP 404): status 404\nsse-401: http://127.0.0.1:<status>/401/sse (SSE) - × Failed to connect — Dynamic Client Registration rejected (HTTP 404): status 404\nhttp-403: http://127.0.0.1:<status>/403/mcp (HTTP) - ! Needs authentication\nsse-403: http://127.0.0.1:<status>/403/sse (SSE) - ! Needs authentication\nhttp-404: http://127.0.0.1:<status>/404/mcp (HTTP) - × Failed to connect — MCP endpoint not found at http://127.0.0.1:<status>. Check the URL in your MCP config.\nsse-404: http://127.0.0.1:<status>/404/sse (SSE) - × Failed to connect — HTTP 404: SSE error: Non-200 status code (404)\nhttp-500: http://127.0.0.1:<status>/500/mcp (HTTP) - × Failed to connect — HTTP 500: Error POSTing to endpoint: status 500\nsse-500: http://127.0.0.1:<status>/500/sse (SSE) - × Failed to connect — HTTP 500: SSE error: Non-200 status code (500)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "name": "codes-get-sse-401",
+      "argv": [
+        "mcp",
+        "get",
+        "sse-401"
+      ],
+      "servers": {
+        "local": {
+          "http-401": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/401/mcp"
+          },
+          "sse-401": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/401/sse"
+          },
+          "http-403": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/403/mcp"
+          },
+          "sse-403": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/403/sse"
+          },
+          "http-404": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/404/mcp"
+          },
+          "sse-404": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/404/sse"
+          },
+          "http-500": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/500/mcp"
+          },
+          "sse-500": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/500/sse"
+          }
+        }
+      },
+      "stdout": "sse-401:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: Dynamic Client Registration rejected (HTTP 404): status 404\n  Type: sse\n  URL: http://127.0.0.1:<status>/401/sse\n\nTo remove this server, run: claude mcp remove sse-401 -s local\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "name": "codes-get-http-500",
+      "argv": [
+        "mcp",
+        "get",
+        "http-500"
+      ],
+      "servers": {
+        "local": {
+          "http-401": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/401/mcp"
+          },
+          "sse-401": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/401/sse"
+          },
+          "http-403": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/403/mcp"
+          },
+          "sse-403": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/403/sse"
+          },
+          "http-404": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/404/mcp"
+          },
+          "sse-404": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/404/sse"
+          },
+          "http-500": {
+            "type": "http",
+            "url": "http://127.0.0.1:<status>/500/mcp"
+          },
+          "sse-500": {
+            "type": "sse",
+            "url": "http://127.0.0.1:<status>/500/sse"
+          }
+        }
+      },
+      "stdout": "http-500:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: HTTP 500: Error POSTing to endpoint: status 500\n  Type: http\n  URL: http://127.0.0.1:<status>/500/mcp\n\nTo remove this server, run: claude mcp remove http-500 -s local\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "name": "hang-get",
+      "argv": [
+        "mcp",
+        "get",
+        "hang"
+      ],
+      "servers": {
+        "local": {
+          "hang": {
+            "type": "stdio",
+            "command": "<python>",
+            "args": [
+              "-I",
+              "-c",
+              "import time;time.sleep(20)"
+            ],
+            "env": {}
+          }
+        }
+      },
+      "addedEnv": {
+        "MCP_TIMEOUT": "2000"
+      },
+      "stdout": "hang:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: MCP server \"hang\" connection timed out after 2000ms\n  Type: stdio\n  Command: <python>\n  Args: -I -c import time;time.sleep(20)\n\nTo remove this server, run: claude mcp remove hang -s local\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "name": "near-1",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-htp"
+      ],
+      "servers": {
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "other": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"peer-htp\". Did you mean \"peer-http\"? Run `claude mcp list` to see all.\n",
+      "exitCode": 1
+    },
+    {
+      "name": "near-2",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-ht"
+      ],
+      "servers": {
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "other": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"peer-ht\". Did you mean \"peer-http\"? Run `claude mcp list` to see all.\n",
+      "exitCode": 1
+    },
+    {
+      "name": "near-3",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-h"
+      ],
+      "servers": {
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "other": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"peer-h\". Configured servers: other, peer-http\n",
+      "exitCode": 1
+    },
+    {
+      "name": "near-case",
+      "argv": [
+        "mcp",
+        "get",
+        "PEER-HTTP"
+      ],
+      "servers": {
+        "local": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "other": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"PEER-HTTP\". Configured servers: other, peer-http\n",
+      "exitCode": 1
+    },
+    {
+      "name": "near-two-candidates",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-c"
+      ],
+      "servers": {
+        "local": {
+          "peer-b": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "peer-a": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"peer-c\". Did you mean \"peer-a\"? Run `claude mcp list` to see all.\n",
+      "exitCode": 1
+    },
+    {
+      "name": "near-short",
+      "argv": [
+        "mcp",
+        "get",
+        "ab"
+      ],
+      "servers": {
+        "local": {
+          "zz": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"ab\". Did you mean \"zz\"? Run `claude mcp list` to see all.\n",
+      "exitCode": 1
+    },
+    {
+      "name": "names-8",
+      "argv": [
+        "mcp",
+        "get",
+        "nothing-like-it"
+      ],
+      "servers": {
+        "user": {
+          "srv-03": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-01": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-07": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-05": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-02": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-08": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-04": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-06": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nothing-like-it\". Configured servers: srv-01, srv-02, srv-03, srv-04, srv-05, srv-06, srv-07, srv-08\n",
+      "exitCode": 1
+    },
+    {
+      "name": "names-9",
+      "argv": [
+        "mcp",
+        "get",
+        "nothing-like-it"
+      ],
+      "servers": {
+        "user": {
+          "srv-09": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-03": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-01": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-07": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-05": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-02": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-08": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-04": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-06": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nothing-like-it\". Configured servers: srv-01, srv-02, srv-03, srv-04, srv-05, srv-06, srv-07, srv-08 (and 1 more — run `claude mcp list` to see all)\n",
+      "exitCode": 1
+    },
+    {
+      "name": "names-10",
+      "argv": [
+        "mcp",
+        "get",
+        "nothing-like-it"
+      ],
+      "servers": {
+        "user": {
+          "srv-09": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-03": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-01": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-07": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-05": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-02": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-08": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-04": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-06": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "srv-10": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nothing-like-it\". Configured servers: srv-01, srv-02, srv-03, srv-04, srv-05, srv-06, srv-07, srv-08 (and 2 more — run `claude mcp list` to see all)\n",
+      "exitCode": 1
+    },
+    {
+      "name": "names-order",
+      "argv": [
+        "mcp",
+        "get",
+        "nothing-like-it"
+      ],
+      "servers": {
+        "user": {
+          "b-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "Z-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        },
+        "local": {
+          "a-local": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "c-local": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "",
+      "stderr": "No MCP server named \"nothing-like-it\". Configured servers: Z-user, a-local, b-user, c-local\n",
+      "exitCode": 1
+    },
+    {
+      "name": "order-list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "servers": {
+        "user": {
+          "z-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "a-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        },
+        "local": {
+          "y-local": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "b-local": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        },
+        "project": {
+          "x-proj": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          },
+          "c-proj": {
+            "type": "http",
+            "url": "http://127.0.0.1:<down>/mcp"
+          }
+        }
+      },
+      "stdout": "Checking MCP server health…\n\nz-user: http://127.0.0.1:<down>/mcp (HTTP) - × Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?\na-user: http://127.0.0.1:<down>/mcp (HTTP) - × Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?\nx-proj: http://127.0.0.1:<down>/mcp (HTTP) - ⏸ Pending approval (run `claude` here and approve when asked)\nc-proj: http://127.0.0.1:<down>/mcp (HTTP) - ⏸ Pending approval (run `claude` here and approve when asked)\ny-local: http://127.0.0.1:<down>/mcp (HTTP) - × Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?\nb-local: http://127.0.0.1:<down>/mcp (HTTP) - × Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ]
+}
