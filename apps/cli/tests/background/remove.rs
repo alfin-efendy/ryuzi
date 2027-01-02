@@ -8,6 +8,7 @@
 use super::*;
 use ryuzi_engine::adapters::output::daemon::{self, Profile, Rm};
 use ryuzi_engine::domain::removal::{Consent, Removed};
+use std::time::SystemTime;
 
 #[path = "remove/settled.rs"]
 mod settled;
@@ -630,6 +631,41 @@ fn rm_keeps_unpushed_work_until_the_discard_it_offered() {
     assert_eq!(repo.branches(), ["* main"]);
     assert_eq!(repo.worktrees().len(), 3, "{:?}", repo.worktrees());
     assert!(!repo.probe.exists(&format!("jobs/{short}")));
+    service_gone(&repo.probe, service);
+    owned.end();
+}
+
+/// The lock of an ended Session stays on its worktree and names its process by an id that Windows
+/// gives to another one later. A process that can be the one it names keeps the worktree, and one
+/// that started after the lock was written does not (ADR 0087).
+#[test]
+fn rm_looks_past_a_lock_that_is_older_than_the_process_with_its_id() {
+    let repo = Repo::new();
+    let mut owned = Owned::new(&repo.probe);
+    let mock = repo.probe.mock();
+    let short = repo.stopped("work", &mock, &mut owned);
+    let service = service_of(&repo.probe);
+    let (ws, wt) = (&repo.probe.workspace, repo.worktree("work"));
+    let path = wt.to_string_lossy();
+    // The process of this test stands for the one that has the id now.
+    let pid = std::process::id();
+    let reason = format!("ryuzi session work (pid {pid})");
+    repo.git(ws, &["worktree", "unlock", &path]);
+    repo.git(ws, &["worktree", "lock", "--reason", &reason, &path]);
+    let live = repo.client(&["rm", &short], &mock);
+    assert_eq!(live.status.code(), Some(1), "{}", live.stderr);
+    let running = format!("still running (pid {pid})");
+    assert!(live.stdout.contains(&running), "{}", live.stdout);
+    assert!(wt.exists());
+
+    let lock = ws.join(".git").join("worktrees").join("work");
+    let lock = fs::File::options().write(true).open(lock.join("locked"));
+    let before = SystemTime::now() - Duration::from_secs(3600);
+    lock.unwrap().set_modified(before).unwrap();
+    let removed = format!("removed {short}\n  worktree: “{}”\n", wt.display());
+    printed_(&repo.client(&["rm", &short], &mock), 0, &removed);
+    assert!(!wt.exists());
+    assert_eq!(repo.branches(), ["* main"]);
     service_gone(&repo.probe, service);
     owned.end();
 }

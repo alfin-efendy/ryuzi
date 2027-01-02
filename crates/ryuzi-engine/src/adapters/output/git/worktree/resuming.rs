@@ -6,8 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{cleanup, Git, Refusal, Registration};
-use crate::adapters::output::{files, process};
+use super::{cleanup, owner_ended, Git, Refusal, Registration};
+use crate::adapters::output::files;
 use crate::domain::removal::lock_pid;
 use crate::domain::worktree::resuming::{self, Place, Start, Stay};
 use crate::domain::worktree::{self, Session};
@@ -104,7 +104,7 @@ impl Registration {
         };
         let folder = self.path.file_name().unwrap_or_default().to_string_lossy();
         let owner = lock_pid(reason).filter(|_| resuming::locks(&folder, reason));
-        !owner.is_some_and(|pid| pid == std::process::id() || process::gone(pid))
+        !owner.is_some_and(|pid| pid == std::process::id() || owner_ended(&self.path, pid))
     }
 }
 
@@ -299,7 +299,8 @@ mod tests {
     }
 
     /// Its own worktree is locked for the process that resumes the Session, where the one before
-    /// left its lock or none is there. Another running process keeps its own.
+    /// left its lock or none is there. Another running process keeps its own, unless it only has
+    /// the id of the one before.
     #[test]
     fn the_sessions_own_worktree_is_locked_for_the_process_that_resumes_it() {
         let bench = Bench::new("resumed-locked");
@@ -343,6 +344,13 @@ mod tests {
             assert!(super::super::remove(&session, true).is_err());
             assert!(path.join(".git").is_file());
         }
+        // A process that started after the lock was written only has the id of the ended one.
+        relock(&worktree::lock_reason("c12wt", other.id()));
+        let file = bench.root.join(".git").join("worktrees").join("c12wt");
+        let file = fs::File::options().write(true).open(file.join("locked"));
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        file.unwrap().set_modified(before).unwrap();
+        assert_eq!(resumed().lock.as_ref(), Some(&ours));
         other.kill().unwrap();
         other.wait().unwrap();
     }
