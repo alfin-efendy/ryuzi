@@ -46,7 +46,7 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-b
 flate2.workspace = true
 brotli-decompressor = "6.4.2"
 http = "1.6.0"
-htmd = "0.7.0"
+htmd = "0.8.1"
 # Bounded decoding for WebFetch responses with Content-Encoding: compress.
 oxiarc-lzw.workspace = true
 # QuickJS for workflow scripts (ADR 0088), at the version and with the features of the shell's
