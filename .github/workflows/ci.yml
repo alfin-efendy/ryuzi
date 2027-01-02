@@ -7,6 +7,10 @@
 # variable CI_ALL_SYSTEMS is `true`, or only the one that it names with `windows` or `macos`. For a
 # pull request from a fork of the public repository both run whenever linux-suite does.
 #
+# GitHub is short of macOS runners, so CI_ALL_SYSTEMS is not `true` yet. Until it is, a run on main
+# each day has macos-suite and no other job. It shows whether its jobs get runners. Remove the
+# schedule when the variable becomes `true`: each push to main runs the suite then.
+#
 # `classify` says for each other job whether it has to run. A new job needs an entry in the list
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
 # tools/ci/test/workflows.test.mjs fails when one of them is missing.
@@ -21,7 +25,8 @@
 # libraries: a cache is never written again under its key, so what was built with the older ones
 # stays in use until one of those files changes. GitHub removes the oldest caches above 10 GB, so
 # the jobs of windows-suite share one, and those of macos-suite too. A run of these two that is
-# started by hand also writes it. GitHub shows what a run on another branch wrote to that branch alone.
+# started by hand also writes it, and so does the daily run for macos-suite. GitHub shows what a run
+# on another branch wrote to that branch alone.
 name: CI
 
 on:
@@ -36,6 +41,8 @@ on:
         type: choice
         required: true
         options: [windows, macos, both]
+  schedule:
+    - cron: '17 3 * * *'
 
 permissions:
   contents: read

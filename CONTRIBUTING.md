@@ -96,6 +96,8 @@ gh workflow run ci.yml --ref <branch> -f systems=windows   # or macos, or both
 
 The run has only the chosen suites and "CI Gate". A macOS job that GitHub cancels after about 15 minutes, with "The job was not acquired by Runner", got no runner: start it again. Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
 
+Until `CI_ALL_SYSTEMS` is `true`, GitHub also runs the macOS suite on `main` every day at 03:17 UTC or later.
+
 Only the macOS suite compiles code for macOS alone (`cfg(target_os = "macos")`). A branch that changes such code needs a run with `systems=macos` when its pull request does not run that suite.
 
 ### The security checks

@@ -468,6 +468,10 @@ test('ci.yml starts on a push to main too', () => {
   assert.deepEqual(parse(read('ci')).on.push, { branches: ['main'] })
 })
 
+test('ci.yml starts every day too', () => {
+  assert.deepEqual(parse(read('ci')).on.schedule, [{ cron: '17 3 * * *' }])
+})
+
 test('ci.yml: classify has the history and names the commit to compare with', () => {
   const [checkout, step] = stepsOf('classify')
   assert.equal(checkout.with['fetch-depth'], '0')
@@ -570,7 +574,7 @@ for (const suite of Object.keys(suites)) {
     assert.equal(jobOf(suite).strategy['fail-fast'], 'false')
   })
 
-  for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'push', 'workflow_dispatch', 'schedule']) {
     test(`ci.yml: for the event ${event} each test program and each tool of ${suite} runs in exactly one of its jobs`, t => {
       const counts = counted(t, suite, event)
       for (const name of ['ryuzi-engine lib ryuzi_engine', 'ryuzi-engine doc ryuzi_engine', 'ryuzi bin ryuzi', 'ryuzi test print']) {
@@ -653,7 +657,7 @@ test('suite.mjs starts test.ps1 in PowerShell on Windows, and fails when it fail
 
 // What each job that builds keeps for the next run: the image and the files that its key names beside
 // those that every job reads. One part of the Windows suite and of the macOS suite keeps what all parts
-// of it read. A run by hand, which is the only one of those two before the variable is set, keeps it too.
+// of it read. A run by hand keeps it too, and so does the daily run of the macOS suite.
 const onPush = "github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'"
 const by = part => `github.event_name != 'pull_request' && matrix.part == '${part}' && steps.cache.outputs.cache-hit != 'true'`
 const built = {
