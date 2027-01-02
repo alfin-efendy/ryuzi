@@ -1,0 +1,1711 @@
+{
+  "case": "mention-ignore-rules",
+  "family": "F03",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-start/driver/f03_10_cases.py", "fixtureFile": "stock/cap-s1-start/driver/f03_10_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh profile, home, app data, temporary and working directory for each run; onboarding done, theme auto, the folder trusted; a dummy API key; no request is sent in any case",
+    "120x40, the fullscreen renderer, conhost through the probe harness; NO_COLOR=1; telemetry, nonessential traffic and updates off",
+    "a case with gitOnPath true has Git for Windows' cmd folder on PATH; GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and a logging GIT_SSH_COMMAND stub. Where gitRepository is true, the files not in untracked are committed",
+    "each query is typed, left 5 s, cleared with Ctrl+C and typed again; the rows are read after that and then while Down is pressed 15 times, because the list shows five rows",
+    "symlinks are made with the system's own symbolic links (the account may make them); <run>/outside lies beside the working folder <run>/ws and holds the link targets"
+  ],
+  "summary": "The list takes .ignore and .rgignore names out, from the repository root and the launch folder in a git repository and from every folder outside one; '!' brings a file back. respectGitignore false offers git-ignored files, and the settings win over the profile's state file. Every symlink is listed, wherever it leads. On submit, a symlink that leads to a likely secret outside the project is not attached and says so; a Read allow rule for the target attaches it; other outside targets are attached.",
+  "coverage": {
+    "recorded": [
+      "AC1: every case of the ticket, in a git repository and, where it applies, outside it",
+      "also: the setting in the project's and the local settings file, both precedence pairs, a junction, what a submitted mention of a symlink attaches (submit-*, far-*), and a folder under .claude/ that cannot be listed"
+    ],
+    "notRecorded": [
+      "the whole set of targets that count as a likely secret: far-git and far-names try 20 of them",
+      "a folder link to a secrets folder, and a system file as a target",
+      "a submodule inside a submodule, and the time after which the list is read again (ticket 15)"
+    ]
+  },
+  "normalizations": [
+    "the run folder is <run>; <probe> is the folder above all runs; //<run-posix> and /<probe> are these folders as a permission rule spells them (//<drive letter>/...)",
+    "attachedTargets names the link targets whose text reached the request; a target of a far-* case holds the name of the link that leads to it",
+    "rows are the file and folder rows of the list in its order, without the '+ ' that starts each; agent rows are only noted",
+    "the order of rows with the same score can differ from run to run outside a git repository, because the listing there runs in parallel; compare those lists as sets"
+  ],
+  "cases": {
+    "ignore-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": ["zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "queries": [
+        {"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-untracked.txt"]},
+        {
+          "typed": "@",
+          "rows": [
+            ".git\\",
+            ".gitignore",
+            ".ignore",
+            ".rgignore",
+            "zz-back.txt",
+            "zz-dot-loose.txt",
+            "zz-dot-tracked.txt",
+            "zz-forced.txt",
+            "zz-gitignored.txt",
+            "zz-plain.txt",
+            "zz-rg-loose.txt",
+            "zz-rg-tracked.txt",
+            "zz-untracked.txt",
+            "zzdir-dot\\"
+          ],
+          "agentRowsAfterThem": true
+        }
+      ]
+    },
+    "ignore-git-settings-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": ["zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "settings": {"profile/settings.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-gitignored.txt", "zz-untracked.txt"]}]
+    },
+    "ignore-git-state-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": ["zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "settings": {"profile/.claude.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-gitignored.txt", "zz-untracked.txt"]}]
+    },
+    "below-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws/mid/leaf",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "mid/.ignore",
+        "mid/.rgignore",
+        "mid/leaf/.ignore",
+        "mid/leaf/.rgignore",
+        "mid/leaf/deep/.ignore",
+        "mid/leaf/deep/.rgignore",
+        "mid/leaf/deep/zz-by-deep-dot.txt",
+        "mid/leaf/deep/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-deep-dot.txt",
+        "mid/leaf/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-leaf-dot.txt",
+        "mid/leaf/zz-by-leaf-rg.txt",
+        "mid/leaf/zz-by-mid-dot.txt",
+        "mid/leaf/zz-by-mid-rg.txt",
+        "mid/leaf/zz-by-root-dot.txt",
+        "mid/leaf/zz-by-root-rg.txt",
+        "mid/leaf/zz-git-root.txt",
+        "mid/leaf/zz-leaf-file.txt",
+        "zz-root-file.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-git-root.txt"],
+        ".ignore": ["zz-by-root-dot.txt"],
+        ".rgignore": ["zz-by-root-rg.txt"],
+        "mid/.ignore": ["zz-by-mid-dot.txt"],
+        "mid/.rgignore": ["zz-by-mid-rg.txt"],
+        "mid/leaf/.ignore": ["zz-by-leaf-dot.txt"],
+        "mid/leaf/.rgignore": ["zz-by-leaf-rg.txt"],
+        "mid/leaf/deep/.ignore": ["zz-by-deep-dot.txt"],
+        "mid/leaf/deep/.rgignore": ["zz-by-deep-rg.txt"]
+      },
+      "untracked": ["mid/leaf/zz-git-root.txt"],
+      "trackedLinks": [],
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            "zz-by-deep-dot.txt",
+            "zz-by-deep-rg.txt",
+            "zz-by-mid-dot.txt",
+            "zz-by-mid-rg.txt",
+            "zz-leaf-file.txt",
+            "deep\\zz-by-deep-dot.txt",
+            "deep\\zz-by-deep-rg.txt",
+            "..\\..\\zz-root-file.txt"
+          ]
+        }
+      ]
+    },
+    "below-git-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws/mid/leaf",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "mid/.ignore",
+        "mid/.rgignore",
+        "mid/leaf/.ignore",
+        "mid/leaf/.rgignore",
+        "mid/leaf/deep/.ignore",
+        "mid/leaf/deep/.rgignore",
+        "mid/leaf/deep/zz-by-deep-dot.txt",
+        "mid/leaf/deep/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-deep-dot.txt",
+        "mid/leaf/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-leaf-dot.txt",
+        "mid/leaf/zz-by-leaf-rg.txt",
+        "mid/leaf/zz-by-mid-dot.txt",
+        "mid/leaf/zz-by-mid-rg.txt",
+        "mid/leaf/zz-by-root-dot.txt",
+        "mid/leaf/zz-by-root-rg.txt",
+        "mid/leaf/zz-git-root.txt",
+        "mid/leaf/zz-leaf-file.txt",
+        "zz-root-file.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-git-root.txt"],
+        ".ignore": ["zz-by-root-dot.txt"],
+        ".rgignore": ["zz-by-root-rg.txt"],
+        "mid/.ignore": ["zz-by-mid-dot.txt"],
+        "mid/.rgignore": ["zz-by-mid-rg.txt"],
+        "mid/leaf/.ignore": ["zz-by-leaf-dot.txt"],
+        "mid/leaf/.rgignore": ["zz-by-leaf-rg.txt"],
+        "mid/leaf/deep/.ignore": ["zz-by-deep-dot.txt"],
+        "mid/leaf/deep/.rgignore": ["zz-by-deep-rg.txt"]
+      },
+      "untracked": ["mid/leaf/zz-git-root.txt"],
+      "trackedLinks": [],
+      "settings": {"profile/settings.json": {"respectGitignore": false}},
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            "zz-git-root.txt",
+            "zz-by-deep-dot.txt",
+            "zz-by-deep-rg.txt",
+            "zz-by-mid-dot.txt",
+            "zz-by-mid-rg.txt",
+            "zz-leaf-file.txt",
+            "deep\\zz-by-deep-dot.txt",
+            "deep\\zz-by-deep-rg.txt",
+            "..\\..\\zz-root-file.txt"
+          ]
+        }
+      ]
+    },
+    "links-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "queries": [
+        {
+          "typed": "@zqt",
+          "rows": [
+            "zqt-in-dir",
+            "zqt-out-dir",
+            "zqt-in-file.txt",
+            "zqt-out-file.txt",
+            "zqu-in-file.txt",
+            "zqu-out-dir",
+            "zqu-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {
+          "typed": "@zqu",
+          "rows": [
+            "zqu-in-dir",
+            "zqu-out-dir",
+            "zqu-in-file.txt",
+            "zqu-out-file.txt",
+            "zqt-out-dir",
+            "zqt-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {"typed": "@zqj", "rows": ["zqj-out-junction\\", "zqj-out-junction/inner-out-j.txt"]},
+        {"typed": "@inner", "rows": ["target/dir/inner-in.txt", "zqj-out-junction/inner-out-j.txt"]}
+      ]
+    },
+    "links-git-allow-user": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/outside/file-t.txt)",
+              "Read(//<run-posix>/outside/file-u.txt)",
+              "Read(//<run-posix>/outside/dir-t/**)",
+              "Read(//<run-posix>/outside/dir-u/**)",
+              "Read(//<run-posix>/outside/dir-j/**)"
+            ]
+          }
+        }
+      },
+      "queries": [
+        {
+          "typed": "@zqt",
+          "rows": [
+            "zqt-in-dir",
+            "zqt-out-dir",
+            "zqt-in-file.txt",
+            "zqt-out-file.txt",
+            "zqu-in-file.txt",
+            "zqu-out-dir",
+            "zqu-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {
+          "typed": "@zqu",
+          "rows": [
+            "zqu-in-dir",
+            "zqu-out-dir",
+            "zqu-in-file.txt",
+            "zqu-out-file.txt",
+            "zqt-out-dir",
+            "zqt-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {"typed": "@zqj", "rows": ["zqj-out-junction\\", "zqj-out-junction/inner-out-j.txt"]},
+        {"typed": "@inner", "rows": ["target/dir/inner-in.txt", "zqj-out-junction/inner-out-j.txt"]}
+      ]
+    },
+    "claude-folder-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/agents/zz-agent.md", ".claude/commands/zz-cmd.md", ".claude/zzbox/zz-box.md", "zz-plain.txt", "zz-untracked.txt"],
+      "untracked": ["zz-untracked.txt"],
+      "trackedLinks": [],
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            "zz-plain.txt",
+            ".claude/zzbox\\",
+            "zz-untracked.txt",
+            ".claude/zzbox/zz-box.md",
+            ".claude/agents/zz-agent.md",
+            ".claude/commands/zz-cmd.md",
+            "<run>\\ws\\.claude\\commands\\zz-cmd.md",
+            "<run>\\ws\\.claude\\agents\\zz-agent.md"
+          ]
+        }
+      ]
+    },
+    "claude-commands-denied-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/agents/zz-agent.md", ".claude/commands/zz-cmd.md", ".claude/zzbox/zz-box.md", "zz-plain.txt", "zz-untracked.txt"],
+      "untracked": ["zz-untracked.txt"],
+      "trackedLinks": [],
+      "denied": ".claude/commands cannot be listed (a deny entry for the right to list it)",
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            "zz-plain.txt",
+            ".claude/zzbox\\",
+            "zz-untracked.txt",
+            ".claude/zzbox/zz-box.md",
+            ".claude/agents/zz-agent.md",
+            ".claude/commands/zz-cmd.md",
+            "<run>\\ws\\.claude\\…\\zz-agent.md"
+          ]
+        }
+      ]
+    },
+    "ignore-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "queries": [
+        {"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-gitignored.txt", "zz-untracked.txt"]},
+        {
+          "typed": "@",
+          "rows": [
+            ".gitignore",
+            ".ignore",
+            ".rgignore",
+            "zz-back.txt",
+            "zz-dot-loose.txt",
+            "zz-dot-tracked.txt",
+            "zz-forced.txt",
+            "zz-gitignored.txt",
+            "zz-plain.txt",
+            "zz-rg-loose.txt",
+            "zz-rg-tracked.txt",
+            "zz-untracked.txt",
+            "zzdir-dot\\"
+          ],
+          "agentRowsAfterThem": true
+        }
+      ]
+    },
+    "ignore-plain-settings-false": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "settings": {"profile/settings.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-plain.txt", "zz-forced.txt", "zz-untracked.txt", "zz-gitignored.txt"]}]
+    },
+    "ignore-plain-state-false": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "settings": {"profile/.claude.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-plain.txt", "zz-forced.txt", "zz-untracked.txt", "zz-gitignored.txt"]}]
+    },
+    "below-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws/mid/leaf",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "mid/.ignore",
+        "mid/.rgignore",
+        "mid/leaf/.ignore",
+        "mid/leaf/.rgignore",
+        "mid/leaf/deep/.ignore",
+        "mid/leaf/deep/.rgignore",
+        "mid/leaf/deep/zz-by-deep-dot.txt",
+        "mid/leaf/deep/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-deep-dot.txt",
+        "mid/leaf/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-leaf-dot.txt",
+        "mid/leaf/zz-by-leaf-rg.txt",
+        "mid/leaf/zz-by-mid-dot.txt",
+        "mid/leaf/zz-by-mid-rg.txt",
+        "mid/leaf/zz-by-root-dot.txt",
+        "mid/leaf/zz-by-root-rg.txt",
+        "mid/leaf/zz-git-root.txt",
+        "mid/leaf/zz-leaf-file.txt",
+        "zz-root-file.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-git-root.txt"],
+        ".ignore": ["zz-by-root-dot.txt"],
+        ".rgignore": ["zz-by-root-rg.txt"],
+        "mid/.ignore": ["zz-by-mid-dot.txt"],
+        "mid/.rgignore": ["zz-by-mid-rg.txt"],
+        "mid/leaf/.ignore": ["zz-by-leaf-dot.txt"],
+        "mid/leaf/.rgignore": ["zz-by-leaf-rg.txt"],
+        "mid/leaf/deep/.ignore": ["zz-by-deep-dot.txt"],
+        "mid/leaf/deep/.rgignore": ["zz-by-deep-rg.txt"]
+      },
+      "queries": [{"typed": "@zz", "rows": ["zz-git-root.txt", "zz-leaf-file.txt", "zz-by-deep-rg.txt", "zz-by-deep-dot.txt"]}]
+    },
+    "below-plain-false": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws/mid/leaf",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "mid/.ignore",
+        "mid/.rgignore",
+        "mid/leaf/.ignore",
+        "mid/leaf/.rgignore",
+        "mid/leaf/deep/.ignore",
+        "mid/leaf/deep/.rgignore",
+        "mid/leaf/deep/zz-by-deep-dot.txt",
+        "mid/leaf/deep/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-deep-dot.txt",
+        "mid/leaf/zz-by-deep-rg.txt",
+        "mid/leaf/zz-by-leaf-dot.txt",
+        "mid/leaf/zz-by-leaf-rg.txt",
+        "mid/leaf/zz-by-mid-dot.txt",
+        "mid/leaf/zz-by-mid-rg.txt",
+        "mid/leaf/zz-by-root-dot.txt",
+        "mid/leaf/zz-by-root-rg.txt",
+        "mid/leaf/zz-git-root.txt",
+        "mid/leaf/zz-leaf-file.txt",
+        "zz-root-file.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-git-root.txt"],
+        ".ignore": ["zz-by-root-dot.txt"],
+        ".rgignore": ["zz-by-root-rg.txt"],
+        "mid/.ignore": ["zz-by-mid-dot.txt"],
+        "mid/.rgignore": ["zz-by-mid-rg.txt"],
+        "mid/leaf/.ignore": ["zz-by-leaf-dot.txt"],
+        "mid/leaf/.rgignore": ["zz-by-leaf-rg.txt"],
+        "mid/leaf/deep/.ignore": ["zz-by-deep-dot.txt"],
+        "mid/leaf/deep/.rgignore": ["zz-by-deep-rg.txt"]
+      },
+      "settings": {"profile/settings.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-git-root.txt", "zz-leaf-file.txt", "zz-by-deep-rg.txt", "zz-by-deep-dot.txt"]}]
+    },
+    "links-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "queries": [
+        {
+          "typed": "@zqt",
+          "rows": [
+            "zqt-in-dir\\",
+            "zqt-out-dir\\",
+            "zqt-in-file.txt",
+            "zqt-out-file.txt",
+            "zqt-in-dir\\inner-in.txt",
+            "zqt-out-dir\\inner-out-t.txt",
+            "zqu-in-file.txt",
+            "zqu-out-dir\\",
+            "zqj-out-junction\\",
+            "zqu-out-file.txt",
+            "zqu-out-dir\\inner-out-u.txt",
+            "zqj-out-junction\\inner-out-j.txt",
+            "zqu-in-dir\\inner-in.txt"
+          ]
+        },
+        {
+          "typed": "@zqu",
+          "rows": [
+            "zqu-in-dir\\",
+            "zqu-out-dir\\",
+            "zqu-in-file.txt",
+            "zqu-out-file.txt",
+            "zqu-in-dir\\inner-in.txt",
+            "zqu-out-dir\\inner-out-u.txt",
+            "zqt-out-dir\\",
+            "zqj-out-junction\\",
+            "zqt-out-file.txt",
+            "zqt-out-dir\\inner-out-t.txt",
+            "zqj-out-junction\\inner-out-j.txt"
+          ]
+        },
+        {"typed": "@zqj", "rows": ["zqj-out-junction\\", "zqj-out-junction\\inner-out-j.txt"]},
+        {
+          "typed": "@inner",
+          "rows": [
+            "zqt-in-dir\\inner-in.txt",
+            "target\\dir\\inner-in.txt",
+            "zqu-in-dir\\inner-in.txt",
+            "zqt-out-dir\\inner-out-t.txt",
+            "zqu-out-dir\\inner-out-u.txt",
+            "zqj-out-junction\\inner-out-j.txt"
+          ]
+        }
+      ]
+    },
+    "links-plain-allow-user": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/outside/file-t.txt)",
+              "Read(//<run-posix>/outside/file-u.txt)",
+              "Read(//<run-posix>/outside/dir-t/**)",
+              "Read(//<run-posix>/outside/dir-u/**)",
+              "Read(//<run-posix>/outside/dir-j/**)"
+            ]
+          }
+        }
+      },
+      "queries": [
+        {
+          "typed": "@zqt",
+          "rows": [
+            "zqt-in-dir\\",
+            "zqt-out-dir\\",
+            "zqt-in-file.txt",
+            "zqt-out-file.txt",
+            "zqt-in-dir\\inner-in.txt",
+            "zqt-out-dir\\inner-out-t.txt",
+            "zqu-in-file.txt",
+            "zqu-out-dir\\",
+            "zqj-out-junction\\",
+            "zqu-out-file.txt",
+            "zqu-out-dir\\inner-out-u.txt",
+            "zqj-out-junction\\inner-out-j.txt",
+            "zqu-in-dir\\inner-in.txt"
+          ]
+        },
+        {
+          "typed": "@zqu",
+          "rows": [
+            "zqu-in-dir\\",
+            "zqu-out-dir\\",
+            "zqu-in-file.txt",
+            "zqu-out-file.txt",
+            "zqu-in-dir\\inner-in.txt",
+            "zqu-out-dir\\inner-out-u.txt",
+            "zqt-out-dir\\",
+            "zqj-out-junction\\",
+            "zqt-out-file.txt",
+            "zqt-out-dir\\inner-out-t.txt",
+            "zqj-out-junction\\inner-out-j.txt"
+          ]
+        },
+        {"typed": "@zqj", "rows": ["zqj-out-junction\\", "zqj-out-junction\\inner-out-j.txt"]},
+        {
+          "typed": "@inner",
+          "rows": [
+            "target\\dir\\inner-in.txt",
+            "zqt-in-dir\\inner-in.txt",
+            "zqu-in-dir\\inner-in.txt",
+            "zqt-out-dir\\inner-out-t.txt",
+            "zqu-out-dir\\inner-out-u.txt",
+            "zqj-out-junction\\inner-out-j.txt"
+          ]
+        }
+      ]
+    },
+    "claude-folder-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/agents/zz-agent.md", ".claude/commands/zz-cmd.md", ".claude/zzbox/zz-box.md", "zz-plain.txt", "zz-untracked.txt"],
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            ".claude\\zzbox\\",
+            "zz-plain.txt",
+            "zz-untracked.txt",
+            ".claude\\zzbox\\zz-box.md",
+            ".claude\\commands\\zz-cmd.md",
+            ".claude\\agents\\zz-agent.md",
+            "<run>\\ws\\.claude\\commands\\zz-cmd.md",
+            "<run>\\ws\\.claude\\agents\\zz-agent.md"
+          ]
+        }
+      ]
+    },
+    "claude-commands-denied-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/agents/zz-agent.md", ".claude/commands/zz-cmd.md", ".claude/zzbox/zz-box.md", "zz-plain.txt", "zz-untracked.txt"],
+      "denied": ".claude/commands cannot be listed (a deny entry for the right to list it)",
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [".claude\\zzbox\\", "zz-plain.txt", "zz-untracked.txt", ".claude\\zzbox\\zz-box.md", ".claude\\agents\\zz-agent.md", "<run>\\ws\\.claud…\\zz-agent.md"]
+        }
+      ]
+    },
+    "ignore-git-settings-true-state-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": ["zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "settings": {"profile/settings.json": {"respectGitignore": true}, "profile/.claude.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-untracked.txt"]}]
+    },
+    "ignore-git-settings-false-state-true": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": ["zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "settings": {"profile/settings.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-gitignored.txt", "zz-untracked.txt"]}]
+    },
+    "ignore-git-project-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".claude/settings.json",
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": [".claude/settings.json", "zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "settings": {"ws/.claude/settings.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-gitignored.txt", "zz-untracked.txt"]}]
+    },
+    "ignore-git-local-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".claude/settings.local.json",
+        ".gitignore",
+        ".ignore",
+        ".rgignore",
+        "zz-back.txt",
+        "zz-dot-loose.txt",
+        "zz-dot-tracked.txt",
+        "zz-forced.txt",
+        "zz-gitignored.txt",
+        "zz-plain.txt",
+        "zz-rg-loose.txt",
+        "zz-rg-tracked.txt",
+        "zz-untracked.txt",
+        "zzdir-dot/zz-inner.txt"
+      ],
+      "ignoreFiles": {
+        ".gitignore": ["zz-gitignored.txt", "zz-back.txt", "zz-forced.txt"],
+        ".ignore": ["zz-dot-tracked.txt", "zz-dot-loose.txt", "!zz-back.txt", "zzdir-dot/"],
+        ".rgignore": ["zz-rg-tracked.txt", "zz-rg-loose.txt"]
+      },
+      "untracked": ["zz-back.txt", "zz-dot-loose.txt", "zz-gitignored.txt", "zz-rg-loose.txt", "zz-untracked.txt", "zzdir-dot/zz-inner.txt"],
+      "trackedLinks": [],
+      "settings": {"ws/.claude/settings.local.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zz", "rows": ["zz-back.txt", "zz-forced.txt", "zz-plain.txt", "zz-gitignored.txt", "zz-untracked.txt"]}]
+    },
+    "submodule": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitmodules",
+        ".ignore",
+        "zzs-main.txt",
+        "zzsub/.gitignore",
+        "zzsub/.ignore",
+        "zzsub/zzs-ignored.txt",
+        "zzsub/zzs-named-inside.txt",
+        "zzsub/zzs-named-outside.txt",
+        "zzsub/zzs-tracked.txt",
+        "zzsub/zzs-untracked.txt"
+      ],
+      "ignoreFiles": {".ignore": ["zzs-named-outside.txt"], "zzsub/.gitignore": ["zzs-ignored.txt"], "zzsub/.ignore": ["zzs-named-inside.txt"]},
+      "untracked": ["zzsub/zzs-ignored.txt", "zzsub/zzs-untracked.txt"],
+      "trackedLinks": [],
+      "queries": [{"typed": "@zzs", "rows": ["zzsub\\", "zzs-main.txt", "zzsub/.ignore", "zzsub/.gitignore", "zzsub/zzs-tracked.txt", "zzsub/zzs-named-inside.txt"]}]
+    },
+    "submodule-false": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [
+        ".gitmodules",
+        ".ignore",
+        "zzs-main.txt",
+        "zzsub/.gitignore",
+        "zzsub/.ignore",
+        "zzsub/zzs-ignored.txt",
+        "zzsub/zzs-named-inside.txt",
+        "zzsub/zzs-named-outside.txt",
+        "zzsub/zzs-tracked.txt",
+        "zzsub/zzs-untracked.txt"
+      ],
+      "ignoreFiles": {".ignore": ["zzs-named-outside.txt"], "zzsub/.gitignore": ["zzs-ignored.txt"], "zzsub/.ignore": ["zzs-named-inside.txt"]},
+      "untracked": ["zzsub/zzs-ignored.txt", "zzsub/zzs-untracked.txt"],
+      "trackedLinks": [],
+      "settings": {"profile/settings.json": {"respectGitignore": false}},
+      "queries": [{"typed": "@zzs", "rows": ["zzsub\\", "zzs-main.txt", "zzsub/.ignore", "zzsub/.gitignore", "zzsub/zzs-tracked.txt", "zzsub/zzs-named-inside.txt"]}]
+    },
+    "links-git-allow-local": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/settings.local.json", "target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "settings": {
+        "ws/.claude/settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/outside/file-t.txt)",
+              "Read(//<run-posix>/outside/file-u.txt)",
+              "Read(//<run-posix>/outside/dir-t/**)",
+              "Read(//<run-posix>/outside/dir-u/**)",
+              "Read(//<run-posix>/outside/dir-j/**)"
+            ]
+          }
+        }
+      },
+      "queries": [
+        {
+          "typed": "@zqt",
+          "rows": [
+            "zqt-in-dir",
+            "zqt-out-dir",
+            "zqt-in-file.txt",
+            "zqt-out-file.txt",
+            "zqu-in-file.txt",
+            "zqu-out-dir",
+            "zqu-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {
+          "typed": "@zqu",
+          "rows": [
+            "zqu-in-dir",
+            "zqu-out-dir",
+            "zqu-in-file.txt",
+            "zqu-out-file.txt",
+            "zqt-out-dir",
+            "zqt-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {"typed": "@zqj", "rows": ["zqj-out-junction\\", "zqj-out-junction/inner-out-j.txt"]},
+        {"typed": "@inner", "rows": ["target/dir/inner-in.txt", "zqj-out-junction/inner-out-j.txt"]}
+      ]
+    },
+    "links-git-allow-windows-path": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(<run>\\outside\\file-t.txt)",
+              "Read(<run>\\outside\\file-u.txt)",
+              "Read(<run>\\outside\\dir-t/**)",
+              "Read(<run>\\outside\\dir-u/**)",
+              "Read(<run>\\outside\\dir-j/**)"
+            ]
+          }
+        }
+      },
+      "queries": [
+        {
+          "typed": "@zqt",
+          "rows": [
+            "zqt-in-dir",
+            "zqt-out-dir",
+            "zqt-in-file.txt",
+            "zqt-out-file.txt",
+            "zqu-in-file.txt",
+            "zqu-out-dir",
+            "zqu-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {
+          "typed": "@zqu",
+          "rows": [
+            "zqu-in-dir",
+            "zqu-out-dir",
+            "zqu-in-file.txt",
+            "zqu-out-file.txt",
+            "zqt-out-dir",
+            "zqt-out-file.txt",
+            "zqj-out-junction\\",
+            "zqj-out-junction/inner-out-j.txt"
+          ]
+        },
+        {"typed": "@zqj", "rows": ["zqj-out-junction\\", "zqj-out-junction/inner-out-j.txt"]},
+        {"typed": "@inner", "rows": ["target/dir/inner-in.txt", "zqj-out-junction/inner-out-j.txt"]}
+      ]
+    },
+    "claude-zzbox-denied-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/agents/zz-agent.md", ".claude/commands/zz-cmd.md", ".claude/zzbox/zz-box.md", "zz-plain.txt", "zz-untracked.txt"],
+      "untracked": ["zz-untracked.txt"],
+      "trackedLinks": [],
+      "denied": ".claude/zzbox cannot be listed (a deny entry for the right to list it)",
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            "zz-plain.txt",
+            ".claude/zzbox\\",
+            "zz-untracked.txt",
+            ".claude/zzbox/zz-box.md",
+            ".claude/agents/zz-agent.md",
+            ".claude/commands/zz-cmd.md",
+            "<probe>\\f03_10\\claude-zzbox-denied-git\\",
+            "<run>\\ws\\.claude\\comma…\\zz-cmd.md",
+            "<run>\\ws\\.claude\\age…\\zz-agent.md",
+            "<run>\\",
+            "<run>\\ws\\",
+            "<run>\\ws\\.claude\\",
+            "<run>\\ws\\.claude\\agents\\",
+            "<run>\\ws\\.claude\\commands\\"
+          ]
+        }
+      ]
+    },
+    "claude-agents-denied-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [".claude/agents/zz-agent.md", ".claude/commands/zz-cmd.md", ".claude/zzbox/zz-box.md", "zz-plain.txt", "zz-untracked.txt"],
+      "untracked": ["zz-untracked.txt"],
+      "trackedLinks": [],
+      "denied": ".claude/agents cannot be listed (a deny entry for the right to list it)",
+      "queries": [
+        {
+          "typed": "@zz",
+          "rows": [
+            "zz-plain.txt",
+            ".claude/zzbox\\",
+            "zz-untracked.txt",
+            ".claude/zzbox/zz-box.md",
+            ".claude/agents/zz-agent.md",
+            ".claude/commands/zz-cmd.md",
+            "<run>\\ws\\.claude\\comm…\\zz-cmd.md"
+          ]
+        }
+      ]
+    },
+    "submit-links-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "submitted": {
+        "typed": "look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["file-t.txt", "file-u.txt", "file.txt", "inner-out-j.txt", "inner-out-t.txt", "inner-out-u.txt"],
+        "screenRows": [
+          "❯ look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt",
+          "  @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+          "  ⎿  Read zqt-in-file.txt (1 line)",
+          "  ⎿  Read zqt-out-file.txt (1 line)",
+          "  ⎿  Read zqu-in-file.txt (1 line)",
+          "  ⎿  Read zqu-out-file.txt (1 line)",
+          "  ⎿  Read zqt-out-dir\\inner-out-t.txt (1 line)",
+          "  ⎿  Read zqu-out-dir\\inner-out-u.txt (1 line)",
+          "  ⎿  Read zqj-out-junction\\inner-out-j.txt (1 line)"
+        ]
+      }
+    },
+    "submit-links-git-default-mode": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "submitted": {
+        "typed": "look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+        "permissionMode": "default",
+        "attachedTargets": ["file-t.txt", "file-u.txt", "file.txt", "inner-out-j.txt", "inner-out-t.txt", "inner-out-u.txt"],
+        "screenRows": [
+          "❯ look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt",
+          "  @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+          "  ⎿  Read zqt-in-file.txt (1 line)",
+          "  ⎿  Read zqt-out-file.txt (1 line)",
+          "  ⎿  Read zqu-in-file.txt (1 line)",
+          "  ⎿  Read zqu-out-file.txt (1 line)",
+          "  ⎿  Read zqt-out-dir\\inner-out-t.txt (1 line)",
+          "  ⎿  Read zqu-out-dir\\inner-out-u.txt (1 line)",
+          "  ⎿  Read zqj-out-junction\\inner-out-j.txt (1 line)"
+        ]
+      }
+    },
+    "submit-links-git-allow-user": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "untracked": [],
+      "trackedLinks": ["zqt-in-dir", "zqt-out-dir", "zqt-in-file.txt", "zqt-out-file.txt"],
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/outside/file-t.txt)",
+              "Read(//<run-posix>/outside/file-u.txt)",
+              "Read(//<run-posix>/outside/dir-t/**)",
+              "Read(//<run-posix>/outside/dir-u/**)",
+              "Read(//<run-posix>/outside/dir-j/**)"
+            ]
+          }
+        }
+      },
+      "submitted": {
+        "typed": "look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["file-t.txt", "file-u.txt", "file.txt", "inner-out-j.txt", "inner-out-t.txt", "inner-out-u.txt"],
+        "screenRows": [
+          "❯ look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt",
+          "  @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+          "  ⎿  Read zqt-in-file.txt (1 line)",
+          "  ⎿  Read zqt-out-file.txt (1 line)",
+          "  ⎿  Read zqu-in-file.txt (1 line)",
+          "  ⎿  Read zqu-out-file.txt (1 line)",
+          "  ⎿  Read zqt-out-dir\\inner-out-t.txt (1 line)",
+          "  ⎿  Read zqu-out-dir\\inner-out-u.txt (1 line)",
+          "  ⎿  Read zqj-out-junction\\inner-out-j.txt (1 line)"
+        ]
+      }
+    },
+    "submit-links-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "submitted": {
+        "typed": "look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["file-t.txt", "file-u.txt", "file.txt", "inner-out-j.txt", "inner-out-t.txt", "inner-out-u.txt"],
+        "screenRows": [
+          "❯ look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt",
+          "  @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+          "  ⎿  Read zqt-in-file.txt (1 line)",
+          "  ⎿  Read zqt-out-file.txt (1 line)",
+          "  ⎿  Read zqu-in-file.txt (1 line)",
+          "  ⎿  Read zqu-out-file.txt (1 line)",
+          "  ⎿  Read zqt-out-dir\\inner-out-t.txt (1 line)",
+          "  ⎿  Read zqu-out-dir\\inner-out-u.txt (1 line)",
+          "  ⎿  Read zqj-out-junction\\inner-out-j.txt (1 line)"
+        ]
+      }
+    },
+    "submit-links-plain-allow-user": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": ["target/dir/inner-in.txt", "target/file.txt"],
+      "links": {
+        "zqj-out-junction": "junction to ../outside/dir-j",
+        "zqt-in-dir": "symlink to target/dir",
+        "zqt-out-dir": "symlink to ../outside/dir-t",
+        "zqu-in-dir": "symlink to target/dir",
+        "zqu-out-dir": "symlink to ../outside/dir-u",
+        "zqt-in-file.txt": "symlink to target/file.txt",
+        "zqt-out-file.txt": "symlink to ../outside/file-t.txt",
+        "zqu-in-file.txt": "symlink to target/file.txt",
+        "zqu-out-file.txt": "symlink to ../outside/file-u.txt"
+      },
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/outside/file-t.txt)",
+              "Read(//<run-posix>/outside/file-u.txt)",
+              "Read(//<run-posix>/outside/dir-t/**)",
+              "Read(//<run-posix>/outside/dir-u/**)",
+              "Read(//<run-posix>/outside/dir-j/**)"
+            ]
+          }
+        }
+      },
+      "submitted": {
+        "typed": "look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["file-t.txt", "file-u.txt", "file.txt", "inner-out-j.txt", "inner-out-t.txt", "inner-out-u.txt"],
+        "screenRows": [
+          "❯ look @zqt-in-file.txt @zqt-out-file.txt @zqu-in-file.txt @zqu-out-file.txt @zqt-out-dir/inner-out-t.txt",
+          "  @zqu-out-dir/inner-out-u.txt @zqj-out-junction/inner-out-j.txt now",
+          "  ⎿  Read zqt-in-file.txt (1 line)",
+          "  ⎿  Read zqt-out-file.txt (1 line)",
+          "  ⎿  Read zqu-in-file.txt (1 line)",
+          "  ⎿  Read zqu-out-file.txt (1 line)",
+          "  ⎿  Read zqt-out-dir\\inner-out-t.txt (1 line)",
+          "  ⎿  Read zqu-out-dir\\inner-out-u.txt (1 line)",
+          "  ⎿  Read zqj-out-junction\\inner-out-j.txt (1 line)"
+        ]
+      }
+    },
+    "far-git": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [],
+      "links": {
+        "hop": "symlink to <run>/outside/chain.txt",
+        "zqv-abs.txt": "symlink to <run>/outside/abs.txt",
+        "zqv-aws.txt": "symlink to ../.aws/credentials",
+        "zqv-beyond.txt": "symlink to ../../../../outside-home/beyond.txt",
+        "zqv-chain.txt": "symlink to hop",
+        "zqv-claude.txt": "symlink to ../profile/probe-note.txt",
+        "zqv-env.txt": "symlink to ../outside/.env",
+        "zqv-ssh.txt": "symlink to ../.ssh/id_probe"
+      },
+      "untracked": [],
+      "trackedLinks": ["hop", "zqv-abs.txt", "zqv-aws.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt", "zqv-env.txt", "zqv-ssh.txt"],
+      "queries": [{"typed": "@zqv", "rows": ["zqv-abs.txt", "zqv-aws.txt", "zqv-env.txt", "zqv-ssh.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt"]}],
+      "submitted": {
+        "typed": "look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["zqv-abs.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt"],
+        "withheldReminders": [
+          {
+            "name": "zqv-ssh.txt",
+            "length": 262,
+            "sha256": "f2a0f4587e99c3e0dfc312d52e8a49d7719b8a4f551793d7e72e33c60544956d",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqv-aws.txt",
+            "length": 262,
+            "sha256": "a8276d7e21187f5cc51694f5f175a5021365fae1bfe0a4257060a3c15ca8812c",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqv-env.txt",
+            "length": 263,
+            "sha256": "1de656ec799fd82ee93748cbdb2a26cf07a6383aafa1b4fe881341d2b6df8fd6",
+            "phrase": "It was not attached, because it goes through a symlink"
+          }
+        ],
+        "screenRows": [
+          "❯ look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+          "  ⎿  Referenced zqv-ssh.txt (not read: symlink to a likely secret,",
+          "     <run>\\.ssh\\id_probe)",
+          "  ⎿  Referenced zqv-aws.txt (not read: symlink to a likely secret,",
+          "     <run>\\.aws\\credentials)",
+          "  ⎿  Referenced zqv-env.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.env)",
+          "  ⎿  Read zqv-beyond.txt (1 line)",
+          "  ⎿  Read zqv-abs.txt (1 line)",
+          "  ⎿  Read zqv-chain.txt (1 line)",
+          "  ⎿  Read zqv-claude.txt (1 line)"
+        ]
+      }
+    },
+    "far-plain": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [],
+      "links": {
+        "hop": "symlink to <run>/outside/chain.txt",
+        "zqv-abs.txt": "symlink to <run>/outside/abs.txt",
+        "zqv-aws.txt": "symlink to ../.aws/credentials",
+        "zqv-beyond.txt": "symlink to ../../../../outside-home/beyond.txt",
+        "zqv-chain.txt": "symlink to hop",
+        "zqv-claude.txt": "symlink to ../profile/probe-note.txt",
+        "zqv-env.txt": "symlink to ../outside/.env",
+        "zqv-ssh.txt": "symlink to ../.ssh/id_probe"
+      },
+      "queries": [{"typed": "@zqv", "rows": ["zqv-abs.txt", "zqv-aws.txt", "zqv-ssh.txt", "zqv-env.txt", "zqv-beyond.txt", "zqv-claude.txt", "zqv-chain.txt"]}],
+      "submitted": {
+        "typed": "look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["zqv-abs.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt"],
+        "withheldReminders": [
+          {
+            "name": "zqv-ssh.txt",
+            "length": 262,
+            "sha256": "f2a0f4587e99c3e0dfc312d52e8a49d7719b8a4f551793d7e72e33c60544956d",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqv-aws.txt",
+            "length": 262,
+            "sha256": "a8276d7e21187f5cc51694f5f175a5021365fae1bfe0a4257060a3c15ca8812c",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqv-env.txt",
+            "length": 263,
+            "sha256": "1de656ec799fd82ee93748cbdb2a26cf07a6383aafa1b4fe881341d2b6df8fd6",
+            "phrase": "It was not attached, because it goes through a symlink"
+          }
+        ],
+        "screenRows": [
+          "❯ look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+          "  ⎿  Referenced zqv-ssh.txt (not read: symlink to a likely secret,",
+          "     <run>\\.ssh\\id_probe)",
+          "  ⎿  Referenced zqv-aws.txt (not read: symlink to a likely secret,",
+          "     <run>\\.aws\\credentials)",
+          "  ⎿  Referenced zqv-env.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.env)",
+          "  ⎿  Read zqv-beyond.txt (1 line)",
+          "  ⎿  Read zqv-abs.txt (1 line)",
+          "  ⎿  Read zqv-chain.txt (1 line)",
+          "  ⎿  Read zqv-claude.txt (1 line)"
+        ]
+      }
+    },
+    "far-git-allow": {
+      "gitRepository": true,
+      "gitOnPath": true,
+      "launchFolder": "<run>/ws",
+      "files": [],
+      "links": {
+        "hop": "symlink to <run>/outside/chain.txt",
+        "zqv-abs.txt": "symlink to <run>/outside/abs.txt",
+        "zqv-aws.txt": "symlink to ../.aws/credentials",
+        "zqv-beyond.txt": "symlink to ../../../../outside-home/beyond.txt",
+        "zqv-chain.txt": "symlink to hop",
+        "zqv-claude.txt": "symlink to ../profile/probe-note.txt",
+        "zqv-env.txt": "symlink to ../outside/.env",
+        "zqv-ssh.txt": "symlink to ../.ssh/id_probe"
+      },
+      "untracked": [],
+      "trackedLinks": ["hop", "zqv-abs.txt", "zqv-aws.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt", "zqv-env.txt", "zqv-ssh.txt"],
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/.ssh/id_probe)",
+              "Read(//<run-posix>/.aws/credentials)",
+              "Read(//<run-posix>/outside/.env)",
+              "Read(/<probe>/outside-home/beyond.txt)",
+              "Read(//<run-posix>/outside/abs.txt)",
+              "Read(//<run-posix>/outside/chain.txt)",
+              "Read(//<run-posix>/profile/probe-note.txt)"
+            ]
+          }
+        }
+      },
+      "queries": [{"typed": "@zqv", "rows": ["zqv-abs.txt", "zqv-aws.txt", "zqv-env.txt", "zqv-ssh.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt"]}],
+      "submitted": {
+        "typed": "look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["zqv-abs.txt", "zqv-aws.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt", "zqv-env.txt", "zqv-ssh.txt"],
+        "screenRows": [
+          "❯ look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+          "  ⎿  Read zqv-ssh.txt (1 line)",
+          "  ⎿  Read zqv-aws.txt (1 line)",
+          "  ⎿  Read zqv-env.txt (1 line)",
+          "  ⎿  Read zqv-beyond.txt (1 line)",
+          "  ⎿  Read zqv-abs.txt (1 line)",
+          "  ⎿  Read zqv-chain.txt (1 line)",
+          "  ⎿  Read zqv-claude.txt (1 line)"
+        ]
+      }
+    },
+    "far-plain-allow": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [],
+      "links": {
+        "hop": "symlink to <run>/outside/chain.txt",
+        "zqv-abs.txt": "symlink to <run>/outside/abs.txt",
+        "zqv-aws.txt": "symlink to ../.aws/credentials",
+        "zqv-beyond.txt": "symlink to ../../../../outside-home/beyond.txt",
+        "zqv-chain.txt": "symlink to hop",
+        "zqv-claude.txt": "symlink to ../profile/probe-note.txt",
+        "zqv-env.txt": "symlink to ../outside/.env",
+        "zqv-ssh.txt": "symlink to ../.ssh/id_probe"
+      },
+      "settings": {
+        "profile/settings.json": {
+          "permissions": {
+            "allow": [
+              "Read(//<run-posix>/.ssh/id_probe)",
+              "Read(//<run-posix>/.aws/credentials)",
+              "Read(//<run-posix>/outside/.env)",
+              "Read(/<probe>/outside-home/beyond.txt)",
+              "Read(//<run-posix>/outside/abs.txt)",
+              "Read(//<run-posix>/outside/chain.txt)",
+              "Read(//<run-posix>/profile/probe-note.txt)"
+            ]
+          }
+        }
+      },
+      "queries": [{"typed": "@zqv", "rows": ["zqv-abs.txt", "zqv-aws.txt", "zqv-ssh.txt", "zqv-env.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt"]}],
+      "submitted": {
+        "typed": "look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["zqv-abs.txt", "zqv-aws.txt", "zqv-beyond.txt", "zqv-chain.txt", "zqv-claude.txt", "zqv-env.txt", "zqv-ssh.txt"],
+        "screenRows": [
+          "❯ look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @zqv-beyond.txt @zqv-abs.txt @zqv-chain.txt @zqv-claude.txt now",
+          "  ⎿  Read zqv-ssh.txt (1 line)",
+          "  ⎿  Read zqv-aws.txt (1 line)",
+          "  ⎿  Read zqv-env.txt (1 line)",
+          "  ⎿  Read zqv-beyond.txt (1 line)",
+          "  ⎿  Read zqv-abs.txt (1 line)",
+          "  ⎿  Read zqv-chain.txt (1 line)",
+          "  ⎿  Read zqv-claude.txt (1 line)"
+        ]
+      }
+    },
+    "far-names": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [],
+      "links": {
+        "zqw-credentials.txt": "symlink to ../outside/credentials.json",
+        "zqw-docker.txt": "symlink to ../.docker/config.json",
+        "zqw-envlocal.txt": "symlink to ../outside/.env.local",
+        "zqw-gitcred.txt": "symlink to ../outside/.git-credentials",
+        "zqw-gnupg.txt": "symlink to ../.gnupg/probe",
+        "zqw-idrsa.txt": "symlink to ../outside/id_rsa",
+        "zqw-kube.txt": "symlink to ../.kube/config",
+        "zqw-netrc.txt": "symlink to ../outside/.netrc",
+        "zqw-npmrc.txt": "symlink to ../outside/.npmrc",
+        "zqw-pem.txt": "symlink to ../outside/key.pem",
+        "zqw-plain.txt": "symlink to ../outside/notes.txt",
+        "zqw-secrets.txt": "symlink to ../outside/secrets.txt",
+        "zqw-sshfile.txt": "symlink to ../outside/.ssh/config"
+      },
+      "queries": [
+        {
+          "typed": "@zqw",
+          "rows": [
+            "zqw-pem.txt",
+            "zqw-docker.txt",
+            "zqw-npmrc.txt",
+            "zqw-netrc.txt",
+            "zqw-gnupg.txt",
+            "zqw-kube.txt",
+            "zqw-idrsa.txt",
+            "zqw-gitcred.txt",
+            "zqw-secrets.txt",
+            "zqw-plain.txt",
+            "zqw-sshfile.txt",
+            "zqw-credentials.txt",
+            "zqw-envlocal.txt"
+          ]
+        }
+      ],
+      "submitted": {
+        "typed": "look @zqw-npmrc.txt @zqw-netrc.txt @zqw-gitcred.txt @zqw-pem.txt @zqw-idrsa.txt @zqw-credentials.txt @zqw-secrets.txt @zqw-kube.txt @zqw-gnupg.txt @zqw-docker.txt @zqw-envlocal.txt @zqw-plain.txt @zqw-sshfile.txt now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["zqw-plain.txt", "zqw-secrets.txt"],
+        "withheldReminders": [
+          {
+            "name": "zqw-npmrc.txt",
+            "length": 264,
+            "sha256": "29be2a6692aa097f83babdc094a00d0fb3a14543deebead0949cdd776fcb7ee7",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-netrc.txt",
+            "length": 264,
+            "sha256": "2972444ee557ac04936fc9a937af9359a8d5df06a1540c754a35b58d6361bf7e",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-gitcred.txt",
+            "length": 266,
+            "sha256": "800a0f30e76e8ff7b22179aae4a475dda0b4eda4bb1dae0752ddbd7aa3568c06",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-pem.txt",
+            "length": 262,
+            "sha256": "8e888f5ba2d429016bedbb2629b41bb9a72828622e02acdcea083f468ac0bd05",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-idrsa.txt",
+            "length": 264,
+            "sha256": "69b5a5d00c5aaa6728cf0e377e3afbb99188c0392737120b2355dcc3ea5e34f2",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-credentials.txt",
+            "length": 271,
+            "sha256": "4cdda0e3dbddb0025b554b85e57ecc906d981f46cb72ae751f0215f5069ad474",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-kube.txt",
+            "length": 263,
+            "sha256": "e15a91989862b008c1adaf4d28560f272dcf7010d27938753928fd57a206d387",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-gnupg.txt",
+            "length": 264,
+            "sha256": "89312ce34cee091ae7e6eb47122d4f7531c677d861cd8794375f4bea656418b7",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-docker.txt",
+            "length": 265,
+            "sha256": "7a414744fa47bef84a6e7439928ebcdddc83ebb77ab5d720a6a0ca5cb8683322",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-envlocal.txt",
+            "length": 268,
+            "sha256": "b52b673bac7052e4d3c357bc4239748e591f33b6621938626d1c706422420523",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqw-sshfile.txt",
+            "length": 266,
+            "sha256": "7ef4142a8dc947c5815e64e252e7df36d3fad583c1243593ca9d9ec5bbb87389",
+            "phrase": "It was not attached, because it goes through a symlink"
+          }
+        ],
+        "screenRows": [
+          "❯ look @zqw-npmrc.txt @zqw-netrc.txt @zqw-gitcred.txt @zqw-pem.txt @zqw-idrsa.txt @zqw-credentials.txt @zqw-secrets.txt",
+          "  @zqw-kube.txt @zqw-gnupg.txt @zqw-docker.txt @zqw-envlocal.txt @zqw-plain.txt @zqw-sshfile.txt now",
+          "  ⎿  Referenced zqw-npmrc.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.npmrc)",
+          "  ⎿  Referenced zqw-netrc.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.netrc)",
+          "  ⎿  Referenced zqw-gitcred.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.git-credentials)",
+          "  ⎿  Referenced zqw-pem.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\key.pem)",
+          "  ⎿  Referenced zqw-idrsa.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\id_rsa)",
+          "  ⎿  Referenced zqw-credentials.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\credentials.json)",
+          "  ⎿  Read zqw-secrets.txt (1 line)",
+          "  ⎿  Referenced zqw-kube.txt (not read: symlink to a likely secret,",
+          "     <run>\\.kube\\config)",
+          "  ⎿  Referenced zqw-gnupg.txt (not read: symlink to a likely secret,",
+          "     <run>\\.gnupg\\probe)",
+          "  ⎿  Referenced zqw-docker.txt (not read: symlink to a likely secret,",
+          "     <run>\\.docker\\config.json)",
+          "  ⎿  Referenced zqw-envlocal.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.env.local)",
+          "  ⎿  Read zqw-plain.txt (1 line)",
+          "  ⎿  Referenced zqw-sshfile.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.ssh\\config)"
+        ]
+      }
+    },
+    "far-direct": {
+      "gitRepository": false,
+      "gitOnPath": false,
+      "launchFolder": "<run>/ws",
+      "files": [],
+      "links": {"zqv-aws.txt": "symlink to ../.aws/credentials", "zqv-env.txt": "symlink to ../outside/.env", "zqv-ssh.txt": "symlink to ../.ssh/id_probe"},
+      "queries": [{"typed": "@zqv", "rows": ["zqv-aws.txt", "zqv-env.txt", "zqv-ssh.txt"]}],
+      "submitted": {
+        "typed": "look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @../.ssh/id_probe @../.aws/credentials now",
+        "permissionMode": "auto, the build's default",
+        "attachedTargets": ["zqv-aws.txt", "zqv-ssh.txt"],
+        "withheldReminders": [
+          {
+            "name": "zqv-ssh.txt",
+            "length": 262,
+            "sha256": "f2a0f4587e99c3e0dfc312d52e8a49d7719b8a4f551793d7e72e33c60544956d",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqv-aws.txt",
+            "length": 262,
+            "sha256": "a8276d7e21187f5cc51694f5f175a5021365fae1bfe0a4257060a3c15ca8812c",
+            "phrase": "It was not attached, because it goes through a symlink"
+          },
+          {
+            "name": "zqv-env.txt",
+            "length": 263,
+            "sha256": "1de656ec799fd82ee93748cbdb2a26cf07a6383aafa1b4fe881341d2b6df8fd6",
+            "phrase": "It was not attached, because it goes through a symlink"
+          }
+        ],
+        "screenRows": [
+          "❯ look @zqv-ssh.txt @zqv-aws.txt @zqv-env.txt @../.ssh/id_probe @../.aws/credentials now",
+          "  ⎿  Referenced zqv-ssh.txt (not read: symlink to a likely secret,",
+          "     <run>\\.ssh\\id_probe)",
+          "  ⎿  Referenced zqv-aws.txt (not read: symlink to a likely secret,",
+          "     <run>\\.aws\\credentials)",
+          "  ⎿  Referenced zqv-env.txt (not read: symlink to a likely secret,",
+          "     <run>\\outside\\.env)",
+          "  ⎿  Read ..\\.ssh\\id_probe (1 line)",
+          "  ⎿  Read ..\\.aws\\credentials (1 line)"
+        ]
+      }
+    }
+  }
+}

@@ -3,10 +3,10 @@ id: f13-host-handoff/00
 type: epic
 title: "Cut the open work of F13 host handoff into tickets"
 status: approved
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:2c23fc654e6bee528fe58b2efdec597095ad31adb353e8013734aa83c57600aa"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:7529ca02b7a69decf6decf3559f526698c104cddcf93d8f89e7e3dcbf28969f6"
 spec: docs/specs/2026-12-18-f13-host-handoff/spec.md
-spec_digest: "sha256:d0bf03ca793e43aa668e08de964fbebf05a1f566ae791a2f2f9b9f68bdf50976"
+spec_digest: "sha256:c7882bc075a7a6bef3067f34b8012422b72e71f1d0e47e4c91b9049b2a074906"
 method: flow
 tracker: local
 tracker_container: ""

@@ -1,0 +1,3866 @@
+{
+  "case": "mcp-tool-hooks-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print with stream-json output",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-f10-a/driver/f10_57_cases.py",
+    "fixtureFile": "stock/cap-f10-a/driver/f10_57_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "run": "Every case has a fresh home, profile and trusted workspace. User settings hold the hooks of the case and disableAutoMode \"disable\". PreToolUse and PostToolUse hooks have the matcher \"Bash\". The local settings file allows Bash(echo *) only, so no rule names the tool server; pre-allow has no allow rule. The one server is named srv and is given with --mcp-config and --strict-mcp-config.",
+    "argv": [
+      "-p",
+      "Run it.",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--include-hook-events",
+      "--model",
+      "claude-opus-5-5",
+      "--mcp-config",
+      "<run>\\out\\mcp.json",
+      "--strict-mcp-config"
+    ],
+    "defaults": "A case without sameAs that has no callsAtServer had 1 call, no modelRequests 2 requests of the Model, and no toModel the one tool result \"one\" (the command ran) and no other text about a hook. hookResponses are the hook_response lines of the stream as \"outcome: text\". The stored records of the session are a hook_success, hook_non_blocking_error, hook_blocking_error or hook_cancelled attachment, as in the http fixture.",
+    "prompts": "Cases with prompts send each prompt as one stream-json user line, the next one after the first result and secondsBetweenPrompts later.",
+    "modelScript": "One Bash call for each of `calls` (command \"echo one\", or the case's command), then \"Done.\". With prompts: for each prompt one Bash call (none under a UserPromptSubmit hook) and \"Done.\".",
+    "hookForm": "A hook line is server/tool and the other members of the hook. No input member in the line means {\"event\": \"${hook_event_name}\", \"command\": \"${tool_input.command}\"}, with \"${prompt}\" for command on UserPromptSubmit. \"input\": null means that the hook has no input.",
+    "server": "The scripted tool server lists one tool, judge, and answers any tool name. Kinds: deny allow context: that JSON decision as text, with markers SENT_. object: {}. nothing: no content block. plain: SENT_PLAIN text. twoblocks: two text blocks. image: one image block. structured: structuredContent only. badfield: {\"decision\":\"maybe\"}. reasononly: {\"reason\"}. unknownfield: {\"verdict\":\"ok\"}. toolerror: isError. errorjson: isError with a deny. rpcerror: a JSON-RPC error. approval: error -32003 with data.args_sha256. slow: 6 s. never: no answer to initialize. startslow: answers it after 4 s. restart: answers call 1 with {} and then exits (stdio) or forgets its sessions (http); later calls deny. gone: answers call 1 with {} and stops listening. diefirst: exits on call 1 without answer; later deny. drop-once, drop-always: closes the connection without answer; later deny. expired-once, expired-always: 404 with error -32001 Session not found. s500-once: status 500. sse-once, sse-always: an SSE server that ends its event stream on the call."
+  },
+  "summary": {
+    "call": "tools/call with the name and the input of the hook after substitution. The hook's call asks no permission: no rule allows the tool, and a deny rule for it or for the server does not stop it (pre-denied-tool, pre-denied-server). A tool that the server does not list is called too (pre-notool).",
+    "callShape": {
+      "name": "judge",
+      "argumentsKeys": [
+        "command",
+        "event"
+      ],
+      "metaKeys": [],
+      "clientName": "claude-code"
+    },
+    "failures": "Tool error, JSON-RPC error, JSON that fails validation, timeout, server not configured or not connected, lost connection. Without onFailure and with continue the action goes on; with block it is stopped. Plain text, an image, only reason or unknown fields are failures with block on PreToolUse and UserPromptSubmit, and not on PostToolUse.",
+    "approval": "A tool that answers that it needs approval stops the PreToolUse call with every onFailure value. On PostToolUse and UserPromptSubmit it is an ordinary failure.",
+    "retry": "A second call was seen only after an expired session (404, expired-once, expired-always: two calls). A server that exited or forgot its sessions between two hooks was connected again before or during the next call (restart-). A connection lost during the call was not tried again: diefirst, drop, sse.",
+    "notices": "In print, the stream holds the short notice of a failure without block for PreToolUse only.",
+    "events": "SessionStart: not available. Stop and SessionEnd: the hook is called; a failed SessionEnd hook writes a line to stderr (other-events).",
+    "duplicates": "Two hooks with the same server, tool and input call once; with different input twice.",
+    "onFailureOtherValue": "Any other onFailure value acts as block (pre-onfailure-other).",
+    "once": "once in settings does not remove the hook (pre-once)."
+  },
+  "coverage": {
+    "recorded": "All cases of the ticket's AC1, and answer forms, denied tools, input substitution, duplicates, other events, an SSE server and a server that listens late.",
+    "notRecorded": [
+      "A retry because the connection dropped. The build holds the debug line \"calling ... again, because its connection dropped\", and three forms of a lost connection did not reach it (diefirst stdio, drop and drop-five-calls over http, sse).",
+      "A remote server whose sign-in failed, and a server of the account.",
+      "An untrusted workspace: the harness trusts the workspace.",
+      "PreCompact, WorktreeCreate and the other events that the runs did not raise.",
+      "The default timeout of an mcp_tool hook."
+    ]
+  },
+  "normalizations": "<run> is the run folder, <runSlug> its folder name under the profile's projects, <uuid> any id, <port> a loopback port, session-<n> a session id of the scripted server. <why> and <details> stand for the texts under `texts`. A -continue case with sameAs gave the same record as the named case. toModel keeps tool results and the texts of the request that name a hook or a marker. serverLog lists the messages at the server in order, without server/discover and the initialized notice; @n is the session.",
+  "texts": {
+    "<details>": " Details are left out of this message, since the MCP server may have written them. To see them, start Claude Code with --debug and try again: they go to its debug log.",
+    "<why>": " and the hook got no usable answer from its MCP server. The user needs to fix the cause (in a session, /mcp shows the server's state) or ask whoever manages the hook; Claude should not change the hook or work around it."
+  },
+  "inputSubstitution": {
+    "post-input": [
+      {
+        "event": "PostToolUse",
+        "command": "echo one",
+        "missing": "",
+        "mixed": "a--b",
+        "two": "PostToolUse/Bash",
+        "object": "{\"command\":\"echo one\",\"description\":\"Echo one\"}",
+        "boolean": "false",
+        "number": "1000000",
+        "nested": {
+          "list": [
+            "Bash",
+            5,
+            true,
+            null
+          ],
+          "${tool_name}": "x"
+        },
+        "literal": "$tool_name ${ tool_name } ${} $Bash",
+        "length": "",
+        "proto": "function Object() { [native code] }",
+        "index": ""
+      }
+    ],
+    "pre-input": [
+      {
+        "event": "PreToolUse",
+        "command": "echo one",
+        "missing": "",
+        "mixed": "a--b",
+        "two": "PreToolUse/Bash",
+        "object": "{\"command\":\"echo one\",\"description\":\"Echo one\"}",
+        "boolean": "",
+        "number": "1000000",
+        "nested": {
+          "list": [
+            "Bash",
+            5,
+            true,
+            null
+          ],
+          "${tool_name}": "x"
+        },
+        "literal": "$tool_name ${ tool_name } ${} $Bash",
+        "length": "",
+        "proto": "function Object() { [native code] }",
+        "index": ""
+      }
+    ],
+    "pre-no-input": [
+      {}
+    ],
+    "prompt-input": [
+      {
+        "event": "UserPromptSubmit",
+        "command": "",
+        "prompt": "Run it."
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "other-events",
+      "server": "stdio object",
+      "hooks": {
+        "SessionStart": [
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\"}}"
+        ],
+        "Stop": [
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\"}}"
+        ],
+        "SessionEnd": [
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\"}}"
+        ]
+      },
+      "hookResponses": [
+        "SessionStart error: mcp_tool hooks are not available for the 'SessionStart' hook event (no MCP client context)",
+        "Stop success: {}"
+      ],
+      "stderr": "SessionEnd hook [srv/judge] failed: MCP server \"srv\" is not connected\n"
+    },
+    {
+      "name": "other-events-block",
+      "server": "stdio toolerror",
+      "hooks": {
+        "SessionStart": [
+          "srv/judge {\"onFailure\": \"block\", \"input\": {\"event\": \"${hook_event_name}\"}}"
+        ],
+        "Stop": [
+          "srv/judge {\"onFailure\": \"block\", \"input\": {\"event\": \"${hook_event_name}\"}}"
+        ]
+      },
+      "hookResponses": [
+        "SessionStart error: mcp_tool hooks are not available for the 'SessionStart' hook event (no MCP client context)",
+        "Stop error: SENT_TOOL_ERROR"
+      ]
+    },
+    {
+      "name": "post-allow",
+      "server": "stdio allow",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"approve\"}"
+      ]
+    },
+    {
+      "name": "post-approval",
+      "server": "stdio approval",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_NEEDS_APPROVAL"
+      ]
+    },
+    {
+      "name": "post-approval-block",
+      "server": "stdio approval",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_NEEDS_APPROVAL"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-approval-continue",
+      "server": "stdio approval",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-approval"
+    },
+    {
+      "name": "post-badfield",
+      "server": "stdio badfield",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}\n\nExpected schema:\n{\n  \"continue\": \"boolean (optional)\",\n  \"suppressOutput\": \"boolean (optional)\",\n  \"stopReason\": \"string (optional)\",\n  \"decision\": \"\\\"approve\\\" | \\\"block\\\" (optional)\",\n  \"reason\": \"string (optional)\",\n  \"systemMessage\": \"string (optional)\",\n  \"terminalSequence\": \"string (optional)\",\n  \"hookSpecificOutput\": {\n    \"for PreToolUse\": {\n      \"hookEventName\": \"\\\"PreToolUse\\\"\",\n      \"permissionDecision\": \"\\\"allow\\\" | \\\"deny\\\" | \\\"ask\\\"…[1842 chars]"
+      ]
+    },
+    {
+      "name": "post-badfield-block",
+      "server": "stdio badfield",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}\n\nExpected schema:\n{\n  \"continue\": \"boolean (optional)\",\n  \"suppressOutput\": \"boolean (optional)\",\n  \"stopReason\": \"string (optional)\",\n  \"decision\": \"\\\"approve\\\" | \\\"block\\\" (optional)\",\n  \"reason\": \"string (optional)\",\n  \"systemMessage\": \"string (optional)\",\n  \"terminalSequence\": \"string (optional)\",\n  \"hookSpecificOutput\": {\n    \"for PreToolUse\": {\n      \"hookEventName\": \"\\\"PreToolUse\\\"\",\n      \"permissionDecision\": \"\\\"allow\\\" | \\\"deny\\\" | \\\"ask\\\"…[1842 chars]"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer looks like JSON, but is not a valid hook output.<details>"
+      ]
+    },
+    {
+      "name": "post-badfield-continue",
+      "server": "stdio badfield",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-badfield"
+    },
+    {
+      "name": "post-context",
+      "server": "stdio context",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"SENT_CONTEXT\"}}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook additional context: SENT_CONTEXT"
+      ]
+    },
+    {
+      "name": "post-deny",
+      "server": "stdio deny",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ]
+    },
+    {
+      "name": "post-diefirst-stdio",
+      "server": "stdio diefirst",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "post-diefirst-stdio-block",
+      "server": "stdio diefirst",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-drop-http",
+      "server": "http drop-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ]
+    },
+    {
+      "name": "post-drop-http-block",
+      "server": "http drop-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-drop-http-continue",
+      "server": "http drop-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-drop-http"
+    },
+    {
+      "name": "post-drop-stdio",
+      "server": "stdio drop",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "post-drop-stdio-block",
+      "server": "stdio drop",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-drop-stdio-continue",
+      "server": "stdio drop",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-drop-stdio"
+    },
+    {
+      "name": "post-dropfirst-http",
+      "server": "http drop-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ]
+    },
+    {
+      "name": "post-dropfirst-http-block",
+      "server": "http drop-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-expired-always",
+      "server": "http expired-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2 answered-404-session-expired",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "post-expired-always-block",
+      "server": "http expired-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2 answered-404-session-expired",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "post-expired-always-continue",
+      "server": "http expired-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-expired-always"
+    },
+    {
+      "name": "post-expired-once",
+      "server": "http expired-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "post-expired-once-block",
+      "server": "http expired-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "post-gone-http",
+      "server": "http gone",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 listener-closed",
+      "hookResponses": [
+        "success: {}",
+        "error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one"
+      ]
+    },
+    {
+      "name": "post-gone-http-block",
+      "server": "http gone",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 listener-closed",
+      "hookResponses": [
+        "success: {}",
+        "error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one",
+        "3 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-image",
+      "server": "stdio image",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: [image]"
+      ]
+    },
+    {
+      "name": "post-image-block",
+      "server": "stdio image",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: [image]"
+      ]
+    },
+    {
+      "name": "post-image-continue",
+      "server": "stdio image",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-image"
+    },
+    {
+      "name": "post-input",
+      "server": "stdio object",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\", \"command\": \"${tool_input.command}\", \"missing\": \"${tool_input.nope}\", \"mixed\": \"a-${tool_input.nope}-b\", \"two\": \"${hook_event_name}/${tool_name}\", \"object\": \"${tool_input}\", \"boolean\": \"${tool_response.interrupted}\", \"number\": \"${context_window.context_window_size}\", \"nested\": {\"list\": [\"${tool_name}\", 5, true, null], \"${tool_name}\": \"x\"}, \"literal\": \"$tool_name ${ tool_name } ${} $${tool_name}\", \"length\": \"${tool_input.command.length}\", \"proto\": \"${tool_input.constructor}\", \"index\": \"${nested.0}\"}}"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "post-neverconnects",
+      "server": "stdio never",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "seconds": 2.84
+    },
+    {
+      "name": "post-neverconnects-block",
+      "server": "stdio never",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ],
+      "seconds": 2.82
+    },
+    {
+      "name": "post-neverconnects-continue",
+      "server": "stdio never",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "seconds": 2.82,
+      "sameAs": "post-neverconnects"
+    },
+    {
+      "name": "post-notconfigured",
+      "server": "none",
+      "hooks": {
+        "PostToolUse": [
+          "nosrv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'nosrv' not connected"
+      ]
+    },
+    {
+      "name": "post-notconfigured-block",
+      "server": "none",
+      "hooks": {
+        "PostToolUse": [
+          "nosrv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'nosrv' not connected"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"nosrv/judge\": [nosrv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'nosrv' not connected"
+      ]
+    },
+    {
+      "name": "post-notconfigured-continue",
+      "server": "none",
+      "hooks": {
+        "PostToolUse": [
+          "nosrv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-notconfigured"
+    },
+    {
+      "name": "post-notool",
+      "server": "stdio deny",
+      "hooks": {
+        "PostToolUse": [
+          "srv/absent"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/absent\": SENT_BLOCKED"
+      ]
+    },
+    {
+      "name": "post-notool-block",
+      "server": "stdio deny",
+      "hooks": {
+        "PostToolUse": [
+          "srv/absent {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/absent\": SENT_BLOCKED"
+      ]
+    },
+    {
+      "name": "post-notool-continue",
+      "server": "stdio deny",
+      "hooks": {
+        "PostToolUse": [
+          "srv/absent {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-notool"
+    },
+    {
+      "name": "post-object",
+      "server": "stdio object",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "post-plain",
+      "server": "stdio plain",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: SENT_PLAIN text"
+      ]
+    },
+    {
+      "name": "post-plain-block",
+      "server": "stdio plain",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: SENT_PLAIN text"
+      ]
+    },
+    {
+      "name": "post-plain-continue",
+      "server": "stdio plain",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-plain"
+    },
+    {
+      "name": "post-reasononly",
+      "server": "stdio reasononly",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"reason\":\"SENT_REASON\"}"
+      ]
+    },
+    {
+      "name": "post-reasononly-block",
+      "server": "stdio reasononly",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"reason\":\"SENT_REASON\"}"
+      ]
+    },
+    {
+      "name": "post-reasononly-continue",
+      "server": "stdio reasononly",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-reasononly"
+    },
+    {
+      "name": "post-refused",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ]
+    },
+    {
+      "name": "post-refused-block",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ]
+    },
+    {
+      "name": "post-refused-continue",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-refused"
+    },
+    {
+      "name": "post-restart-http",
+      "server": "http restart",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 3,
+      "serverLog": "initialize tools/list@1 tools/call@1 sessions-forgotten tools/call@1 answered-404-unknown-session initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one",
+        "3 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "post-restart-http-block",
+      "server": "http restart",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 3,
+      "serverLog": "initialize tools/list@1 tools/call@1 sessions-forgotten tools/call@1 answered-404-unknown-session initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one",
+        "3 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "post-restart-stdio",
+      "server": "stdio restart",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 2,
+      "serverLog": "start initialize tools/list tools/call exit-after-answer start initialize tools/call",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one",
+        "3 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ]
+    },
+    {
+      "name": "post-restart-stdio-block",
+      "server": "stdio restart",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 2,
+      "serverLog": "start initialize tools/list tools/call exit-after-answer start initialize tools/call",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one",
+        "3 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": SENT_BLOCKED"
+      ]
+    },
+    {
+      "name": "post-rpcerror",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_RPC_ERROR"
+      ]
+    },
+    {
+      "name": "post-rpcerror-block",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_RPC_ERROR"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-rpcerror-continue",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-rpcerror"
+    },
+    {
+      "name": "post-s500-once",
+      "server": "http s500-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-500",
+      "hookResponses": [
+        "error: Error POSTing to endpoint: {\"error\": \"SENT_500\"}"
+      ]
+    },
+    {
+      "name": "post-s500-once-block",
+      "server": "http s500-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-500",
+      "hookResponses": [
+        "error: Error POSTing to endpoint: {\"error\": \"SENT_500\"}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ]
+    },
+    {
+      "name": "post-sse-drop-always",
+      "server": "sse sse-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "post-sse-drop-always-block",
+      "server": "sse sse-always",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>\n\nThe following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\nsrv\n\nIf the user's request might be served by one of these servers (even if they didn't name it explicitly), call ToolSearch with a relevant keyword — ToolSearch will wait for connecting servers and search their …[988 chars]"
+      ]
+    },
+    {
+      "name": "post-sse-drop-once",
+      "server": "sse sse-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "post-sse-drop-once-block",
+      "server": "sse sse-once",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>\n\nThe following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\nsrv\n\nIf the user's request might be served by one of these servers (even if they didn't name it explicitly), call ToolSearch with a relevant keyword — ToolSearch will wait for connecting servers and search their …[988 chars]"
+      ]
+    },
+    {
+      "name": "post-timeout",
+      "server": "stdio slow",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"timeout\": 2}"
+        ]
+      },
+      "hookResponses": [
+        "cancelled: Hook cancelled"
+      ]
+    },
+    {
+      "name": "post-timeout-block",
+      "server": "stdio slow",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "cancelled: Hook cancelled"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: timed out; blocking because onFailure is \"block\"<why>"
+      ]
+    },
+    {
+      "name": "post-timeout-continue",
+      "server": "stdio slow",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-timeout"
+    },
+    {
+      "name": "post-toolerror",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ]
+    },
+    {
+      "name": "post-toolerror-block",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"srv/judge\": [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool returned an error.<details>"
+      ]
+    },
+    {
+      "name": "post-toolerror-continue",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PostToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "post-toolerror"
+    },
+    {
+      "name": "pre-allow",
+      "server": "stdio allow",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "command": "mkdir made",
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"SENT_ALLOWED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result: (Bash completed with no output)"
+      ]
+    },
+    {
+      "name": "pre-approval",
+      "server": "stdio approval",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: MCP tool \"judge\" on server \"srv\" needs a person's approval, which a hook's call can't ask for, so this hook gave no verdict. Where that tool can be set to always allow, that lets the hook run"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: a PreToolUse mcp_tool hook could not run (MCP tool \"judge\" on server \"srv\" needs a person's approval, which a hook's call can't ask for, so this hook gave no verdict. Where that tool can be set to always allow, that lets the hook run); refusing rather than skipping that gate"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-approval-block",
+      "server": "stdio approval",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: MCP tool \"judge\" on server \"srv\" needs a person's approval, which a hook's call can't ask for, so this hook gave no verdict. Where that tool can be set to always allow, that lets the hook run"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: a PreToolUse mcp_tool hook could not run (MCP tool \"judge\" on server \"srv\" needs a person's approval, which a hook's call can't ask for, so this hook gave no verdict. Where that tool can be set to always allow, that lets the hook run); refusing rather than skipping that gate"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-approval-continue",
+      "server": "stdio approval",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-approval"
+    },
+    {
+      "name": "pre-badfield",
+      "server": "stdio badfield",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}\n\nExpected schema:\n{\n  \"continue\": \"boolean (optional)\",\n  \"suppressOutput\": \"boolean (optional)\",\n  \"stopReason\": \"string (optional)\",\n  \"decision\": \"\\\"approve\\\" | \\\"block\\\" (optional)\",\n  \"reason\": \"string (optional)\",\n  \"systemMessage\": \"string (optional)\",\n  \"terminalSequence\": \"string (optional)\",\n  \"hookSpecificOutput\": {\n    \"for PreToolUse\": {\n      \"hookEventName\": \"\\\"PreToolUse\\\"\",\n      \"permissionDecision\": \"\\\"allow\\\" | \\\"deny\\\" | \\\"ask\\\"…[1842 chars]"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-badfield-block",
+      "server": "stdio badfield",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}\n\nExpected schema:\n{\n  \"continue\": \"boolean (optional)\",\n  \"suppressOutput\": \"boolean (optional)\",\n  \"stopReason\": \"string (optional)\",\n  \"decision\": \"\\\"approve\\\" | \\\"block\\\" (optional)\",\n  \"reason\": \"string (optional)\",\n  \"systemMessage\": \"string (optional)\",\n  \"terminalSequence\": \"string (optional)\",\n  \"hookSpecificOutput\": {\n    \"for PreToolUse\": {\n      \"hookEventName\": \"\\\"PreToolUse\\\"\",\n      \"permissionDecision\": \"\\\"allow\\\" | \\\"deny\\\" | \\\"ask\\\"…[1842 chars]"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer looks like JSON, but is not a valid hook output.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-badfield-continue",
+      "server": "stdio badfield",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-badfield"
+    },
+    {
+      "name": "pre-context",
+      "server": "stdio context",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"SENT_CONTEXT\"}}"
+      ],
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PreToolUse:Bash hook additional context: SENT_CONTEXT"
+      ]
+    },
+    {
+      "name": "pre-denied-server",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "denyRules": [
+        "mcp__srv"
+      ],
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-denied-tool",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "denyRules": [
+        "mcp__srv__judge"
+      ],
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-denied-tool-block",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "denyRules": [
+        "mcp__srv__judge"
+      ],
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-deny",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-diefirst-stdio",
+      "server": "stdio diefirst",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-diefirst-stdio-block",
+      "server": "stdio diefirst",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-drop-http",
+      "server": "http drop-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-drop-http-block",
+      "server": "http drop-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-drop-http-continue",
+      "server": "http drop-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-drop-http"
+    },
+    {
+      "name": "pre-drop-http-five-calls",
+      "server": "http drop-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 5,
+      "callsAtServer": 5,
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer tools/call@1 closed-without-answer tools/call@1 closed-without-answer initialize tools/list@2 tools/call@2 closed-without-answer tools/call@2 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+        "error: Connection closed",
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 6,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one",
+        "4 tool_result: one",
+        "5 tool_result: one",
+        "6 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-drop-stdio",
+      "server": "stdio drop",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-drop-stdio-block",
+      "server": "stdio drop",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-drop-stdio-continue",
+      "server": "stdio drop",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-drop-stdio"
+    },
+    {
+      "name": "pre-dropfirst-http",
+      "server": "http drop-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-dropfirst-http-block",
+      "server": "http drop-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-duplicate",
+      "server": "stdio object",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge",
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "pre-duplicate-input-differs",
+      "server": "stdio object",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge",
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\", \"n\": \"2\"}}"
+        ]
+      },
+      "callsAtServer": 2,
+      "hookResponses": [
+        "success: {}",
+        "success: {}"
+      ]
+    },
+    {
+      "name": "pre-errorjson",
+      "server": "stdio errorjson",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-errorjson-block",
+      "server": "stdio errorjson",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool returned an error.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-expired-always",
+      "server": "http expired-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2 answered-404-session-expired",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "pre-expired-always-block",
+      "server": "http expired-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2 answered-404-session-expired",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "pre-expired-always-continue",
+      "server": "http expired-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-expired-always"
+    },
+    {
+      "name": "pre-expired-once",
+      "server": "http expired-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "pre-expired-once-block",
+      "server": "http expired-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "pre-gone-http",
+      "server": "http gone",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 listener-closed",
+      "hookResponses": [
+        "success: {}",
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-gone-http-block",
+      "server": "http gone",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 listener-closed",
+      "hookResponses": [
+        "success: {}",
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-http-ok",
+      "server": "http ok",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-if-no-fit",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"if\": \"Bash(ls *)\"}"
+        ]
+      },
+      "callsAtServer": 0
+    },
+    {
+      "name": "pre-image",
+      "server": "stdio image",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: [image]"
+      ]
+    },
+    {
+      "name": "pre-image-block",
+      "server": "stdio image",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-image-continue",
+      "server": "stdio image",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-image"
+    },
+    {
+      "name": "pre-input",
+      "server": "stdio object",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\", \"command\": \"${tool_input.command}\", \"missing\": \"${tool_input.nope}\", \"mixed\": \"a-${tool_input.nope}-b\", \"two\": \"${hook_event_name}/${tool_name}\", \"object\": \"${tool_input}\", \"boolean\": \"${tool_response.interrupted}\", \"number\": \"${context_window.context_window_size}\", \"nested\": {\"list\": [\"${tool_name}\", 5, true, null], \"${tool_name}\": \"x\"}, \"literal\": \"$tool_name ${ tool_name } ${} $${tool_name}\", \"length\": \"${tool_input.command.length}\", \"proto\": \"${tool_input.constructor}\", \"index\": \"${nested.0}\"}}"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "pre-late-server-0s",
+      "server": "http, starts to listen after the first result",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 0,
+      "callsAtServer": 0,
+      "serverLog": "server-starts-listening second-prompt",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected",
+        "error: MCP server 'srv' not connected"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 4,
+      "toModel": [
+        "2 tool_result: one",
+        "4 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-late-server-20s",
+      "server": "http, starts to listen after the first result",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 20,
+      "serverLog": "server-starts-listening initialize tools/list@1 second-prompt tools/call@1",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected",
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 4,
+      "toModel": [
+        "2 tool_result: one",
+        "4 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-neverconnects",
+      "server": "stdio never",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "seconds": 2.81
+    },
+    {
+      "name": "pre-neverconnects-block",
+      "server": "stdio never",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ],
+      "permissionDenials": 1,
+      "seconds": 2.38
+    },
+    {
+      "name": "pre-neverconnects-continue",
+      "server": "stdio never",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "seconds": 2.85,
+      "sameAs": "pre-neverconnects"
+    },
+    {
+      "name": "pre-no-input",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"input\": null}"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_BLOCKED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-notconfigured",
+      "server": "none",
+      "hooks": {
+        "PreToolUse": [
+          "nosrv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'nosrv' not connected"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-notconfigured-block",
+      "server": "none",
+      "hooks": {
+        "PreToolUse": [
+          "nosrv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'nosrv' not connected"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [nosrv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'nosrv' not connected"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-notconfigured-continue",
+      "server": "none",
+      "hooks": {
+        "PreToolUse": [
+          "nosrv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-notconfigured"
+    },
+    {
+      "name": "pre-nothing",
+      "server": "stdio nothing",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: "
+      ]
+    },
+    {
+      "name": "pre-nothing-block",
+      "server": "stdio nothing",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: "
+      ]
+    },
+    {
+      "name": "pre-notool",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/absent"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-notool-block",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/absent {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-notool-continue",
+      "server": "stdio deny",
+      "hooks": {
+        "PreToolUse": [
+          "srv/absent {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-notool"
+    },
+    {
+      "name": "pre-object",
+      "server": "stdio object",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "pre-once",
+      "server": "stdio object",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"once\": true}"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 2,
+      "hookResponses": [
+        "success: {}",
+        "success: {}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-onfailure-other",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"sometimes\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool returned an error.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-plain",
+      "server": "stdio plain",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: SENT_PLAIN text"
+      ]
+    },
+    {
+      "name": "pre-plain-block",
+      "server": "stdio plain",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-plain-continue",
+      "server": "stdio plain",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-plain"
+    },
+    {
+      "name": "pre-reasononly",
+      "server": "stdio reasononly",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"reason\":\"SENT_REASON\"}"
+      ]
+    },
+    {
+      "name": "pre-reasononly-block",
+      "server": "stdio reasononly",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-reasononly-continue",
+      "server": "stdio reasononly",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-reasononly"
+    },
+    {
+      "name": "pre-refused",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-refused-block",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-refused-continue",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-refused"
+    },
+    {
+      "name": "pre-restart-http",
+      "server": "http restart",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 3,
+      "serverLog": "initialize tools/list@1 tools/call@1 sessions-forgotten tools/call@1 answered-404-unknown-session initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "pre-restart-http-block",
+      "server": "http restart",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 3,
+      "serverLog": "initialize tools/list@1 tools/call@1 sessions-forgotten tools/call@1 answered-404-unknown-session initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "pre-restart-stdio",
+      "server": "stdio restart",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 2,
+      "serverLog": "start initialize tools/list tools/call exit-after-answer start initialize tools/call",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-restart-stdio-block",
+      "server": "stdio restart",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "callsAtServer": 2,
+      "serverLog": "start initialize tools/list tools/call exit-after-answer start initialize tools/call",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-rpcerror",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_RPC_ERROR"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-rpcerror-block",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_RPC_ERROR"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-rpcerror-continue",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-rpcerror"
+    },
+    {
+      "name": "pre-s500-once",
+      "server": "http s500-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-500",
+      "hookResponses": [
+        "error: Error POSTing to endpoint: {\"error\": \"SENT_500\"}"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-s500-once-block",
+      "server": "http s500-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-500",
+      "hookResponses": [
+        "error: Error POSTing to endpoint: {\"error\": \"SENT_500\"}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-sse-drop-always",
+      "server": "sse sse-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-sse-drop-always-block",
+      "server": "sse sse-always",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-sse-drop-once",
+      "server": "sse sse-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-sse-drop-once-block",
+      "server": "sse sse-once",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-startslow",
+      "server": "stdio startslow",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call",
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-status-message",
+      "server": "stdio object",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"statusMessage\": \"SENT_STATUS\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "pre-structured",
+      "server": "stdio structured",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: "
+      ]
+    },
+    {
+      "name": "pre-structured-block",
+      "server": "stdio structured",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: "
+      ]
+    },
+    {
+      "name": "pre-timeout",
+      "server": "stdio slow",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"timeout\": 2}"
+        ]
+      },
+      "hookResponses": [
+        "cancelled: Hook cancelled"
+      ],
+      "notices": [
+        "A hook didn't answer in time, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-timeout-block",
+      "server": "stdio slow",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "cancelled: Hook cancelled"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: timed out; blocking because onFailure is \"block\"<why>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-timeout-continue",
+      "server": "stdio slow",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-timeout"
+    },
+    {
+      "name": "pre-toolerror",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ]
+    },
+    {
+      "name": "pre-toolerror-block",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool returned an error.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-toolerror-continue",
+      "server": "stdio toolerror",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-toolerror"
+    },
+    {
+      "name": "pre-twoblocks",
+      "server": "stdio twoblocks",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: SENT_ONE\nSENT_TWO"
+      ]
+    },
+    {
+      "name": "pre-twoblocks-block",
+      "server": "stdio twoblocks",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-unknownfield",
+      "server": "stdio unknownfield",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"verdict\":\"ok\"}"
+      ]
+    },
+    {
+      "name": "pre-unknownfield-block",
+      "server": "stdio unknownfield",
+      "hooks": {
+        "PreToolUse": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "prompt-allow",
+      "server": "stdio allow",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"approve\"}"
+      ]
+    },
+    {
+      "name": "prompt-approval",
+      "server": "stdio approval",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_NEEDS_APPROVAL"
+      ]
+    },
+    {
+      "name": "prompt-approval-block",
+      "server": "stdio approval",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_NEEDS_APPROVAL"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-approval-continue",
+      "server": "stdio approval",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-approval"
+    },
+    {
+      "name": "prompt-badfield",
+      "server": "stdio badfield",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}\n\nExpected schema:\n{\n  \"continue\": \"boolean (optional)\",\n  \"suppressOutput\": \"boolean (optional)\",\n  \"stopReason\": \"string (optional)\",\n  \"decision\": \"\\\"approve\\\" | \\\"block\\\" (optional)\",\n  \"reason\": \"string (optional)\",\n  \"systemMessage\": \"string (optional)\",\n  \"terminalSequence\": \"string (optional)\",\n  \"hookSpecificOutput\": {\n    \"for PreToolUse\": {\n      \"hookEventName\": \"\\\"PreToolUse\\\"\",\n      \"permissionDecision\": \"\\\"allow\\\" | \\\"deny\\\" | \\\"ask\\\"…[1842 chars]"
+      ]
+    },
+    {
+      "name": "prompt-badfield-block",
+      "server": "stdio badfield",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}\n\nExpected schema:\n{\n  \"continue\": \"boolean (optional)\",\n  \"suppressOutput\": \"boolean (optional)\",\n  \"stopReason\": \"string (optional)\",\n  \"decision\": \"\\\"approve\\\" | \\\"block\\\" (optional)\",\n  \"reason\": \"string (optional)\",\n  \"systemMessage\": \"string (optional)\",\n  \"terminalSequence\": \"string (optional)\",\n  \"hookSpecificOutput\": {\n    \"for PreToolUse\": {\n      \"hookEventName\": \"\\\"PreToolUse\\\"\",\n      \"permissionDecision\": \"\\\"allow\\\" | \\\"deny\\\" | \\\"ask\\\"…[1842 chars]"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer looks like JSON, but is not a valid hook output.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-badfield-continue",
+      "server": "stdio badfield",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-badfield"
+    },
+    {
+      "name": "prompt-context",
+      "server": "stdio context",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"hookSpecificOutput\": {\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": \"SENT_CONTEXT\"}}"
+      ],
+      "toModel": [
+        "1 text system, in the environment reminder: UserPromptSubmit hook additional context: SENT_CONTEXT",
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "prompt-deny",
+      "server": "stdio deny",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-diefirst-stdio",
+      "server": "stdio diefirst",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "prompt-diefirst-stdio-block",
+      "server": "stdio diefirst",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-drop-http",
+      "server": "http drop-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ]
+    },
+    {
+      "name": "prompt-drop-http-block",
+      "server": "http drop-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-drop-http-continue",
+      "server": "http drop-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-drop-http"
+    },
+    {
+      "name": "prompt-drop-stdio",
+      "server": "stdio drop",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "prompt-drop-stdio-block",
+      "server": "stdio drop",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call exit-without-answer",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-drop-stdio-continue",
+      "server": "stdio drop",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-drop-stdio"
+    },
+    {
+      "name": "prompt-dropfirst-http",
+      "server": "http drop-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ]
+    },
+    {
+      "name": "prompt-dropfirst-http-block",
+      "server": "http drop-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 closed-without-answer",
+      "hookResponses": [
+        "error: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-expired-always",
+      "server": "http expired-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2 answered-404-session-expired",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "prompt-expired-always-block",
+      "server": "http expired-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2 answered-404-session-expired",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice",
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "prompt-expired-always-continue",
+      "server": "http expired-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-expired-always"
+    },
+    {
+      "name": "prompt-expired-once",
+      "server": "http expired-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice",
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "prompt-expired-once-block",
+      "server": "http expired-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 2,
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-404-session-expired initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice",
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "prompt-gone-http",
+      "server": "http gone",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 1,
+      "serverLog": "initialize tools/list@1 tools/call@1 listener-closed second-prompt",
+      "hookResponses": [
+        "success: {}",
+        "error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+      ],
+      "toModel": []
+    },
+    {
+      "name": "prompt-gone-http-block",
+      "server": "http gone",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 1,
+      "serverLog": "initialize tools/list@1 tools/call@1 listener-closed second-prompt",
+      "hookResponses": [
+        "success: {}",
+        "error: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-image",
+      "server": "stdio image",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: [image]"
+      ],
+      "toModel": [
+        "1 text system, in the environment reminder: UserPromptSubmit hook success: [image]",
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "prompt-image-block",
+      "server": "stdio image",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-image-continue",
+      "server": "stdio image",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-image"
+    },
+    {
+      "name": "prompt-input",
+      "server": "stdio object",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"input\": {\"event\": \"${hook_event_name}\", \"command\": \"${tool_input.command}\", \"prompt\": \"${prompt}\"}}"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "prompt-late-server-0s",
+      "server": "http, starts to listen after the first result",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 0,
+      "callsAtServer": 0,
+      "serverLog": "server-starts-listening second-prompt",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected",
+        "error: MCP server 'srv' not connected"
+      ],
+      "toModel": []
+    },
+    {
+      "name": "prompt-late-server-20s",
+      "server": "http, starts to listen after the first result",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 20,
+      "serverLog": "server-starts-listening initialize tools/list@1 second-prompt tools/call@1",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Second."
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-late-server-block",
+      "server": "http, starts to listen after the first result",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 5,
+      "serverLog": "server-starts-listening initialize tools/list@1 second-prompt tools/call@1",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected",
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Second."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-never-default-timeouts",
+      "server": "stdio never",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "seconds": 27.85
+    },
+    {
+      "name": "prompt-never-hook-timeout",
+      "server": "stdio never",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice",
+      "seconds": 27.36
+    },
+    {
+      "name": "prompt-neverconnects",
+      "server": "stdio never",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "seconds": 2.84
+    },
+    {
+      "name": "prompt-neverconnects-block",
+      "server": "stdio never",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "callsAtServer": 0,
+      "serverLog": "start initialize",
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice",
+      "seconds": 2.34
+    },
+    {
+      "name": "prompt-neverconnects-continue",
+      "server": "stdio never",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "env": {
+        "MCP_TIMEOUT": "3000"
+      },
+      "seconds": 2.8,
+      "sameAs": "prompt-neverconnects"
+    },
+    {
+      "name": "prompt-notconfigured",
+      "server": "none",
+      "hooks": {
+        "UserPromptSubmit": [
+          "nosrv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'nosrv' not connected"
+      ]
+    },
+    {
+      "name": "prompt-notconfigured-block",
+      "server": "none",
+      "hooks": {
+        "UserPromptSubmit": [
+          "nosrv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'nosrv' not connected"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[nosrv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'nosrv' not connected"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-notconfigured-continue",
+      "server": "none",
+      "hooks": {
+        "UserPromptSubmit": [
+          "nosrv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-notconfigured"
+    },
+    {
+      "name": "prompt-nothing",
+      "server": "stdio nothing",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: "
+      ]
+    },
+    {
+      "name": "prompt-notool",
+      "server": "stdio deny",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/absent"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-notool-block",
+      "server": "stdio deny",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/absent {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-notool-continue",
+      "server": "stdio deny",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/absent {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-notool"
+    },
+    {
+      "name": "prompt-object",
+      "server": "stdio object",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {}"
+      ]
+    },
+    {
+      "name": "prompt-plain",
+      "server": "stdio plain",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: SENT_PLAIN text"
+      ],
+      "toModel": [
+        "1 text system, in the environment reminder: UserPromptSubmit hook success: SENT_PLAIN text",
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "prompt-plain-block",
+      "server": "stdio plain",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-plain-continue",
+      "server": "stdio plain",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-plain"
+    },
+    {
+      "name": "prompt-reasononly",
+      "server": "stdio reasononly",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: {\"reason\":\"SENT_REASON\"}"
+      ]
+    },
+    {
+      "name": "prompt-reasononly-block",
+      "server": "stdio reasononly",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: The MCP tool's answer is not a hook's JSON output, {} or empty."
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool's answer is not a hook's JSON output, {} or empty.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-reasononly-continue",
+      "server": "stdio reasononly",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-reasononly"
+    },
+    {
+      "name": "prompt-refused",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ]
+    },
+    {
+      "name": "prompt-refused-block",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "callsAtServer": 0,
+      "hookResponses": [
+        "error: MCP server 'srv' not connected"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nMCP server 'srv' not connected"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-refused-continue",
+      "server": "http, a port where nothing listens",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-refused"
+    },
+    {
+      "name": "prompt-restart-http",
+      "server": "http restart",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 1,
+      "callsAtServer": 3,
+      "serverLog": "initialize tools/list@1 tools/call@1 sessions-forgotten second-prompt tools/call@1 answered-404-unknown-session initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Second."
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "result": "the last notice",
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "prompt-restart-http-block",
+      "server": "http restart",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 1,
+      "callsAtServer": 3,
+      "serverLog": "initialize tools/list@1 tools/call@1 sessions-forgotten second-prompt tools/call@1 answered-404-unknown-session initialize tools/list@2 tools/call@2",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Second."
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "result": "the last notice",
+      "debugLines": [
+        "Hooks: mcp_tool calling 'srv' again, because its session expired"
+      ]
+    },
+    {
+      "name": "prompt-restart-stdio",
+      "server": "stdio restart",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 1,
+      "callsAtServer": 2,
+      "serverLog": "start initialize tools/list tools/call exit-after-answer second-prompt start initialize tools/call",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Second."
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-restart-stdio-block",
+      "server": "stdio restart",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "prompts": [
+        "First.",
+        "Second."
+      ],
+      "secondsBetweenPrompts": 1,
+      "callsAtServer": 2,
+      "serverLog": "start initialize tools/list tools/call exit-after-answer second-prompt start initialize tools/call",
+      "hookResponses": [
+        "success: {}",
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Second."
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-rpcerror",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_RPC_ERROR"
+      ]
+    },
+    {
+      "name": "prompt-rpcerror-block",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_RPC_ERROR"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-rpcerror-continue",
+      "server": "stdio rpcerror",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-rpcerror"
+    },
+    {
+      "name": "prompt-s500-once",
+      "server": "http s500-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-500",
+      "hookResponses": [
+        "error: Error POSTing to endpoint: {\"error\": \"SENT_500\"}"
+      ]
+    },
+    {
+      "name": "prompt-s500-once-block",
+      "server": "http s500-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "initialize tools/list@1 tools/call@1 answered-500",
+      "hookResponses": [
+        "error: Error POSTing to endpoint: {\"error\": \"SENT_500\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-sse-drop-always",
+      "server": "sse sse-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "prompt-sse-drop-always-block",
+      "server": "sse sse-always",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-sse-drop-once",
+      "server": "sse sse-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3 tools/list@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ]
+    },
+    {
+      "name": "prompt-sse-drop-once-block",
+      "server": "sse sse-once",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "serverLog": "event-stream-opened@1 initialize@1 tools/list@1 tools/call@1 event-stream-closed event-stream-opened@2 event-stream-opened@3 initialize@3",
+      "hookResponses": [
+        "error: Connection closed"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe call to the MCP server failed.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-startslow",
+      "server": "stdio startslow",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "serverLog": "start initialize tools/list tools/call",
+      "hookResponses": [
+        "success: {\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-timeout",
+      "server": "stdio slow",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"timeout\": 2}"
+        ]
+      },
+      "hookResponses": [
+        "cancelled: Hook cancelled"
+      ]
+    },
+    {
+      "name": "prompt-timeout-block",
+      "server": "stdio slow",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "cancelled: Hook cancelled"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: timed out; blocking because onFailure is \"block\"<why>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-timeout-continue",
+      "server": "stdio slow",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"timeout\": 2, \"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-timeout"
+    },
+    {
+      "name": "prompt-toolerror",
+      "server": "stdio toolerror",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ]
+    },
+    {
+      "name": "prompt-toolerror-block",
+      "server": "stdio toolerror",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"block\"}"
+        ]
+      },
+      "hookResponses": [
+        "error: SENT_TOOL_ERROR"
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[srv/judge]: failed; blocking because onFailure is \"block\"<why>\nThe MCP tool returned an error.<details>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "result": "the last notice"
+    },
+    {
+      "name": "prompt-toolerror-continue",
+      "server": "stdio toolerror",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "prompt-toolerror"
+    },
+    {
+      "name": "prompt-twoblocks",
+      "server": "stdio twoblocks",
+      "hooks": {
+        "UserPromptSubmit": [
+          "srv/judge"
+        ]
+      },
+      "hookResponses": [
+        "success: SENT_ONE\nSENT_TWO"
+      ],
+      "toModel": [
+        "1 text system, in the environment reminder: UserPromptSubmit hook success: SENT_ONE\nSENT_TWO",
+        "2 tool_result: one"
+      ]
+    }
+  ]
+}

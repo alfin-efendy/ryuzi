@@ -1,0 +1,548 @@
+{
+  "case": "usage-prompt-cache-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "loopback mock Provider and a loopback proxy that refuses every request",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f04/driver/f04_25_cases.py", "fixtureFile": "stock/cap-s1-f04/driver/f04_25_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "interactive runs in a 120x40 fullscreen pseudo console, --permission-mode default, fresh profile, home and workspace for each run",
+    "a dummy ANTHROPIC_API_KEY and the mock as ANTHROPIC_BASE_URL; no subscription; DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and DISABLE_AUTOUPDATER are set; a proxy refuses every other request",
+    "each Turn is one prompt 'Prompt N.' answered 'ANSWER-N!' with the usage that replyUsage names; in case second-model the second reply is the mock's default, 12 input and 5 output tokens",
+    "/cost, /usage or /stats is typed and entered; Escape closes the panel between two readings"
+  ],
+  "summary": [
+    "Estimated cost and each Usage by model row write the cost with four decimals up to $0.5000 and with two above it ($0.5000 for 0.5, $0.50 for 0.504)",
+    "a modelPricing row or multiplier in the user's settings changes nothing: the reference honors it from managed settings only (case one-turn-multiplier-only: $0.0001 with multiplier 2)",
+    "a Model the reference does not know adds ' (costs may be inaccurate due to usage of unknown models)' to Estimated cost",
+    "token counts: plain below 1000, then 1.0k, 20.0k, 125.0k, 1.2m",
+    "Prompt cache (main) reads 'N request(s) · P% of input tokens from cache · no misses · <state>'; the state is 'no prompt caching reported by the API', 'warm (5m TTL, last activity Xs ago)' or 'cold — idle Xs, next turn re-caches ~N tokens'",
+    "after a lost cache it reads '1 miss (last Xs ago — likely cause: prompt unchanged — likely server-side, 21.0k tokens re-cached)' (case read-then-lost)",
+    "the percentage is cache read over all input tokens of the main conversation: 48% for 2000 read of 4124",
+    "the row wraps at the panel's width, and the next line starts in the column of the label's value",
+    "with a second Model, Usage by model has one row for each, in the order of first use, and Prompt cache (main) counts the requests of both (case second-model)",
+    "with no request yet the tab shows 'Usage:  0 input, 0 output, 0 cache read, 0 cache write' and no Usage by model or Prompt cache row",
+    "/stats opens the Stats tab: 'No stats yet' and 'Stats appear after your first conversation' before a conversation (case no-turn)"
+  ],
+  "coverage": {
+    "recorded": [
+      "one-turn-priced",
+      "one-turn-list-price",
+      "one-turn-multiplier-only",
+      "one-turn-multiplier-and-row",
+      "one-turn-row-for-other-model",
+      "one-turn-unknown-model",
+      "write-then-read",
+      "write-then-read-list-price",
+      "writes-only",
+      "read-then-lost",
+      "no-cache-two-turns",
+      "large-counts",
+      "cost-exactly-half",
+      "cost-just-above-half",
+      "cost-twelve",
+      "second-model",
+      "no-turn",
+      "stats-after-turn-then-tabs"
+    ],
+    "notRecorded": [
+      "modelPricing in managed settings: the managed settings file is a file of the machine, outside the run's folder",
+      "a subscription's 1h cache TTL and plan usage rows",
+      "the expected-rebuild part of the row after compaction",
+      "the classic renderer"
+    ]
+  },
+  "normalizations": [
+    "screen rows are [row number, text] from the panel's tab strip down; empty rows are left out",
+    "<time> is a clock time",
+    "the wall duration is an observation and differs from run to run, as do the seconds after 'last activity', 'last' and 'idle'"
+  ],
+  "cases": [
+    {
+      "name": "one-turn-priced",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  9s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "one-turn-list-price",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  12s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "one-turn-multiplier-only",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"multiplier": 2},
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  14s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "one-turn-multiplier-and-row",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}, "multiplier": 2},
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  11s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "one-turn-row-for-other-model",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-sonnet-4-6": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  9s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "one-turn-unknown-model",
+      "argv": ["--model", "claude-invented-1", "--permission-mode", "default"],
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-invented-1"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001 (costs may be inaccurate due to usage of unknown models)"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  9s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-invented-1:      12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "write-then-read",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite5m": 5, "cacheWrite1h": 5}}},
+      "replyUsage": [
+        {"input_tokens": 12, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 0, "output_tokens": 5},
+        {"input_tokens": 12, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 2000, "output_tokens": 5}
+      ],
+      "requestModels": ["claude-opus-5-5", "claude-opus-5-5"],
+      "screens": {
+        "cost1": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0101"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  10s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 2.0k cache write ($0.0101)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · warm (5m TTL, last activity 5s ago)"],
+          [14, "  ←/→ to switch · esc to close"]
+        ],
+        "cost2": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0112"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  21s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        24 input, 10 output, 2.0k cache read, 2.1k cache write ($0.0112)"],
+          [12, "  Prompt cache (main):    2 requests · 48% of input tokens from cache · no misses · warm (5m TTL, last activity 5s"],
+          [13, "                          ago)"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "write-then-read-list-price",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "replyUsage": [
+        {"input_tokens": 12, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 0, "output_tokens": 5},
+        {"input_tokens": 12, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 2000, "output_tokens": 5}
+      ],
+      "requestModels": ["claude-opus-5-5", "claude-opus-5-5"],
+      "screens": {
+        "cost1": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0101"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  10s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 2.0k cache write ($0.0101)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · warm (5m TTL, last activity 5s ago)"],
+          [14, "  ←/→ to switch · esc to close"]
+        ],
+        "cost2": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0112"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  22s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        24 input, 10 output, 2.0k cache read, 2.1k cache write ($0.0112)"],
+          [12, "  Prompt cache (main):    2 requests · 48% of input tokens from cache · no misses · warm (5m TTL, last activity 5s"],
+          [13, "                          ago)"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "writes-only",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite5m": 5, "cacheWrite1h": 5}}},
+      "replyUsage": [
+        {"input_tokens": 12, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 0, "output_tokens": 5},
+        {"input_tokens": 12, "cache_creation_input_tokens": 300, "cache_read_input_tokens": 0, "output_tokens": 5}
+      ],
+      "requestModels": ["claude-opus-5-5", "claude-opus-5-5"],
+      "screens": {
+        "cost1": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0101"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  10s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 2.0k cache write ($0.0101)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · warm (5m TTL, last activity 5s ago)"],
+          [14, "  ←/→ to switch · esc to close"]
+        ],
+        "cost2": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0118"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  22s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        24 input, 10 output, 0 cache read, 2.3k cache write ($0.0118)"],
+          [12, "  Prompt cache (main):    2 requests · 0% of input tokens from cache · no misses · warm (5m TTL, last activity 5s ago)"],
+          [14, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "read-then-lost",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite5m": 5, "cacheWrite1h": 5}}},
+      "replyUsage": [
+        {"input_tokens": 12, "cache_creation_input_tokens": 20000, "cache_read_input_tokens": 0, "output_tokens": 5},
+        {"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 20000, "output_tokens": 5},
+        {"input_tokens": 12, "cache_creation_input_tokens": 21000, "cache_read_input_tokens": 0, "output_tokens": 5}
+      ],
+      "requestModels": ["claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.2094"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  15s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        36 input, 15 output, 20.0k cache read, 41.0k cache write ($0.2094)"],
+          [12, "  Prompt cache (main):    3 requests · 33% of input tokens from cache · 1 miss (last 5s ago — likely cause: prompt"],
+          [13, "                          unchanged — likely server-side, 21.0k tokens re-cached) · warm (5m TTL, last activity 5s"],
+          [14, "                          ago)"],
+          [16, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "no-cache-two-turns",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [
+        {"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5},
+        {"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}
+      ],
+      "requestModels": ["claude-opus-5-5", "claude-opus-5-5"],
+      "screens": {
+        "cost1": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  8s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ],
+        "cost2": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0003"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  20s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        24 input, 10 output, 0 cache read, 0 cache write ($0.0003)"],
+          [12, "  Prompt cache (main):    2 requests · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "large-counts",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite5m": 5, "cacheWrite1h": 5}}},
+      "replyUsage": [{"input_tokens": 1234567, "cache_creation_input_tokens": 999, "cache_read_input_tokens": 1000, "output_tokens": 45678}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $5.86"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  13s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        1.2m input, 45.7k output, 1.0k cache read, 999 cache write ($5.86)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · warm (5m TTL, last activity 10s ago)"],
+          [14, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "cost-exactly-half",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [{"input_tokens": 125000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.5000"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  9s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        125.0k input, 0 output, 0 cache read, 0 cache write ($0.5000)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "cost-just-above-half",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [{"input_tokens": 126000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.50"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  8s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        126.0k input, 0 output, 0 cache read, 0 cache write ($0.50)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "cost-twelve",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [{"input_tokens": 3000000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 17}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $12.00"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  15s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        3.0m input, 17 output, 0 cache read, 0 cache write ($12.00)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "second-model",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite5m": 5, "cacheWrite1h": 5}}},
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-sonnet-4-6"],
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0103"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  22s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 2.0k cache write ($0.0101)"],
+          [12, "  claude-sonnet-4-6:      12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [13, "  Prompt cache (main):    2 requests · 0% of input tokens from cache · no misses · cold — idle 7s, next turn re-caches"],
+          [14, "                          ~12 tokens"],
+          [16, "  ←/→ to switch · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "no-turn",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "screens": {
+        "cost": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0000"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  5s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage:                  0 input, 0 output, 0 cache read, 0 cache write"],
+          [12, "  ←/→ to switch · esc to close"]
+        ],
+        "usage": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0000"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  13s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage:                  0 input, 0 output, 0 cache read, 0 cache write"],
+          [12, "  ←/→ to switch · esc to close"]
+        ],
+        "stats": [[3, "  Settings  Status   Config   Usage   Stats"], [5, "  No stats yet"], [6, "  Stats appear after your first conversation"], [8, "  ←/→ to switch · esc to close"]]
+      }
+    },
+    {
+      "name": "stats-after-turn-then-tabs",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "userModelPricing": {"overrides": {"claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0, "cacheWrite5m": 0, "cacheWrite1h": 0}}},
+      "replyUsage": [{"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}],
+      "requestModels": ["claude-opus-5-5"],
+      "screens": {
+        "usage": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "  Session"],
+          [6, "  Estimated cost:         $0.0001"],
+          [7, "  Total duration (API):   0s"],
+          [8, "  Total duration (wall):  9s"],
+          [9, "  Total code changes:     0 lines added, 0 lines removed"],
+          [10, "  Usage by model:"],
+          [11, "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)"],
+          [12, "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the"],
+          [13, "                          API"],
+          [15, "  ←/→ to switch · esc to close"]
+        ],
+        "stats": [
+          [3, "  Settings  Status   Config   Usage   Stats"],
+          [5, "   Overview   Models"],
+          [8, "      Jan Feb Mar  Apr May  Jun Jul Aug  Sep Oct Nov  Dec"],
+          [9, "      ····················································"],
+          [10, "  Mon ····················································"],
+          [11, "      ····················································"],
+          [12, "  Wed ····················································"],
+          [13, "      ····················································"],
+          [14, "  Fri ····················································"],
+          [15, "      ···················································█"],
+          [17, "      Less ░ ▒ ▓ █ More"],
+          [19, "  All time · Last 7 days · Last 30 days"],
+          [21, "  Favorite model: Opus 5.5        Total tokens: 17"],
+          [23, "  Sessions: 1                     Longest session: 0s"],
+          [24, "  Active days: 1/1                Longest streak: 1 day"],
+          [25, "  Most active day: Jan 2          Current streak: 1 day"],
+          [26, "  Input 12 · Output 5 · Cache read 0 · Cache write 0"],
+          [28, "  ↓ to navigate · ←/→ to switch · esc to close"]
+        ]
+      }
+    }
+  ],
+  "claude-opus-5-5RatesThatGiveTheRecordedCosts": {"input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite5m": 5}
+}

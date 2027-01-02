@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Nothing records `plugin update`, and Ryuzi answers it as unsupported. The install message already tells the user to run it when the marketplace holds a newer version. Spec: f10-extensions-and-hooks R61.
+Ryuzi answers `plugin update` as unsupported. The install message already tells the user to run it when the marketplace holds a newer version. Spec: f10-extensions-and-hooks R61.
 
 ## Interfaces
 
@@ -34,11 +34,24 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `plugin update` (with a plugin name, `--scope`, `--yes`, `--accept-command` and `--json`) is recorded as a fixture beside the existing ones. The recording follows the probe harness: print mode, a fresh profile and workspace, every address on loopback, no file of the user's home read. It includes a plugin that is already current, a plugin that is not installed, and the run without `--scope`, where the reference detects the scope. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [x] AC1 The behaviour of the reference is recorded: `tests/fixtures/extensions/plugin-update-print.json` holds `plugin update` for a directory marketplace, a git marketplace and a command entry, with its refusals, from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
 - [ ] AC2 Given an installed plugin and a newer version in its directory marketplace, when `plugin update` runs, then the cache folders (the new version and the old one), the install records, stdout, stderr and the exit status equal the recording after the identity substitutions of ADR 0003, ADR 0004 and ADR 0046. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given a plugin that is current, a plugin that is not installed, an unknown `--scope`, and `--json`, then stdout, stderr and the exit status equal the recording of each case. Verify: a test at AS1 per case.
 - [ ] AC4 Given a marketplace entry that is installed by running a command, then `plugin update` refuses to run a changed command without `--yes` or `--accept-command <sha256>` when stdin or stdout is not a terminal, as the recording shows. Verify: a test at AS1.
 - [ ] AC5 The ledger row of R61 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, and `index.md` is regenerated with `make docs-index`. Verify: read the row, then `make docs-check` prints no failure for the family folder.
+
+## Edge cases to pin
+
+- A directory marketplace plugin with an unchanged version says that it is read from its folder, and nothing changes, also when its files changed (cases `dir-current`, `dir-edited-same-version`).
+- An older version is taken like a newer one. A version that has a cache folder already reuses that folder as it is (cases `dir-older`, `git-refreshed-two`).
+- `plugin update` does not fetch a git marketplace. It sees a new commit only after `plugin marketplace update` (cases `git-newer`, `git-refreshed`).
+- Without a version, a directory plugin is `unknown` and is refreshed at every update. A git plugin has the commit's first 12 digits (cases `dir-no-version`, `git-refreshed-no-version`).
+- One run updates one scope. Without `--scope` it is local, then project, then user (case `dir-all-scopes`). `--scope` accepts `managed` too (case `words`).
+- The old cache folder gets `.orphaned_at` when no record names it any more.
+- A disabled plugin is updated (case `disabled`).
+- A `plugin.json` that does not parse updates the plugin to `unknown` and succeeds (case `bad-manifest`).
+- A command entry's command runs in the user's home folder. An unchanged command runs again without a question (case `command-same`).
+- A changed command with `--json` prints the command text and then one line with `shownCommand.sha256` (case `command-changed`).
 
 ## Test seam
 

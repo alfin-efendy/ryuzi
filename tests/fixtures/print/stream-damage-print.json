@@ -1,0 +1,1236 @@
+{
+  "case": "print-stream-damage",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print with the three standard streams as pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_09_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_09_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the default Model of the build is used (claude-opus-5-6); a request without tools, such as the one for a title, gets the reply 'ok' and is left out",
+    "the mock streams a reply that calls Write with its input in three deltas (AAAA, BBBB, CCCC), or a text block first; --permission-mode acceptEdits lets the call run",
+    "'damagedStream' is the first reply, one entry for each frame, with '|' between its lines; it is the same for the other values of the variable",
+    "the request after a damaged stream, and the request after a tool ran, get a further reply (AFTER_REPLY); a request without streaming gets 'ok'"
+  ],
+  "summary": [
+    "The four reasons behave alike. With the check on, a damaged frame inside an open content block ends the stream: no tool runs.",
+    "Nothing of a block had stopped: the same messages are sent once more without streaming, and its reply is the Turn's. With CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1 the Turn ends with 'API Error: Stream event unreadable', exit status 1, terminal_reason api_error and no api_error_status.",
+    "A whole block had stopped: in print, the request goes on from it with an appended assistant message and a user message that asks to resume. When every reply is damaged so, four requests are sent and the Turn ends with 'API Error: The response stream was malformed. The response above may be incomplete.'",
+    "The check sees only frames after the first content_block_start and inside an open block. A damaged extra frame before the first block or between two blocks is passed over, and the tool runs on the whole input.",
+    "CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK turns the check off for 1, true, yes and ON; 0 and false leave it on. With the check off, the damaged delta is dropped and the tool runs on the input without it (the file holds AAAACCCC).",
+    "The reason is written only to the debug log."
+  ],
+  "coverage": {
+    "recorded": [
+      "print json for each of the four reasons, before and after the first content_block_start, with the variable unset, 1 and 0, and without the request without streaming",
+      "print text and stream-json with name_one_letter_off",
+      "the values true, yes, ON and false",
+      "a damaged frame before and after a whole block had streamed, and every reply damaged"
+    ],
+    "notRecorded": [
+      "the reasons 'joined', 'empty_object' and 'other_type', which are no damage reasons of the ticket",
+      "a damaged frame in a thinking block, in a sub-agent or in a compaction request",
+      "a damaged reply of the request without streaming: it is one JSON body and has no frames",
+      "the other byte that the check names (NUL): the damaged_line cases use U+FFFD"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run"
+  ],
+  "debugLogWarnings": {
+    "damaged_line": "[WARN] Stream failed as damaged (damaged_line). CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK=1 turns this check off, but a tool could then run on incomplete input.",
+    "quoted_name": "[WARN] Stream failed as damaged (quoted_name). CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK=1 turns this check off, but a tool could then run on incomplete input.",
+    "nameless_event": "[WARN] Stream failed as damaged (nameless_event). CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK=1 turns this check off, but a tool could then run on incomplete input.",
+    "name_one_letter_off": "[WARN] Stream failed as damaged (name_one_letter_off). CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK=1 turns this check off, but a tool could then run on incomplete input."
+  },
+  "cases": [
+    {
+      "name": "damaged_line-after-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta� | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "damaged_line-after-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "damaged_line-after-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "damaged_line-before-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_delta� | data: content_block_delta 0 input_json_delta XXXX",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "damaged_line-before-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "damaged_line-before-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "damaged_line-after-nofallback",
+      "shows": "Without the request without streaming, the failure is the Turn's end.",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": null, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Stream event unreadable", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "quoted_name-after-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta\" | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "quoted_name-after-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "quoted_name-after-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "quoted_name-before-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_delta\" | data: content_block_delta 0 input_json_delta XXXX",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "quoted_name-before-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "quoted_name-before-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "quoted_name-after-nofallback",
+      "shows": "Without the request without streaming, the failure is the Turn's end.",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": null, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Stream event unreadable", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "nameless_event-after-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "nameless_event-after-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "nameless_event-after-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "nameless_event-before-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "data: content_block_delta 0 input_json_delta XXXX",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "nameless_event-before-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "nameless_event-before-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "nameless_event-after-nofallback",
+      "shows": "Without the request without streaming, the failure is the Turn's end.",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": null, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Stream event unreadable", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "name_one_letter_off-after-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "name_one_letter_off-after-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "name_one_letter_off-after-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "name_one_letter_off-before-unset",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_delte | data: content_block_delta 0 input_json_delta XXXX",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "name_one_letter_off-before-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "name_one_letter_off-before-set0",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "name_one_letter_off-after-nofallback",
+      "shows": "Without the request without streaming, the failure is the Turn's end.",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": null, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Stream event unreadable", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "after-true",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "true"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "after-yes",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "yes"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "after-on",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "ON"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "after-false",
+      "shows": "Any other value leaves the check on.",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "false"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "start-frame-damaged",
+      "shows": "The damaged frame is the first content_block_start itself.",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | x�: 1 | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "between-blocks",
+      "shows": "A damaged frame after a block stopped and before the next one is not seen.",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 text",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_ONE'",
+        "event: content_block_stop | data: content_block_stop",
+        "event: content_block_delte | data: content_block_delta 1 input_json_delta XXXX",
+        "event: content_block_start | data: content_block_start 1 tool_use",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}, {"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "text-delta",
+      "shows": "A damaged frame in a text block that has not stopped: nothing of it is kept.",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 text",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_ONE '",
+        "event: content_block_delte | data: content_block_delta 0 text_delta 'LOST '",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_TWO'",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "text-delta-nofallback",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": null, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Stream event unreadable", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "text-delta-set1",
+      "shows": "With the check off, the damaged delta is lost and the reply is shorter.",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "PART_ONE PART_TWO", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "text-delta-stream-json",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+      ]
+    },
+    {
+      "name": "second-block",
+      "shows": "A whole text block streamed before the damaged frame: the request goes on from it.",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 text",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_ONE'",
+        "event: content_block_stop | data: content_block_stop",
+        "event: content_block_start | data: content_block_start 1 tool_use",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 1 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "second-block-stream-json",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]}},
+        {
+          "type": "user",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "characters": 162,
+                "sha256": "c373e56926c44b5cd039c9dc761a5eda8db6ae60ff06be0cd9d73cf288d8c5a1",
+                "startsWith": "Your response above was cut off mid-stream. Resume directly from where it stops — no"
+              }
+            ]
+          },
+          "isSynthetic": true
+        },
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "AFTER_REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+      ]
+    },
+    {
+      "name": "second-block-nofallback",
+      "shows": "The variable does not stop this resend.",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "every-second-block",
+      "shows": "Every reply is damaged after a whole text block.",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        },
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        },
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 4,
+        "result": "API Error: The response stream was malformed. The response above may be incomplete.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "every-second-block-nofallback",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        },
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        },
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "PART_ONE"}]},
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 199,
+                  "sha256": "7c0af3208a725c37f21767ada138a69df9f0ace221cc114773bec26fb435ff6d",
+                  "startsWith": "<system-reminder> Your response above was cut off mid-stream. Resume directly from where it stops —"
+                }
+              ]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 4,
+        "result": "API Error: The response stream was malformed. The response above may be incomplete.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "every-after",
+      "shows": "Every streamed reply is damaged: the request without streaming answers.",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "after-stream-json",
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "stop_reason": "end_turn"}
+      ]
+    },
+    {
+      "name": "after-nofallback-text",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: Stream event unreadable\n"
+    },
+    {
+      "name": "after-nofallback-stream-json",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose"],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "API Error: Stream event unreadable"}]}, "error": "unknown", "is_api_error_message": true},
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "api_error_status": null,
+          "terminal_reason": "api_error",
+          "num_turns": 1,
+          "result": "API Error: Stream event unreadable",
+          "stop_reason": "stop_sequence"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,342 @@
+{
+  "case": "sandbox-required-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "platform": "windows-x64",
+  "host": "conpty-capture (ConPTY), 120 columns x 40 rows, fullscreen renderer",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-tools/driver/f08_38_cases.py",
+    "fixtureFile": "stock/cap-s1-tools/driver/f08_38_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Windows. CLAUDE_CODE_NANKEEN_KESTREL is unset. No sandbox is installed or switched on.",
+    "A fresh profile and a trusted workspace (unless trustedFolder is false); the scripted mock on loopback with a dummy key.",
+    "The user settings file of every case also holds a SessionStart hook that writes hook-ran.txt. The mock's first reply calls Bash, which writes command-ran.txt; the server-* and shell-required cases add a tool server through --mcp-config that writes server-ran.txt.",
+    "sandboxSettings names the sandbox object of each source. Print runs and the shell get --allowedTools Bash.",
+    "The shell at 120x40 with --debug-file."
+  ],
+  "summary": "A shell that requires a sandbox writes the two lines and ends with exit 1, with no request and no Session journal. Its SessionStart hook has run by then; its tool server wrote nothing. A shell that only asks for one starts with no notice, writes 'sandbox disabled: <reason>' as a WARN line of the debug log, and the Status tab lists '⚠ Sandbox not running: <reason>' as the last line of System diagnostics. An untrusted folder shows the trust dialog first and refuses after Yes. A --settings object that fails validation shows the Settings Error dialog first and refuses after 'Continue without these settings'.",
+  "coverage": {
+    "recorded": [
+      "required, asked and off",
+      "an untrusted folder that requires a sandbox, left and trusted",
+      "--settings that fails validation and turns the sandbox on"
+    ],
+    "notRecorded": [
+      "the classic renderer",
+      "/sandbox and the sandbox subcommands (ticket 41)"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder; <port> the mock's port; <uuid> a random id; <clock> a time of day.",
+    "Records lose uuid, session_id and written_at."
+  ],
+  "cases": [
+    {
+      "name": "shell-required",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash",
+        "--mcp-config",
+        "{\"mcpServers\": {\"marker\": {\"command\": \"cmd\", \"args\": [\"/c\", \"echo started> server-ran.txt\"]}}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [
+        "hook-ran.txt"
+      ],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 4,
+        "runsWhereTheHookWroteItsFile": 4,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "debugLogSandboxLines": [],
+      "screenAtExit": [
+        "",
+        "Error: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (featu",
+        "re gate off)",
+        "  Refusing to start without a working sandbox (see sandbox.failIfUnavailable)."
+      ],
+      "sessionStartHookLineInDebugLog": true
+    },
+    {
+      "name": "shell-asked",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "debugLogSandboxLines": [
+        "[WARN] sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)"
+      ],
+      "startScreenNamesASandbox": false,
+      "statusTabFromSystemDiagnostics": [
+        "  System diagnostics",
+        "  ⚠ Native installation exists but <run>\\.local\\bin",
+        "    is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add",
+        "    the path above. Then restart your terminal.",
+        "  ⚠ Running native installation but config install method is 'not set'",
+        "    Run `claude install` to update configuration",
+        "  ⚠ claude command at <run>\\.local\\bin\\claude.exe",
+        "    missing or broken (<run>\\.local\\bin does not",
+        "    exist)",
+        "    Run claude install to repair the installation.",
+        "  ⚠ Sandbox not running: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)",
+        "",
+        "  ←/→ to switch · esc to close"
+      ],
+      "statusTabRowsThatNameASandbox": [
+        "  ⚠ Sandbox not running: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)"
+      ]
+    },
+    {
+      "name": "shell-off",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "debugLogSandboxLines": [],
+      "startScreenNamesASandbox": false,
+      "statusTabFromSystemDiagnostics": [
+        "  System diagnostics",
+        "  ⚠ Native installation exists but <run>\\.local\\bin",
+        "    is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add the",
+        "    path above. Then restart your terminal.",
+        "  ⚠ Running native installation but config install method is 'not set'",
+        "    Run `claude install` to update configuration",
+        "  ⚠ claude command at <run>\\.local\\bin\\claude.exe",
+        "    missing or broken (<run>\\.local\\bin does not",
+        "    exist)",
+        "    Run claude install to repair the installation.",
+        "",
+        "  ←/→ to switch · esc to close"
+      ],
+      "statusTabRowsThatNameASandbox": []
+    },
+    {
+      "name": "shell-untrusted-project-required",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "debugLogSandboxLines": [],
+      "screenBefore": [
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        " Trust this folder?",
+        "",
+        " <run>\\ws",
+        "",
+        " Files here can run code without asking. Learn more",
+        "",
+        " ❯ No, exit",
+        "   Yes, I trust this folder",
+        "",
+        " enter to confirm · esc to cancel"
+      ],
+      "keys": "Escape",
+      "screenAtExit": [
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        " Trust this folder?",
+        "",
+        " <run>\\ws",
+        "",
+        " Files here can run code without asking. Learn more",
+        "",
+        " ❯ No, exit",
+        "   Yes, I trust this folder",
+        "",
+        " enter to confirm · esc to cancel",
+        "",
+        "Claude Code didn't start because this folder isn't trusted.",
+        "Run claude again and choose Yes, or run it in another folder."
+      ],
+      "trustedFolder": false
+    },
+    {
+      "name": "shell-required-no-server",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [
+        "hook-ran.txt"
+      ],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 3,
+        "runsWhereTheHookWroteItsFile": 3,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "debugLogSandboxLines": [],
+      "screenAtExit": [
+        "",
+        "Error: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (featu",
+        "re gate off)",
+        "  Refusing to start without a working sandbox (see sandbox.failIfUnavailable)."
+      ],
+      "sessionStartHookLineInDebugLog": true
+    },
+    {
+      "name": "shell-flag-wrong",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "failIfUnavailable": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"failIfUnavailable\": true, \"excludedCommands\": 5}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [
+        "hook-ran.txt"
+      ],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 3,
+        "runsWhereTheHookWroteItsFile": 3,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "debugLogSandboxLines": [],
+      "screenBefore": [
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  Settings Error",
+        "",
+        "  <run>\\temp\\claude\\claude-settings-fe14a76c6a",
+        "  dec173.json",
+        "  └ sandbox.excludedCommands: Expected array, but received number",
+        "",
+        "  Files with errors are skipped entirely, not just the invalid settings.",
+        "",
+        "  ❯ 1. Fix with Claude",
+        "    2. Exit and fix manually",
+        "    3. Continue without these settings",
+        "",
+        "  enter to confirm · esc to cancel"
+      ],
+      "keys": "Down, Down, Enter",
+      "screenAtExit": [
+        "",
+        "Error: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the",
+        "sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fi",
+        "x them and start again",
+        "  Refusing to start without a working sandbox (see sandbox.failIfUnavailable)."
+      ]
+    },
+    {
+      "name": "shell-untrusted-project-required-trusted",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--debug-file",
+        "../out/debug.log",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [
+        "hook-ran.txt"
+      ],
+      "sessionJournals": 0,
+      "debugLogSandboxLines": [],
+      "screenBefore": [
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        " Trust this folder?",
+        "",
+        " <run>\\ws",
+        "",
+        " Files here can run code without asking. Learn more",
+        "",
+        " ❯ No, exit",
+        "   Yes, I trust this folder",
+        "",
+        " enter to confirm · esc to cancel"
+      ],
+      "keys": "Down, Enter",
+      "screenAtExit": [
+        "",
+        "Error: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (featu",
+        "re gate off)",
+        "  Refusing to start without a working sandbox (see sandbox.failIfUnavailable)."
+      ],
+      "trustedFolder": false
+    }
+  ]
+}

@@ -1,0 +1,2267 @@
+{
+  "case": "handover-commands",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "windows",
+  "host": "Windows 11",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-agents/driver/f12_117_cases.py",
+    "fixtureFile": "stock/cap-s1-agents/driver/f12_117_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline: a loopback mock Provider that answers by marker, a dead proxy, fresh home, profile and folders per run; PATH holds Windows system folders only (the Bash tool found Git Bash by itself). NO_COLOR is set. No connection left 127.0.0.1.",
+    "ConPTY 120x40, fullscreen renderer, --model claude-opus-5-5, user settings theme auto and disableAutoMode disable; local settings allow Bash. WT_SESSION is set.",
+    "The command: `sh ./tick.sh <name> <n>` with run_in_background, a Git Bash loop that once a second writes `<number> <time>` to a file beside it and `tick <number>` to its output, then `LAST-<name>`. Every case moves or acts about 4 seconds after the Model's answer to the launch.",
+    "The background service and its processes, which outlive the capture, were ended by PID after each run. The command itself was ended by the harness when the capture ended, if it still ran.",
+    "Closing the console: the capture stays open for 34 s after the close, so a command that the reference left at work could finish."
+  ],
+  "summary": "A background command that runs when /background, Left or the exit question moves the Session goes on without a gap, and the background Session is told of its end within about a second, as `completed (exit code -1)`; its output file then ends with `[process exited while detached; exit code unknown]`. Closing the terminal 0 to 3000 ms after the Enter of /background does not stop the command or the move. Closing it with no move ends the command (`[killed]`). A job that cannot be written refuses the move at once and the command stays in the shell. A service that cannot start refuses it after 45 s, and then the command is stopped and the Model is told so. CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF set to 1 or true changed nothing. In the background Session /tasks lists the command with its runtime since the start; x, TaskStop, ctrl+x on the row, `stop` and `rm` answer as done, but the loop's process went on until the harness ended it. The call's timeout ended nothing, with or without a move.",
+  "coverage": {
+    "recorded": [
+      "a command at work, then /background",
+      "the same, then Left on the empty composer",
+      "the same, then /exit and `2. Move to background and exit`",
+      "three commands: one of 25 ticks, one of 5 that ends just before /background, and `read x` on stdin; then /background",
+      "the call has timeout 12000; /background",
+      "the call has timeout 12000; the shell stays",
+      "the console is closed 0 ms after /background's Enter",
+      "closed 200 ms after the Enter, run 1 of 3",
+      "closed 200 ms after the Enter, run 2 of 3",
+      "closed 200 ms after the Enter, run 3 of 3",
+      "closed 1000 ms after the Enter",
+      "closed 3000 ms after the Enter, when the shell has already left",
+      "closed 200 ms after `2. Move to background and exit`",
+      "the console is closed with the command at work and no move",
+      "a file stands where the profile's jobs folder belongs; /background",
+      "a file stands where the profile's daemon folder belongs; /background; the command ends before the refusal",
+      "the same with a command that still runs when the refusal comes",
+      "the same service fault with `Move to background and exit`",
+      "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF=1; /background",
+      "the variable set to `true`; /background",
+      "the variable set to 1; the exit question and choice 2",
+      "Left, Enter on the Session in the agent view, /tasks, x",
+      "Left, Enter, then the Model calls TaskStop (run 1 of 2)",
+      "Left, Enter, then the Model calls TaskStop (run 2 of 2)",
+      "Left, then ctrl+x on the Session's row in the agent view",
+      "/background, then `claude stop <id>` while the shell's console is open",
+      "/background, then `claude rm <id>` while the shell's console is open"
+    ],
+    "notRecorded": [
+      "A handle that the worker cannot take and a worker that ends before it confirms: Ryuzi's own handover, which the reference has no way to fail on purpose.",
+      "A native program without Git Bash as the command, and whether x and TaskStop end it.",
+      "A moved call of a tool server (exit-dialog-kinds-120x40.json, move-mcp, from 2.1.337).",
+      "A service that ends after it has started. The classic renderer. macOS and Linux."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, <temp>/<project> the folder of task outputs, <session> the first Session, <newSession> the background Session.",
+    "<taskId>, <jobId>, <token> (a word of the command line that names the run), <clock>, <uuid> stand for their values.",
+    "Times are seconds from the program's start. shellEndedAtSeconds is when the program in the console left, or when the harness ended it. A screen is its last rows that are not blank or a ruler."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "cases": [
+    {
+      "name": "move-slash",
+      "about": "a command at work, then /background",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 12.4,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 33.5
+        }
+      },
+      "shellEndedAtSeconds": 14.6,
+      "captureEndedAtSeconds": 54.4,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 35.3,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "move-left",
+      "about": "the same, then Left on the empty composer",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "Left",
+        "Ctrl+C",
+        "Ctrl+C"
+      ],
+      "actionAtSeconds": 14.0,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 2.2,
+          "lastAtSeconds": 39.6
+        }
+      },
+      "shellEndedAtSeconds": 55.2,
+      "captureEndedAtSeconds": 56.1,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and keep it running",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "❯ ✻ P_BG start it.  STARTED_DONE                                                                                      0s",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ],
+        "moved": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and keep it running",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "❯ ✻ ok            NOTED                                                                                              30s",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 41.7,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "move-exit",
+      "about": "the same, then /exit and `2. Move to background and exit`",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /exit",
+        "2"
+      ],
+      "actionAtSeconds": 15.5,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 33.1
+        }
+      },
+      "shellEndedAtSeconds": 17.0,
+      "captureEndedAtSeconds": 55.4,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "exitq": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Cogitated for 1s · done <clock> · 1 shell still running",
+          "  Background work is running",
+          "  The following will stop when you exit:",
+          "  shell · Tick toolu_one",
+          "  ❯ 1. Exit and stop tasks",
+          "    2. Move to background and exit",
+          "    3. Stay",
+          "  enter to confirm · esc to cancel"
+        ],
+        "moved-early": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 34.5,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three",
+      "about": "three commands: one of 25 ticks, one of 5 that ends just before /background, and `read x` on stdin; then /background",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        },
+        {
+          "command": "sh ./tick.sh short 5 <token>",
+          "description": "Tick toolu_short",
+          "run_in_background": true
+        },
+        {
+          "command": "read x; echo got=[$x] rc=$? > stdin.txt; cat stdin.txt",
+          "description": "Tick toolu_stdin",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 12.7,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.4,
+          "lastAtSeconds": 34.7
+        },
+        "short": {
+          "count": 5,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 11.2
+        }
+      },
+      "shellEndedAtSeconds": 14.7,
+      "captureEndedAtSeconds": 54.5,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 6.6,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_stdin",
+                "output-file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_stdin\" completed (exit code 0)"
+              }
+            }
+          ]
+        },
+        {
+          "atSeconds": 12.4,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId2>",
+                "tool-use-id": "toolu_short",
+                "output-file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_short\" completed (exit code 0)"
+              }
+            }
+          ]
+        },
+        {
+          "atSeconds": 36.8,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId3>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 8,
+          "lastLine": "[exited with code 0]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 3,
+          "lastLine": "[exited with code 0]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "timeout",
+      "about": "the call has timeout 12000; /background",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true,
+          "timeout": 12000
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 16.5,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 37.4
+        }
+      },
+      "shellEndedAtSeconds": 18.1,
+      "captureEndedAtSeconds": 57.8,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 39.1,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "timeout-stay",
+      "about": "the call has timeout 12000; the shell stays",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true,
+          "timeout": 12000
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "Ctrl+C",
+        "Ctrl+C"
+      ],
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 32.8
+        }
+      },
+      "shellEndedAtSeconds": 38.9,
+      "captureEndedAtSeconds": 40.2,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Crunched for 1s · done <clock>",
+          "● Background command \"Tick toolu_one\" completed (exit code 0)",
+          "● NOTED",
+          "✻ Brewed for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 34.0,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code 0)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[exited with code 0]"
+        }
+      ],
+      "jobStates": []
+    },
+    {
+      "name": "close-0",
+      "about": "the console is closed 0 ms after /background's Enter",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "actionAtSeconds": 11.5,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 31.5
+        }
+      },
+      "shellEndedAtSeconds": 12.7,
+      "captureEndedAtSeconds": 46.0,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 33.3,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-200",
+      "about": "closed 200 ms after the Enter, run 1 of 3",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "actionAtSeconds": 11.8,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 32.4
+        }
+      },
+      "shellEndedAtSeconds": 13.1,
+      "captureEndedAtSeconds": 46.5,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 33.9,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-200",
+      "about": "closed 200 ms after the Enter, run 2 of 3",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "actionAtSeconds": 11.6,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 31.9
+        }
+      },
+      "shellEndedAtSeconds": 12.9,
+      "captureEndedAtSeconds": 46.3,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 33.5,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-200",
+      "about": "closed 200 ms after the Enter, run 3 of 3",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "actionAtSeconds": 10.4,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.3,
+          "lastAtSeconds": 30.7
+        }
+      },
+      "shellEndedAtSeconds": 11.3,
+      "captureEndedAtSeconds": 45.2,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 32.8,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-1000",
+      "about": "closed 1000 ms after the Enter",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "actionAtSeconds": 11.7,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 31.9
+        }
+      },
+      "shellEndedAtSeconds": 13.1,
+      "captureEndedAtSeconds": 47.2,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 33.8,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-3000",
+      "about": "closed 3000 ms after the Enter, when the shell has already left",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 0,
+      "actionAtSeconds": 10.7,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 29.7
+        }
+      },
+      "shellEndedAtSeconds": 11.5,
+      "captureEndedAtSeconds": 47.8,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 30.8,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-exit-200",
+      "about": "closed 200 ms after `2. Move to background and exit`",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /exit",
+        "2",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "actionAtSeconds": 14.5,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 32.3
+        }
+      },
+      "shellEndedAtSeconds": 15.7,
+      "captureEndedAtSeconds": 49.2,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "exitq": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Worked for 1s · done <clock> · 1 shell still running",
+          "  Background work is running",
+          "  The following will stop when you exit:",
+          "  shell · Tick toolu_one",
+          "  ❯ 1. Exit and stop tasks",
+          "    2. Move to background and exit",
+          "    3. Stay",
+          "  enter to confirm · esc to cancel"
+        ],
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 34.4,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "close-idle",
+      "about": "the console is closed with the command at work and no move",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "close the console"
+      ],
+      "exitCodeAfterClose": 129,
+      "ticks": {
+        "one": {
+          "count": 6,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 10.9
+        }
+      },
+      "shellEndedAtSeconds": 11.7,
+      "captureEndedAtSeconds": 45.7,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "after-close": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>"
+        ]
+      },
+      "requestsAfterTheLaunch": [],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 8,
+          "lastLine": "[killed]"
+        }
+      ],
+      "jobStates": []
+    },
+    {
+      "name": "refused-jobs",
+      "about": "a file stands where the profile's jobs folder belongs; /background",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "Ctrl+C",
+        "Ctrl+C"
+      ],
+      "actionAtSeconds": 12.7,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 32.8
+        }
+      },
+      "shellEndedAtSeconds": 49.6,
+      "captureEndedAtSeconds": 51.0,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Brewed for 1s · done <clock>",
+          "❯ /background",
+          "  ⎿  Couldn't start the session — ENOTDIR: not a directory, mkdir",
+          "     '<run>\\profile\\jobs\\<jobId>\\tmp'",
+          "❯",
+          "  ⏸ manual mode on · 1 shell · ↓ to manage"
+        ],
+        "moved": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Brewed for 1s · done <clock>",
+          "❯ /background",
+          "  ⎿  Couldn't start the session — ENOTDIR: not a directory, mkdir",
+          "     '<run>\\profile\\jobs\\<jobId>\\tmp'",
+          "● Background command \"Tick toolu_one\" completed (exit code 0)",
+          "● NOTED",
+          "✻ Churned for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 33.9,
+          "lastUserMessage": [
+            {
+              "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+            },
+            {
+              "text": "<command-name>/background</command-name>\n            <command-message>background</command-message>\n            <command-args></command-args>\n"
+            },
+            {
+              "text": "<local-command-stdout>Couldn't start the session — ENOTDIR: not a directory, mkdir '<run>\\profile\\jobs\\<jobId>\\tmp'</local-command-stdout>\n"
+            },
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code 0)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[exited with code 0]"
+        }
+      ],
+      "jobStates": []
+    },
+    {
+      "name": "refused-daemon",
+      "about": "a file stands where the profile's daemon folder belongs; /background; the command ends before the refusal",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "Ctrl+C",
+        "Ctrl+C"
+      ],
+      "actionAtSeconds": 12.3,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.3,
+          "lastAtSeconds": 34.5
+        }
+      },
+      "shellEndedAtSeconds": 60.1,
+      "captureEndedAtSeconds": 61.5,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Churned for 1s · done <clock> · 1 shell still running",
+          "  ✢ Moving to the background…"
+        ],
+        "moved": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Churned for 1s · done <clock>",
+          "❯ /background",
+          "  ⎿  Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon",
+          "     status'",
+          "● Background command \"Tick toolu_one\" completed (exit code 0)",
+          "● NOTED",
+          "✻ Cogitated for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 59.1,
+          "lastUserMessage": [
+            {
+              "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+            },
+            {
+              "text": "<command-name>/background</command-name>\n            <command-message>background</command-message>\n            <command-args></command-args>\n"
+            },
+            {
+              "text": "<local-command-stdout>Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon status'</local-command-stdout>\n"
+            },
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code 0)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[exited with code 0]"
+        }
+      ],
+      "jobStates": []
+    },
+    {
+      "name": "refused-daemon-slow",
+      "about": "the same with a command that still runs when the refusal comes",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 12 <token>; sleep 90; echo after-sleep",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background",
+        "Ctrl+C",
+        "Ctrl+C"
+      ],
+      "actionAtSeconds": 13.3,
+      "ticks": {
+        "one": {
+          "count": 12,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 20.1
+        }
+      },
+      "shellEndedAtSeconds": 101.4,
+      "captureEndedAtSeconds": 102.4,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Cogitated for 1s · done <clock> · 1 shell still running",
+          "  · Moving to the background…"
+        ],
+        "moved": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Cogitated for 1s · done <clock>",
+          "❯ /background",
+          "  ⎿  Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon",
+          "     status'",
+          "● Background command \"Tick toolu_one\" was stopped",
+          "● NOTED",
+          "✻ Baked for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 60.5,
+          "lastUserMessage": [
+            {
+              "text": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+            },
+            {
+              "text": "<command-name>/background</command-name>\n            <command-message>background</command-message>\n            <command-args></command-args>\n"
+            },
+            {
+              "text": "<local-command-stdout>Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon status'</local-command-stdout>\n"
+            },
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+                "status": "killed",
+                "summary": "Background command \"Tick toolu_one\" was stopped"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 15,
+          "lastLine": "[killed]"
+        }
+      ],
+      "jobStates": []
+    },
+    {
+      "name": "refused-exit-daemon-long",
+      "about": "the same service fault with `Move to background and exit`",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 90 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /exit",
+        "2"
+      ],
+      "actionAtSeconds": 15.0,
+      "ticks": {
+        "one": {
+          "count": 50,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 60.8
+        }
+      },
+      "shellEndedAtSeconds": 61.9,
+      "captureEndedAtSeconds": 79.9,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "exitq": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Churned for 1s · done <clock> · 1 shell still running",
+          "  Background work is running",
+          "  The following will stop when you exit:",
+          "  shell · Tick toolu_one",
+          "  ❯ 1. Exit and stop tasks",
+          "    2. Move to background and exit",
+          "    3. Stay",
+          "  enter to confirm · esc to cancel"
+        ],
+        "moved-early": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Churned for 1s · done <clock> · 1 shell still running",
+          "  Moving to background…"
+        ],
+        "moved": [
+          "Resume this session with:",
+          "claude --model claude-opus-5-5 --resume <session>",
+          "Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon stat",
+          "us'"
+        ]
+      },
+      "requestsAfterTheLaunch": [],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 52,
+          "lastLine": "[killed]"
+        }
+      ],
+      "jobStates": []
+    },
+    {
+      "name": "disabled-slash",
+      "about": "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF=1; /background",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 13.8,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.2,
+          "lastAtSeconds": 35.2
+        }
+      },
+      "shellEndedAtSeconds": 15.1,
+      "captureEndedAtSeconds": 55.0,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 36.9,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disabled-true",
+      "about": "the variable set to `true`; /background",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 12.0,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 31.8
+        }
+      },
+      "shellEndedAtSeconds": 13.3,
+      "captureEndedAtSeconds": 53.0,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "moved-early": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 33.9,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disabled-exit",
+      "about": "the variable set to 1; the exit question and choice 2",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 25 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /exit",
+        "2"
+      ],
+      "actionAtSeconds": 23.8,
+      "ticks": {
+        "one": {
+          "count": 25,
+          "maxGapSeconds": 1.5,
+          "lastAtSeconds": 48.7
+        }
+      },
+      "shellEndedAtSeconds": 27.3,
+      "captureEndedAtSeconds": 63.9,
+      "commandStillAtWorkWhenTheCaptureEnded": false,
+      "screens": {
+        "exitq": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Crunched for 4s · done <clock> · 1 shell still running",
+          "  Background work is running",
+          "  The following will stop when you exit:",
+          "  shell · Tick toolu_one",
+          "  ❯ 1. Exit and stop tasks",
+          "    2. Move to background and exit",
+          "    3. Stay",
+          "  enter to confirm · esc to cancel"
+        ],
+        "moved-early": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Crunched for 4s · done <clock> · 1 shell still running",
+          "  Moving to background…"
+        ],
+        "moved": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 50.3,
+          "lastUserMessage": [
+            {
+              "taskNotification": {
+                "task-id": "<taskId>",
+                "tool-use-id": "toolu_one",
+                "output-file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+                "status": "completed",
+                "summary": "Background command \"Tick toolu_one\" completed (exit code -1)"
+              }
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 28,
+          "lastLine": "[process exited while detached; exit code unknown]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "NOTED",
+          "tempo": "idle",
+          "shells": [
+            {
+              "kind": "shell",
+              "hasStartedAt": true,
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "view-tasks",
+      "about": "Left, Enter on the Session in the agent view, /tasks, x",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 60 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "Left",
+        "type /tasks",
+        "x",
+        "Escape"
+      ],
+      "actionAtSeconds": 43.7,
+      "ticks": {
+        "one": {
+          "count": 57,
+          "maxGapSeconds": 1.3,
+          "lastAtSeconds": 66.8
+        }
+      },
+      "shellEndedAtSeconds": 68.0,
+      "captureEndedAtSeconds": 68.5,
+      "commandStillAtWorkWhenTheCaptureEnded": true,
+      "screens": {
+        "view": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and keep it running",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "❯ · P_BG start it.  STARTED_DONE                                                                                      2s",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ],
+        "open": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Baked for 0s · done <clock> · 1 shell still running",
+          "❯",
+          "  ⏸ manual mode on · ← for agents · 1 shell · ↓ to manage"
+        ],
+        "tasks": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Baked for 0s · done <clock> · 1 shell still running",
+          "  Tick toolu_one",
+          "  shell",
+          "  Status:   running",
+          "  Runtime:  30s",
+          "  Command:  sh ./tick.sh one 60 <token>",
+          "  Output",
+          "  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+          "  │ tick 26                                                                                                          │",
+          "  │ tick 27                                                                                                          │",
+          "  │ tick 28                                                                                                          │",
+          "  │ tick 29                                                                                                          │",
+          "  │ tick 30                                                                                                          │",
+          "  │ tick 31                                                                                                          │",
+          "  │ tick 32                                                                                                          │",
+          "  │ tick 33                                                                                                          │",
+          "  │ tick 34                                                                                                          │",
+          "  │ tick 35                                                                                                          │",
+          "  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+          "  Showing 10 lines",
+          "  ← to go back · x to stop · enter/space to close · esc to close"
+        ],
+        "kill": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Baked for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 57,
+          "lastLine": "tick 57"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 57,
+          "lastLine": "tick 57"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "STARTED_DONE",
+          "tempo": "blocked",
+          "shells": []
+        }
+      ]
+    },
+    {
+      "name": "view-taskstop",
+      "about": "Left, Enter, then the Model calls TaskStop (run 1 of 2)",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 60 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "Left",
+        "type P_STOP now."
+      ],
+      "actionAtSeconds": 26.4,
+      "ticks": {
+        "one": {
+          "count": 28,
+          "maxGapSeconds": 1.4,
+          "lastAtSeconds": 37.6
+        }
+      },
+      "shellEndedAtSeconds": 37.6,
+      "captureEndedAtSeconds": 38.1,
+      "commandStillAtWorkWhenTheCaptureEnded": true,
+      "screens": {
+        "view": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and keep it running",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "❯ ✻ P_BG start it.  STARTED_DONE                                                                                      2s",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ],
+        "open": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Brewed for 0s · done <clock> · 1 shell still running",
+          "❯",
+          "  ⏸ manual mode on · ← for agents · 1 shell · ↓ to manage"
+        ],
+        "end": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Brewed for 0s · done <clock>",
+          "❯ P_STOP now.",
+          "● Stop Task",
+          "  ⎿  sh ./tick.sh one 60 <token> · stopped",
+          "● STOPPED_DONE",
+          "✻ Cooked for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 26.4,
+          "lastUserMessage": [
+            {
+              "toolResult": "{\"message\":\"Successfully stopped task: <taskId> (sh ./tick.sh one 60 <token>)\",\"task_id\":\"<taskId>\",\"task_type\":\"local_bash\",\"command\":\"sh ./tick.sh one 60 <token>\"}"
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 29,
+          "lastLine": "tched) — adopted handle released]"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 29,
+          "lastLine": "tched) — adopted handle released]"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "STOPPED_DONE",
+          "tempo": "idle",
+          "shells": []
+        }
+      ]
+    },
+    {
+      "name": "view-taskstop",
+      "about": "Left, Enter, then the Model calls TaskStop (run 2 of 2)",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 60 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "Left",
+        "type P_STOP now."
+      ],
+      "actionAtSeconds": 26.3,
+      "ticks": {
+        "one": {
+          "count": 34,
+          "maxGapSeconds": 1.6,
+          "lastAtSeconds": 45.8
+        }
+      },
+      "shellEndedAtSeconds": 46.4,
+      "captureEndedAtSeconds": 46.9,
+      "commandStillAtWorkWhenTheCaptureEnded": true,
+      "screens": {
+        "view": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and keep it running",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "❯ · P_BG start it.  STARTED_DONE                                                                                      2s",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ],
+        "open": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Crunched for 0s · done <clock> · 1 shell still running",
+          "❯",
+          "  ⏸ manual mode on · ← for agents · 1 shell · ↓ to manage"
+        ],
+        "end": [
+          "❯ P_BG start it.",
+          "  Ran 1 shell command",
+          "● STARTED_DONE",
+          "✻ Crunched for 0s · done <clock>",
+          "❯ P_STOP now.",
+          "● Stop Task",
+          "  ⎿  sh ./tick.sh one 60 <token> · stopped",
+          "● STOPPED_DONE",
+          "✻ Cogitated for 0s · done <clock>",
+          "❯",
+          "  ⏸ manual mode on · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [
+        {
+          "atSeconds": 26.3,
+          "lastUserMessage": [
+            {
+              "toolResult": "{\"message\":\"Successfully stopped task: <taskId> (sh ./tick.sh one 60 <token>)\",\"task_id\":\"<taskId>\",\"task_type\":\"local_bash\",\"command\":\"sh ./tick.sh one 60 <token>\"}"
+            }
+          ]
+        }
+      ],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 34,
+          "lastLine": "tick 34"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 34,
+          "lastLine": "tick 34"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "working",
+          "detail": "STOPPED_DONE",
+          "tempo": "idle",
+          "shells": []
+        }
+      ]
+    },
+    {
+      "name": "view-ctrlx",
+      "about": "Left, then ctrl+x on the Session's row in the agent view",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 60 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "Left",
+        "Ctrl+X",
+        "Ctrl+X"
+      ],
+      "actionAtSeconds": 21.4,
+      "ticks": {
+        "one": {
+          "count": 32,
+          "maxGapSeconds": 1.5,
+          "lastAtSeconds": 47.2
+        }
+      },
+      "shellEndedAtSeconds": 47.6,
+      "captureEndedAtSeconds": 48.1,
+      "commandStillAtWorkWhenTheCaptureEnded": true,
+      "screens": {
+        "view": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and keep it running",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "❯ ✻ P_BG start it.  STARTED_DONE                                                                                      4s",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ],
+        "ctrlx": [
+          "  Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit",
+          "  Needs input",
+          "  Sessions that have a question or need your decision land here",
+          "  Working",
+          "  Sessions at work, even after you exit. New ones default to a git worktree",
+          "  Completed",
+          "  Finished sessions wait here for you to review",
+          "❯ ∙ P_BG start it.  stopped                                                                                           8s",
+          "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+          "  the sections above so you know when it needs you.",
+          "❯ describe a task for a new session",
+          "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+        ]
+      },
+      "requestsAfterTheLaunch": [],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 32,
+          "lastLine": "tick 32"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 32,
+          "lastLine": "tick 32"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "stopped",
+          "detail": "stopped",
+          "tempo": "idle",
+          "shells": []
+        }
+      ]
+    },
+    {
+      "name": "cli-stop",
+      "about": "/background, then `claude stop <id>` while the shell's console is open",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 60 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 20.0,
+      "ticks": {
+        "one": {
+          "count": 37,
+          "maxGapSeconds": 1.3,
+          "lastAtSeconds": 43.7
+        }
+      },
+      "shellEndedAtSeconds": 11.5,
+      "captureEndedAtSeconds": 44.4,
+      "commandStillAtWorkWhenTheCaptureEnded": true,
+      "screens": {
+        "moved": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 37,
+          "lastLine": "tick 37"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 37,
+          "lastLine": "tick 37"
+        }
+      ],
+      "jobStates": [
+        {
+          "state": "stopped",
+          "detail": "stopped",
+          "tempo": "idle",
+          "shells": []
+        }
+      ],
+      "cli": {
+        "argv": [
+          "stop",
+          "<jobId>"
+        ],
+        "exitCode": 0,
+        "stdout": "stopped <jobId>"
+      }
+    },
+    {
+      "name": "cli-rm",
+      "about": "/background, then `claude rm <id>` while the shell's console is open",
+      "commands": [
+        {
+          "command": "sh ./tick.sh one 60 <token>",
+          "description": "Tick toolu_one",
+          "run_in_background": true
+        }
+      ],
+      "keys": [
+        "type P_BG start it.",
+        "type /background"
+      ],
+      "actionAtSeconds": 20.4,
+      "ticks": {
+        "one": {
+          "count": 38,
+          "maxGapSeconds": 1.1,
+          "lastAtSeconds": 44.2
+        }
+      },
+      "shellEndedAtSeconds": 11.9,
+      "captureEndedAtSeconds": 44.8,
+      "commandStillAtWorkWhenTheCaptureEnded": true,
+      "screens": {
+        "moved": [
+          "backgrounded · <jobId>",
+          "  claude agents             list sessions",
+          "  claude attach <jobId>    open in this terminal",
+          "  claude logs <jobId>      show recent output",
+          "  claude stop <jobId>      stop this session"
+        ]
+      },
+      "requestsAfterTheLaunch": [],
+      "outputFiles": [
+        {
+          "file": "<temp>/<project>/<newSession>/tasks/<taskId>.output",
+          "lines": 38,
+          "lastLine": "tick 38"
+        },
+        {
+          "file": "<temp>/<project>/<session>/tasks/<taskId>.output",
+          "lines": 38,
+          "lastLine": "tick 38"
+        }
+      ],
+      "jobStates": [],
+      "cli": {
+        "argv": [
+          "rm",
+          "<jobId>"
+        ],
+        "exitCode": 0,
+        "stdout": "removed <jobId>"
+      }
+    }
+  ]
+}

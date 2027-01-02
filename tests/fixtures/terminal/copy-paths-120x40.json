@@ -1,0 +1,1189 @@
+{
+  "case": "copy-paths",
+  "family": "F13",
+  "status": "characterized",
+  "platform": "windows",
+  "host": "Windows 11",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-agents/driver/f13_02_cases.py",
+    "fixtureFile": "stock/cap-s1-agents/driver/f13_02_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline: a loopback mock Provider, a dead proxy, fresh home, profile and folders per run. NO_COLOR is set. WT_SESSION is not set. --model claude-opus-5-5; user settings theme auto and disableAutoMode disable.",
+    "ConPTY 120x40 of tools/conpty-capture on the inbox conhost, fullscreen renderer. The whole capture runs on a window station of its own, which has its own clipboard.",
+    "PATH holds the folder of tools/clipboard-stand-in, then system32, Windows and Wbem: no real PowerShell. CLIPBOARD_STAND_IN=empty. The tmux cases have a tmux.cmd first on PATH that logs its arguments and standard input.",
+    "SSH_CONNECTION=10.0.0.1 50000 10.0.0.2 22, TMUX=/tmp/tmux-1000/default,1234,0, STY=1234.pts-0.host. git is not on PATH.",
+    "The user sends P_GO, the mock answers with the case's reply, then the user types /copy or /export."
+  ],
+  "summary": "Outside SSH the reference writes the Windows clipboard through `powershell -NoProfile -NonInteractive -Command ...Set-Clipboard...` and also writes the OSC 52 sequence; with SSH_CONNECTION it starts no PowerShell. TMUX adds `tmux load-buffer -w -`, then `load-buffer -` when that fails, and a second, DCS-wrapped sequence; STY wraps the sequence for screen. The notice names the native clipboard outside SSH, else the tmux buffer under TMUX, else the terminal's clipboard. /copy also writes <TEMP>\\claude\\response.md, which is still there after the exit; /export writes no file. A file that cannot be written leaves the notice's first line alone. The inbox conhost does not pass the DCS wrappers on whole: see coverage.",
+  "coverage": {
+    "recorded": [
+      "/copy, environment unchanged",
+      "/export, clipboard choice, environment unchanged",
+      "/copy, SSH_CONNECTION",
+      "/export, SSH_CONNECTION",
+      "/copy, SSH_CONNECTION and TMUX, a tmux stand-in that ends with 0",
+      "/export, the same",
+      "/copy, SSH_CONNECTION and STY",
+      "/export, the same",
+      "/copy, TMUX without SSH_CONNECTION",
+      "/export, the same",
+      "/copy, STY without SSH_CONNECTION",
+      "/export, the same",
+      "/copy of 220 characters on one line, environment unchanged",
+      "the same with SSH_CONNECTION",
+      "the same with STY",
+      "SSH and TMUX; `tmux load-buffer -w -` ends with 1",
+      "SSH and TMUX; no tmux on PATH",
+      "/export, the same",
+      "a reply of one character, SSH",
+      "VS Code 1.123.0, text outside ASCII, SSH",
+      "VS Code 1.124.2, ASCII text, SSH",
+      "VS Code 1.125.0, text outside ASCII, SSH",
+      "VTE_VERSION=5200 on Windows, SSH",
+      "/export, the same",
+      "a reply with a code block: /copy opens the picker; `w`, SSH",
+      "the same picker; Enter",
+      "a folder stands where the file belongs, SSH",
+      "the same, environment unchanged",
+      "the same, SSH and TMUX",
+      "the same, SSH and VS Code 1.123.0, text outside ASCII"
+    ],
+    "notRecorded": [
+      "The bytes the program wrote before conhost. terminalReceives is what leaves the inbox conhost: the closing ESC \\ of a wrapper is gone, and of screen's 76-character pieces only the first arrives (copy-sty-long).",
+      "A real tmux or screen. The path `none` (Linux VTE only). The classic renderer. macOS, WSL and Linux.",
+      "The picker's other rows and keys (ticket 04)."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder.",
+    "<clock> is a time of day.",
+    "Where the notice breaks a row depends on the length of the run's folder.",
+    "In `before` and `after`, \\u001b is ESC and \\u0007 is BEL.",
+    "A base64 text over 400 characters is given as its length and SHA-256, beside the decoded text."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "cases": [
+    {
+      "name": "copy-native",
+      "about": "/copy, environment unchanged",
+      "env": {},
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to clipboard (44 characters, 3 lines)",
+        "     Also written to <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "export-native",
+      "about": "/export, clipboard choice, environment unchanged",
+      "env": {},
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation copied to clipboard"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 272,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQ3J1bmNoZWQgZm9yIDBzIMK3IGRvbmUgNToyNyBQTQ==",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Crunched for 0s · done <clock>"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Crunched for 0s · done <clock>"
+        }
+      ],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-ssh",
+      "about": "/copy, SSH_CONNECTION",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (44 characters, 3 lines)",
+        "     If paste fails, use <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "export-ssh",
+      "about": "/export, SSH_CONNECTION",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation sent to your terminal's clipboard · if paste fails, /export to a file"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 272,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQ3J1bmNoZWQgZm9yIDBzIMK3IGRvbmUgNToyNCBQTQ==",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Crunched for 0s · done <clock>"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-ssh-tmux",
+      "about": "/copy, SSH_CONNECTION and TMUX, a tmux stand-in that ends with 0",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to tmux buffer (44 characters, 3 lines)",
+        "     Paste with prefix + ], or use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [],
+      "tmuxCalls": [
+        [
+          "show",
+          "-gv",
+          "focus-events"
+        ],
+        [
+          "display-message",
+          "-p",
+          "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}\t#{client_control_mode}"
+        ],
+        [
+          "load-buffer",
+          "-w",
+          "-"
+        ]
+      ],
+      "tmuxStdinOfAllCalls": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line\r\n",
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "export-ssh-tmux",
+      "about": "/export, the same",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation copied to tmux buffer · paste with prefix + ]"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 268,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQnJld2VkIGZvciAwcyDCtyBkb25lIDU6MzYgUE0=",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Brewed for 0s · done <clock>"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 268,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQnJld2VkIGZvciAwcyDCtyBkb25lIDU6MzYgUE0=",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Brewed for 0s · done <clock>"
+        }
+      ],
+      "powershellCalls": [],
+      "tmuxCalls": [
+        [
+          "show",
+          "-gv",
+          "focus-events"
+        ],
+        [
+          "display-message",
+          "-p",
+          "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}\t#{client_control_mode}"
+        ],
+        [
+          "load-buffer",
+          "-w",
+          "-"
+        ]
+      ],
+      "tmuxStdinOfAllCalls": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Brewed for 0s · done <clock>\r\n",
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-ssh-sty",
+      "about": "/copy, SSH_CONNECTION and STY",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "STY": "1234.pts-0.host"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (44 characters, 3 lines)",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001bP\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "export-ssh-sty",
+      "about": "/export, the same",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "STY": "1234.pts-0.host"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation sent to your terminal's clipboard · if paste fails, /export to a file"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001bP\u001b]52;c;",
+          "after": "\u001b\\",
+          "base64Length": 76,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKW",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜█�"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-tmux",
+      "about": "/copy, TMUX without SSH_CONNECTION",
+      "env": {
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to clipboard (44 characters, 3 lines)",
+        "     Also written to <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "tmuxCalls": [
+        [
+          "show",
+          "-gv",
+          "focus-events"
+        ],
+        [
+          "display-message",
+          "-p",
+          "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}\t#{client_control_mode}"
+        ],
+        [
+          "load-buffer",
+          "-w",
+          "-"
+        ]
+      ],
+      "tmuxStdinOfAllCalls": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line\r\n",
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "export-tmux",
+      "about": "/export, the same",
+      "env": {
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation copied to clipboard"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 272,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQ29naXRhdGVkIGZvciAwcyDCtyBkb25lIDU6MjggUE0=",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Cogitated for 0s · done <clock>"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 272,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQ29naXRhdGVkIGZvciAwcyDCtyBkb25lIDU6MjggUE0=",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Cogitated for 0s · done <clock>"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Cogitated for 0s · done <clock>"
+        }
+      ],
+      "tmuxCalls": [
+        [
+          "show",
+          "-gv",
+          "focus-events"
+        ],
+        [
+          "display-message",
+          "-p",
+          "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}\t#{client_control_mode}"
+        ],
+        [
+          "load-buffer",
+          "-w",
+          "-"
+        ]
+      ],
+      "tmuxStdinOfAllCalls": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Cogitated for 0s · done <clock>\r\n",
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-sty",
+      "about": "/copy, STY without SSH_CONNECTION",
+      "env": {
+        "STY": "1234.pts-0.host"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to clipboard (44 characters, 3 lines)",
+        "     Also written to <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001bP\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "export-sty",
+      "about": "/export, the same",
+      "env": {
+        "STY": "1234.pts-0.host"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation copied to clipboard"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001bP\u001b]52;c;",
+          "after": "\u001b\\",
+          "base64Length": 76,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKW",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜█�"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Cogitated for 0s · done <clock>"
+        }
+      ],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-native-long",
+      "about": "/copy of 220 characters on one line, environment unchanged",
+      "env": {},
+      "reply": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to clipboard (220 characters, 1 line)",
+        "     Also written to",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 296,
+          "base64": "TUFSS0VSX0YxMyB3b3JkMDAgd29yZDAxIHdvcmQwMiB3b3JkMDMgd29yZDA0IHdvcmQwNSB3b3JkMDYgd29yZDA3IHdvcmQwOCB3b3JkMDkgd29yZDEwIHdvcmQxMSB3b3JkMTIgd29yZDEzIHdvcmQxNCB3b3JkMTUgd29yZDE2IHdvcmQxNyB3b3JkMTggd29yZDE5IHdvcmQyMCB3b3JkMjEgd29yZDIyIHdvcmQyMyB3b3JkMjQgd29yZDI1IHdvcmQyNiB3b3JkMjcgd29yZDI4IHdvcmQyOQ==",
+          "decoded": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+        }
+      ],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+      }
+    },
+    {
+      "name": "copy-ssh-long",
+      "about": "the same with SSH_CONNECTION",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (220 characters, 1 line)",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 296,
+          "base64": "TUFSS0VSX0YxMyB3b3JkMDAgd29yZDAxIHdvcmQwMiB3b3JkMDMgd29yZDA0IHdvcmQwNSB3b3JkMDYgd29yZDA3IHdvcmQwOCB3b3JkMDkgd29yZDEwIHdvcmQxMSB3b3JkMTIgd29yZDEzIHdvcmQxNCB3b3JkMTUgd29yZDE2IHdvcmQxNyB3b3JkMTggd29yZDE5IHdvcmQyMCB3b3JkMjEgd29yZDIyIHdvcmQyMyB3b3JkMjQgd29yZDI1IHdvcmQyNiB3b3JkMjcgd29yZDI4IHdvcmQyOQ==",
+          "decoded": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+      }
+    },
+    {
+      "name": "copy-sty-long",
+      "about": "the same with STY",
+      "env": {
+        "STY": "1234.pts-0.host"
+      },
+      "reply": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to clipboard (220 characters, 1 line)",
+        "     Also written to <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001bP\u001b]52;c;",
+          "after": "\u001b\\",
+          "base64Length": 76,
+          "base64": "TUFSS0VSX0YxMyB3b3JkMDAgd29yZDAxIHdvcmQwMiB3b3JkMDMgd29yZDA0IHdvcmQwNSB3b3Jk",
+          "decoded": "MARKER_F13 word00 word01 word02 word03 word04 word05 word"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+        }
+      ],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 word00 word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29"
+      }
+    },
+    {
+      "name": "copy-tmux-w-fails",
+      "about": "SSH and TMUX; `tmux load-buffer -w -` ends with 1",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to tmux buffer (22 characters, 1 line)",
+        "     Paste with prefix + ], or use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [],
+      "tmuxCalls": [
+        [
+          "show",
+          "-gv",
+          "focus-events"
+        ],
+        [
+          "display-message",
+          "-p",
+          "#{client_termtype}\t#{allow-passthrough}\t#{focus-events}\t#{pane_top}\t#{pane_left}\t#{status}\t#{status-position}\t#{window_bigger}\t#{client_control_mode}"
+        ],
+        [
+          "load-buffer",
+          "-w",
+          "-"
+        ],
+        [
+          "load-buffer",
+          "-"
+        ]
+      ],
+      "tmuxStdinOfAllCalls": "MARKER_F13 plain words\r\nMARKER_F13 plain words\r\n",
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 plain words"
+      }
+    },
+    {
+      "name": "copy-tmux-absent",
+      "about": "SSH and TMUX; no tmux on PATH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to tmux buffer (22 characters, 1 line)",
+        "     Paste with prefix + ], or use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 plain words"
+      }
+    },
+    {
+      "name": "export-tmux-absent",
+      "about": "/export, the same",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation copied to tmux buffer · paste with prefix + ]"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 268,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQ2h1cm5lZCBmb3IgMHMgwrcgZG9uZSA1OjMwIFBN",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Churned for 0s · done <clock>"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 268,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgQ2h1cm5lZCBmb3IgMHMgwrcgZG9uZSA1OjMwIFBN",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Churned for 0s · done <clock>"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-one",
+      "about": "a reply of one character, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "x",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (1 character, 1 line)",
+        "     If paste fails, use <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 4,
+          "base64": "eA==",
+          "decoded": "x"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "x"
+      }
+    },
+    {
+      "name": "copy-vscode",
+      "about": "VS Code 1.123.0, text outside ASCII, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TERM_PROGRAM": "vscode",
+        "TERM_PROGRAM_VERSION": "1.123.0"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (44 characters, 3 lines)",
+        "     ⚠ VS Code 1.123/1.124 will mojibake this paste — update to ≥1.125; the file below is unaffected",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "copy-vscode-ascii",
+      "about": "VS Code 1.124.2, ASCII text, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TERM_PROGRAM": "vscode",
+        "TERM_PROGRAM_VERSION": "1.124.2"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (22 characters, 1 line)",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 plain words"
+      }
+    },
+    {
+      "name": "copy-vscode-125",
+      "about": "VS Code 1.125.0, text outside ASCII, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TERM_PROGRAM": "vscode",
+        "TERM_PROGRAM_VERSION": "1.125.0"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (44 characters, 3 lines)",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+      }
+    },
+    {
+      "name": "copy-vte-old",
+      "about": "VTE_VERSION=5200 on Windows, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "VTE_VERSION": "5200"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (22 characters, 1 line)",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 plain words"
+      }
+    },
+    {
+      "name": "export-vte-old",
+      "about": "/export, the same",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "VTE_VERSION": "5200"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /export",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Conversation sent to your terminal's clipboard · if paste fails, /export to a file"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 268,
+          "base64": "IOKWkOKWm+KWiOKWiOKWiOKWm+KWiCAgIENsYXVkZSBDb2RlIHYyLjEuMzU4CuKWneKWnOKWiOKWiOKWiOKWiOKWiOKWiOKWgCAgT3B1cyA1LjUgwrcgQVBJIFVzYWdlIEJpbGxpbmcKIOKWneKWnSAgIOKWneKWnSAgIH5cd3MKCgo+IFBfR08KCuKXjyBNQVJLRVJfRjEzIHBsYWluIHdvcmRzCgrinLsgV29ya2VkIGZvciAwcyDCtyBkb25lIDU6MzIgUE0=",
+          "decoded": " ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.5 · API Usage Billing\n ▝▝   ▝▝   ~\\ws\n\n\n> P_GO\n\n● MARKER_F13 plain words\n\n✻ Worked for 0s · done <clock>"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-picker-w",
+      "about": "a reply with a code block: /copy opens the picker; `w`, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "MARKER_F13 here:\n\n```rust\nfn main() {}\n```\n\nDone.",
+      "keys": [
+        "type /copy",
+        "Enter",
+        "w"
+      ],
+      "notice": [
+        "  ⎿  Written to <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 here:\n\n```rust\nfn main() {}\n```\n\nDone."
+      }
+    },
+    {
+      "name": "copy-picker-enter",
+      "about": "the same picker; Enter",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "MARKER_F13 here:\n\n```rust\nfn main() {}\n```\n\nDone.",
+      "keys": [
+        "type /copy",
+        "Enter",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (49 characters, 7 lines)",
+        "     If paste fails, use",
+        "     <run>\\temp\\claude\\response.md"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 68,
+          "base64": "TUFSS0VSX0YxMyBoZXJlOgoKYGBgcnVzdApmbiBtYWluKCkge30KYGBgCgpEb25lLg==",
+          "decoded": "MARKER_F13 here:\n\n```rust\nfn main() {}\n```\n\nDone."
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": {
+        "path": "<run>\\temp\\claude\\response.md",
+        "content": "MARKER_F13 here:\n\n```rust\nfn main() {}\n```\n\nDone."
+      }
+    },
+    {
+      "name": "copy-nofile-ssh",
+      "about": "a folder stands where the file belongs, SSH",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (22 characters, 1 line)"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-nofile-native",
+      "about": "the same, environment unchanged",
+      "env": {},
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to clipboard (22 characters, 1 line)"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [
+        {
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())"
+          ],
+          "stdin": "MARKER_F13 plain words"
+        }
+      ],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-nofile-tmux",
+      "about": "the same, SSH and TMUX",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TMUX": "/tmp/tmux-1000/default,1234,0"
+      },
+      "reply": "MARKER_F13 plain words",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Copied to tmux buffer (22 characters, 1 line)"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        },
+        {
+          "before": "\u001bPtmux;\u001b\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 32,
+          "base64": "TUFSS0VSX0YxMyBwbGFpbiB3b3Jkcw==",
+          "decoded": "MARKER_F13 plain words"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    },
+    {
+      "name": "copy-nofile-vscode",
+      "about": "the same, SSH and VS Code 1.123.0, text outside ASCII",
+      "env": {
+        "SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22",
+        "TERM_PROGRAM": "vscode",
+        "TERM_PROGRAM_VERSION": "1.123.0"
+      },
+      "reply": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line",
+      "keys": [
+        "type /copy",
+        "Enter"
+      ],
+      "notice": [
+        "  ⎿  Sent to your terminal's clipboard (44 characters, 3 lines)",
+        "     ⚠ VS Code 1.123/1.124 will mojibake this paste — update to ≥1.125"
+      ],
+      "terminalReceives": [
+        {
+          "before": "\u001b]52;c;",
+          "after": "\u0007",
+          "base64Length": 72,
+          "base64": "TUFSS0VSX0YxMyBow6lsbG8g5LiW55WMIPCfmIAKc2Vjb25kIGxpbmUKdGhpcmQgbGluZQ==",
+          "decoded": "MARKER_F13 héllo 世界 😀\nsecond line\nthird line"
+        }
+      ],
+      "powershellCalls": [],
+      "fileAfterExit": null
+    }
+  ]
+}

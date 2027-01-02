@@ -25,12 +25,12 @@ A prompt that starts with the name of a built-in command is answered by Ryuzi in
 
 Print mode knows `/add-dir`, `/statusline`, `/list-agents`, `/batch`, `/loop` and the names of workflows (`SHELL_ONLY` and `command` in `apps/cli/src/adapters/input/print.rs`). It sends every other line to the Provider as a prompt. That costs a request, and a script gets the Model's guess instead of the command's answer. Spec: f01-cli-and-print R52, R37.
 
-Static reading of the reference, which the recording confirms or corrects (chunk-7ret7g8y.js, and the same texts in the strings of 2.1.358):
+The reference, as recorded from 2.1.358 (tests/fixtures/print/built-in-commands-refused.json):
 
-- A command of type `local` with `supportsNonInteractive` runs.
-- A command that draws a panel answers `/<name> opens an interactive panel and isn't available in this environment. Run it from the Claude Code terminal instead.`
+- A command that print mode runs answers with its own text and exit status 0 (`commandTable`).
+- A command that draws a panel, such as `/theme`, answers like any other command that print mode does not run. No run printed a sentence about an interactive panel (`theme-arg-text`, `resume-arg-text`, `commandTable`).
 - Any other built-in name answers `/<name> isn't available in this environment.`
-- In stream-json the command and its answer are two records, and the outcome is `unavailable_headless`. Ryuzi already writes this form for `/statusline`.
+- In stream-json the answer is one `assistant` record of the Model `<synthetic>` with `local_command_source` and `local_command_outcome` `unavailable_headless`, between `system/init` and `result`. No record repeats the command (`theme-arg-stream-json`). The journal holds the command and the answer as two `system/local_command` records. Ryuzi already writes the stream form for `/statusline`.
 
 ## Interfaces
 
@@ -43,10 +43,10 @@ Produces (exact, because 29, 30 and 41 build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, in print mode with text, json and stream-json output, when each of these prompts is given as the argument, on stdin and as a stream-json user record, then stdout, stderr, the exit status, the records, the Session journal and the number of requests are recorded: `/theme` and `/resume` (panels), `/help`, `/exit`, `/init` (a prompt command), `/stickers`, the hidden name `/sandbox`, one name with arguments that hold a key, `/nosuch`, `/ theme`, and `/theme` with `--disable-slash-commands`. Verify: the new fixture tests/fixtures/print/built-in-commands-refused.json exists, names the reference build, and `make docs-check` accepts it.
-- [ ] AC2 Given a command that opens a panel in the shell, then text, json and stream-json output answer with the recorded sentence, with `the Ryuzi terminal` for the product's name (ADR 0003), the recorded exit status and no request. Verify: a test at the executable seam compares the fixture and reads the mock's log.
+- [x] AC1 The behaviour of the reference is recorded: tests/fixtures/print/built-in-commands-refused.json holds the eleven prompts in every input and output form, every name of the command table, unknown names and paths, and runs with `--resume`, without a key and without slash commands, from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
+- [ ] AC2 Given a command that opens a panel in the shell, then text, json and stream-json output answer `/<name> isn't available in this environment.` in the recorded records, with exit status 0 and no request (`theme-arg-json`, `resume-arg-text`). Verify: a test at the executable seam compares the fixture and reads the mock's log.
 - [ ] AC3 Given any other built-in command that print mode does not run, its aliases and its hidden form included, then the answer is `/<name> isn't available in this environment.` in the recorded records. Given a command that Ryuzi reports as not available (ADR 0038), then that line is the answer. Verify: a test goes through every name of the command table in text output and finds no request.
-- [ ] AC4 Given a name that no command has, and a line whose name is a path or no command name, then the prompt is answered or sent as recorded. Given `/debug`, whose prompt the shell already builds, then print mode sends that prompt as the shell does, with the records that the fixture shows for `/init`. A prompt command that Ryuzi's shell does not run yet (`/init`, `/insights`, `/team-onboarding`) gets the answer of AC3, until its own ticket changes its entry of the table. Verify: a test at the executable seam compares the fixture and reads the request.
+- [ ] AC4 Given a name that no command has, then the prompt is sent to the Provider as typed. A system reminder stands before it when the name holds only ASCII letters, digits, `:`, `_` and `-`, and says that no command of that name is available and that it did not run (`nosuch-arg-json`, `colon-name`, `disk-folder`). Ryuzi words the reminder itself (ADR 0025). Given a line such as `/src/main.rs`, `/usr/bin/env is here`, `/no.such`, `/`, `//theme`, `/ theme`, ` /theme` or `please /theme`, then it is sent with no reminder (`path-file`, `space-theme-arg-text`, `leading-space`). Given `/debug`, whose prompt the shell already builds, then print mode sends that prompt as the shell does, with the records that the fixture shows for `/init` (`init-arg-stream-json`, `keep-debug-stream-json`). A prompt command that Ryuzi's shell does not run yet (`/init`, `/insights`, `/team-onboarding`) gets the answer of AC3, until its own ticket changes its entry of the table. Verify: a test at the executable seam compares the fixture and reads the request.
 - [ ] AC5 Given arguments that hold a credential, then no output and no journal line shows it. Verify: a test searches stdout, stderr and the journal for the key.
 - [ ] AC6 `/add-dir`, `/statusline`, `/list-agents`, `/batch`, `/loop` and a workflow's name answer as before in every output format, and `/list-agents` answers in json and stream-json too where AC1 shows that form. Verify: their existing tests pass.
 - [ ] AC7 The ledger row of R52 cites the new fixture and tests, and its gap names 29, 30 and 41. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
@@ -57,9 +57,11 @@ AS1 of the root spec: the executable with argv and pipes against the mock Provid
 
 ## Edge cases to pin
 
-- A prompt argument joined with stdin: the command's arguments take the joined text or not, as recorded.
-- A run with `--resume`: the answer goes into that Session's journal as recorded, and the Session is not changed otherwise.
-- No key and no Provider: a command that sends nothing answers without one.
+- A prompt argument joined with stdin: the joined text belongs to the command's arguments (`join-theme`, `join-color`). A newline or a tab ends the name as a space does (`newline-args`, `tab-args`).
+- A run with `--resume`: the command and its answer go into that Session's journal, and the next Turn's request carries both (`resume-theme`, `resume-stickers`).
+- No key and no Provider: a command that sends nothing answers without one (`nokey-theme`). `/init` and an unknown name end with `Not logged in · Please run /login` and exit status 1 (`nokey-init`, `nokey-nosuch`).
+- With `--disable-slash-commands`, a built-in command still answers that it is not available. `/init` does too, and `/debug` is sent as a name that no command has (`disabled-init`, `disabled-debug`).
+- A command's arguments that hold a key stand as `<token>` in the journal, and in the request of an unknown name. The queue record of the journal then has no content. A plain prompt keeps the key (`theme-key-arg-json`, `unknown-key`, `plain-key`).
 
 ## Scope
 

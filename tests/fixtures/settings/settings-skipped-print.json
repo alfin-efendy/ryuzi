@@ -1,0 +1,1146 @@
+{
+  "case": "settings-skipped-print",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f09/driver/f09_07_cases.py",
+    "fixtureFile": "stock/cap-s1-f09/driver/f09_07_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "each run has a fresh root outside the account's home directory: HOME and USERPROFILE are <run>, the workspace is <run>\\ws, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, and AppData, TEMP and TMP are in <run>; no directory above <run> holds instruction files or a .git",
+    "the environment is built from scratch: PATH holds only the Windows system directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, a dummy ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL on a loopback port of the scripted mock Provider, HTTP_PROXY and HTTPS_PROXY on a loopback port where nothing listens",
+    "user settings are <run>\\profile\\settings.json, project settings <run>\\ws\\.claude\\settings.json, local settings <run>\\ws\\.claude\\settings.local.json",
+    "the mock answers 'Mock reply.'; in the cases entry-non-string and entry-bad-rule it first sends a Bash call 'mkdir m-ok'",
+    "most cases write the file under test as user settings with an env entry that adds a header X-Probe-User, beside valid project settings that set claude-sonnet-4-6; probeHeaders shows whether the env of the file under test applied (a case whose file under test replaces env has no such header)"
+  ],
+  "summary": "A file with a syntax error, a value that is no object or a refused value is skipped whole; standard error holds a heading, one line for each problem (user, project, local; at most ten for a file, then a count line) and a closing line, and the status is 0. A refused permission rule or an unknown hook event removes only that entry, under a second heading. Neither is written with --output-format json or stream-json.",
+  "coverage": {
+    "recorded": [
+      "several problems in one file, invalid files in two and three sources, ten and twelve problems, two files over the limit",
+      "nested values, two enumerations, an unknown member in permissions, $schema, values that are no object, empty and blank files, a byte order mark, a trailing comma, a comment, a directory in place of a file",
+      "entries that are skipped while their file applies, alone and beside a skipped file",
+      "text, json and stream-json output, and an untrusted workspace"
+    ],
+    "notRecorded": [
+      "managed settings",
+      "a file without read permission and a file over 2 MiB among the three files",
+      "an unknown member inside other objects than permissions",
+      "the files of one run were compared with no second run"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder",
+    "<sessionId> and <hex> replace the session id and a hash",
+    "of a JSON result only type, subtype, is_error, num_turns, result and permission_denials are kept",
+    "of stream-json only the event types, whether an event besides init names the file, and whether the notice text occurs"
+  ],
+  "cases": [
+    {
+      "name": "two-problems",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": 42, \"permissions\": {\"allow\": \"Bash(ls)\"}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (permissions.allow): Expected array, but received string\n  <run>\\profile\\settings.json (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "two-problems-reversed",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"allow\": \"Bash(ls)\"}, \"model\": 42}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (permissions.allow): Expected array, but received string\n  <run>\\profile\\settings.json (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "two-sources",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": 42}",
+        "project": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Project: from-project\"}, \"model\": 43}",
+        "local": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": true,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "three-sources",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": 42}",
+        "project": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Project: from-project\"}, \"model\": 42, \"permissions\": {\"allow\": \"Bash(ls)\"}}",
+        "local": "{"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (permissions.allow): Expected array, but received string\n  <run>\\ws\\.claude\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.local.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "ten-problems",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"companyAnnouncements\": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (companyAnnouncements.0): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.1): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.2): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.3): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.4): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.5): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.6): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.7): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.8): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.9): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "twelve-problems",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"companyAnnouncements\": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (companyAnnouncements.0): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.1): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.2): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.3): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.4): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.5): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.6): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.7): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.8): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.9): Expected string, but received number\n  … and 2 more in <run>\\profile\\settings.json\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "twelve-problems-two-files",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"companyAnnouncements\": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}",
+        "project": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Project: from-project\"}, \"companyAnnouncements\": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (companyAnnouncements.0): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.1): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.2): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.3): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.4): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.5): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.6): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.7): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.8): Expected string, but received number\n  <run>\\profile\\settings.json (companyAnnouncements.9): Expected string, but received number\n  … and 2 more in <run>\\profile\\settings.json\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.0): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.1): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.2): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.3): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.4): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.5): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.6): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.7): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.8): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (companyAnnouncements.9): Expected string, but received number\n  … and 2 more in <run>\\ws\\.claude\\settings.json\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "nested-status-line",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"statusLine\": {\"type\": \"command\", \"command\": 5}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (statusLine.command): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "nested-env-value",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"A\": {\"b\": 1}}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "nested-hooks",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"hooks\": {\"PreToolUse\": \"x\"}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (hooks.PreToolUse): Hook event \"PreToolUse\" must be an array of matchers; received string — a PreToolUse/PermissionRequest hook that cannot be loaded may be what guards the permissions declared beside it, so nothing it sits in is applied until the entry is fixed or removed.\n  <run>\\profile\\settings.json (hooks.PreToolUse): Expected array, but received string\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "nested-hooks-deep",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": 1, \"hooks\": [{\"type\": \"command\"}]}]}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (hooks.PreToolUse.0): Invalid hook matcher (matcher: Invalid input: expected string, received number) — a PreToolUse/PermissionRequest hook that cannot be loaded may be what guards the permissions declared beside it, so nothing it sits in is applied until the entry is fixed or removed.\n  <run>\\profile\\settings.json (hooks.PreToolUse.0.matcher): Expected string, but received number\n  <run>\\profile\\settings.json (hooks.PreToolUse.0.hooks.0.command): Expected string, but received undefined\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "nested-hooks-unknown-event",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"hooks\": {\"ZzEvent\": []}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings entries were skipped; the rest of each source is in effect:\n  <run>\\profile\\settings.json (hooks.ZzEvent): Unknown hook event \"ZzEvent\" was ignored. Valid events: PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, Notification, UserPromptSubmit, UserPromptExpansion, SessionStart, SessionEnd, Stop, StopFailure, Interrupt, SubagentStart, SubagentStop, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch, PermissionRequest, PermissionDenied, Setup, TeammateIdle, TaskCreated, TaskCompleted, Elicitation, ElicitationResult, ConfigChange, WorktreeCreate, WorktreeRemove, InstructionsLoaded, CwdC\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "enum-bypass",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"disableBypassPermissionsMode\": \"no\"}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (permissions.disableBypassPermissionsMode): Invalid value. Expected one of: \"disable\"\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "enum-default-mode",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"defaultMode\": \"zz\"}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (permissions.defaultMode): Invalid value. Expected one of: \"acceptEdits\", \"auto\", \"bypassPermissions\", \"default\", \"dontAsk\", \"plan\"\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "permissions-unknown-member",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"zzProbe\": 1}}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "permissions-not-object",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": 5}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (permissions): Expected object, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "schema-member",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": \"claude-haiku-4-5\", \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\"}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "schema-member-other",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": \"claude-haiku-4-5\", \"$schema\": \"zz\"}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "schema-member-number",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": \"claude-haiku-4-5\", \"$schema\": 42}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json ($schema): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "entry-non-string",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"allow\": [42, \"Bash(mkdir m-ok)\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings entries were skipped; the rest of each source is in effect:\n  <run>\\profile\\settings.json (permissions.allow): Non-string value in allow array was removed\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 2,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "toolResults": [
+        {
+          "id": "toolu_1",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "workspaceAfter": [
+        "m-ok/"
+      ],
+      "temporaryEntries": 5,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "entry-bad-rule",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"allow\": [\"Bash(\", \"Bash(mkdir m-ok)\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings entries were skipped; the rest of each source is in effect:\n  <run>\\profile\\settings.json (permissions.allow): Invalid permission rule \"Bash(\" was skipped: Malformed Tool(content) rule. Rules take the form Tool or Tool(content) and must end at the closing \")\"; parentheses inside the content are literal\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 2,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "toolResults": [
+        {
+          "id": "toolu_1",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "workspaceAfter": [
+        "m-ok/"
+      ],
+      "temporaryEntries": 5,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "entry-and-file",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"allow\": [\"Bash(\"]}}",
+        "project": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Project: from-project\"}, \"model\": 42}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\ws\\.claude\\settings.json (model): Expected string, but received number\nThese settings entries were skipped; the rest of each source is in effect:\n  <run>\\profile\\settings.json (permissions.allow): Invalid permission rule \"Bash(\" was skipped: Malformed Tool(content) rule. Rules take the form Tool or Tool(content) and must end at the closing \")\"; parentheses inside the content are literal\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "top-array",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "[]",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json: Expected object, but received array\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "top-number",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "42",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json: Expected object, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "top-null",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "null",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "top-string",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "\"x\"",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json: Expected object, but received string\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-empty",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-blank",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "  \n\n",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-bom",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "﻿{\"model\":\"claude-haiku-4-5\"}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-trailing-comma",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\":\"claude-haiku-4-5\",}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-comment",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "// c\n{\"model\":\"claude-haiku-4-5\"}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-is-directory",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "directoriesSeededInWorkspace": [
+        ".claude/settings.json"
+      ],
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\ws\\.claude\\settings.json: Settings file could not be read: EISDIR: illegal operation on a directory, read\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json/"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "untrusted-all",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": 42}",
+        "project": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Project: from-project\"}, \"model\": 43}",
+        "local": "{"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.local.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "stream-json",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": 42}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutEvents": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ],
+      "stdoutNamesTheSkippedFile": false,
+      "stdoutHoldsTheNotice": false,
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "stream-json-valid",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": \"claude-haiku-4-5\"}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutEvents": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ],
+      "stdoutNamesTheSkippedFile": false,
+      "stdoutHoldsTheNotice": false,
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "stream-json-entry",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"allow\": [\"Bash(\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutEvents": [
+        "system/init",
+        "assistant",
+        "result/success"
+      ],
+      "stdoutNamesTheSkippedFile": false,
+      "stdoutHoldsTheNotice": false,
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "json-output",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"model\": 42}",
+        "project": "{\"model\": \"claude-sonnet-4-6\"}"
+      },
+      "exitCode": 0,
+      "stdoutJson": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 1,
+        "result": "Mock reply.",
+        "permission_denials": []
+      },
+      "stdoutHoldsTheNotice": false,
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-sonnet-4-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "json-output-entry",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-User: from-user\"}, \"permissions\": {\"allow\": [\"Bash(\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutJson": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 1,
+        "result": "Mock reply.",
+        "permission_denials": []
+      },
+      "stdoutHoldsTheNotice": false,
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {
+        "x-probe-user": "from-user"
+      },
+      "workspaceAfter": [],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    }
+  ]
+}

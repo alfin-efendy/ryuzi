@@ -31,6 +31,7 @@ A test of this ticket compares an answer's functional part verbatim (tool names,
 
 Consumes (exists at this ticket's base):
 - tests/fixtures/protocols/mcp-serve-stdio-tool-calls.json (from 46)
+- `the check of a client's call`: one function that every `"tools/call"` passes before its tool runs. A deny rule refuses the call (from 46, ADR 0112).
 - ReportFindings, if f08-actions-and-tools/21 (another family's set) is done.
 - ListAgents and SendMessage, built by f12-background-and-delegated-work/09 (another family's set).
 - EnterWorktree and ExitWorktree, built by f12-background-and-delegated-work/25 (another family's set).
@@ -48,6 +49,7 @@ Produces (exact): nothing that another ticket builds on.
 - [ ] AC5 Given a `"tools/call"` of CronCreate, CronDelete or CronList, then the answer line and the directory entries after exit equal the recording. Verify: a test at AS5 compares the fixture's cases for the three tools.
 - [ ] AC6 Given a `"tools/call"` of ScheduleWakeup, then the answer line equals the recording. Verify: a test at AS5 compares the fixture's ScheduleWakeup case.
 - [ ] AC7 The ledger row of R36 in `ledger.md` names the tests of 46 and of this ticket as proof. Its gap names no tool, except ReportFindings under AC1, a case that the fixture of 46 lists under `notRecorded`, and what ticket 62 builds. Without any of them the state is `delivered`. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC8 Given a deny rule that names one of these tools, when a client calls it, then nothing runs and the answer is a result with `isError` true, as 46 answers a refused call (ADR 0112). Verify: a test at AS5 with a deny rule for EnterWorktree and one for CronCreate.
 
 ## Test seam
 

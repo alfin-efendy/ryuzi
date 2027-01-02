@@ -1,0 +1,2504 @@
+{
+  "case": "mcp-config-forms-print",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "stdin, stdout and stderr piped, the process in a hidden console of its own; screen cases in ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f11/driver/f11_03_cases.py",
+    "fixtureFile": "stock/cap-s1-f11/driver/f11_03_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "one fresh run folder per case: profile, workspace and temp inside it, no file of an instruction or profile in any ancestor",
+    "environment built from scratch: dummy key, ANTHROPIC_BASE_URL at a scripted mock on 127.0.0.1, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "the profile's .claude.json trusts the workspace; no settings file and no rule unless a case states one",
+    "every run ended with no process left and no connection to a host other than loopback",
+    "argv is the comparator's argv; print cases end with --output-format stream-json --verbose unless stated; the mock answers each request with one text reply"
+  ],
+  "summary": [
+    "--mcp-config takes several values, the flag again, and --mcp-config=<value>. The = form takes one value only.",
+    "Every value is read. Values are trimmed and empty ones are dropped. With nothing left the run starts with no server.",
+    "A value that is a JSON object is read as JSON text; any other value is a file path relative to the working folder.",
+    "A source that fails as a whole ends the run: stderr 'Error: Invalid MCP configuration:' and one line for each error of every source, exit 1, no server started, no model request.",
+    "An entry that fails is skipped and the run goes on. Print mode writes nothing on stderr; system/init carries mcp_server_errors [{name, type, message}].",
+    "A repeated name takes the last entry and keeps the first place in system/init. A later invalid entry of the same name leaves the earlier valid one.",
+    "Unknown fields are ignored. Any server name is accepted except the reserved ones.",
+    "${VAR} and ${VAR:-default} expand in command, args, env, url and headers; an unset variable with no default stays as written."
+  ],
+  "coverage": {
+    "recorded": [
+      "(a) to (h) of the ticket's AC1",
+      "the interactive parser for the skipped entries, a missing file, several forms and an unset variable",
+      "headersHelper of an http and an sse entry"
+    ],
+    "notRecorded": [
+      "what oauth, timeout, request_timeout_ms, tools, toolPermissions, alwaysLoad and discoveryCache do (their tickets)",
+      "a ws entry that starts, and the streamable-http type name (the tickets of R7 and R9)",
+      "a file over the size limit, a device or a FIFO as the file",
+      "managed settings and --strict-mcp-config with these forms",
+      "one run per case"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder (backslashes as shown; its workspace is <run>\\ws, shown as ~\\ws on the screen), <python> the Python binary, <driver> the folder of the probe server srv.py (a stdio MCP server with one tool echo, which logs its arguments and its PV_ variables), <mcpPeer> tools/mcp-peer, <peer> the port of a mcp-peer --listen.",
+    "serversStarted lists the probe servers whose log file exists, by log name. system/init and stderr are as written."
+  ],
+  "cases": [
+    {
+      "name": "a-file-then-string",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "a.json",
+        "{\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {},
+        "strs": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "strs",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo",
+          "mcp__strs__echo"
+        ]
+      }
+    },
+    {
+      "name": "a-string-then-file",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {},
+        "strs": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "strs",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo",
+          "mcp__strs__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-three-values",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "a.json",
+        "b.json",
+        "{\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {},
+        "fileb": {},
+        "strs": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "fileb",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "strs",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo",
+          "mcp__fileb__echo",
+          "mcp__strs__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-flag-repeated",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "a.json",
+        "--mcp-config",
+        "{\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}",
+        "--mcp-config",
+        "b.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {},
+        "fileb": {},
+        "strs": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "strs",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "fileb",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo",
+          "mcp__fileb__echo",
+          "mcp__strs__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-equals-file",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config=a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-equals-string",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config={\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "strs": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "strs",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__strs__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-equals-then-value",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config=a.json",
+        "b.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-equals-empty",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config=",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [],
+        "mcpTools": []
+      }
+    },
+    {
+      "name": "b-no-value-at-end",
+      "argv": [
+        "-p",
+        "Run.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--mcp-config"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "error: option '--mcp-config <configs...>' argument missing\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-no-value-before-flag",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config file not found: <run>\\ws\\--output-format\nMCP config file not found: <run>\\ws\\stream-json\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-prompt-after-value",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--mcp-config",
+        "a.json",
+        "Run."
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config file not found: <run>\\ws\\Run.\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-empty-values-beside",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "",
+        "   ",
+        "  a.json  ",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-empty-value-alone",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [],
+        "mcpTools": []
+      }
+    },
+    {
+      "name": "b-spaces-alone",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "   ",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [],
+        "mcpTools": []
+      }
+    },
+    {
+      "name": "b-leading-space-string",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "  \n {\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}  ",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "strs": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "strs",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__strs__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-file-missing",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "nofile.json",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config file not found: <run>\\ws\\nofile.json\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-string-bad-json",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\":",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config file not found: <run>\\ws\\{\"mcpServers\":\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-file-bad-json",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "bad.json",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}",
+        "bad.json": "{not json"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config is not a valid JSON\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-file-empty",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "e.json",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}",
+        "e.json": ""
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config is not a valid JSON\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-two-sources-bad",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "nofile.json",
+        "bad.json",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}",
+        "bad.json": "{not json"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nMCP config file not found: <run>\\ws\\nofile.json\nMCP config is not a valid JSON\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-file-bom",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "bom.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "bom.json": "﻿{\"mcpServers\": {\"bom\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"bom.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "bom": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "bom",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__bom__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-directory",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "sub",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}",
+        "sub/x.json": "{}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nFailed to read file: Error: EISDIR: illegal operation on a directory, read\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-value-array",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "[]",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nInvalid input: expected object, received array\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-file-array",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "arr.json",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "arr.json": "[]",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nInvalid input: expected object, received array\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-empty-object",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{}",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nmcpServers: Invalid input: expected record, received undefined\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-empty-servers",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\":{}}",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "filea",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__filea__echo"
+        ]
+      }
+    },
+    {
+      "name": "b-servers-key",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"servers\":{}}",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nmcpServers: Missing \"mcpServers\" — found \"servers\" instead. Claude Code reads MCP servers from the \"mcpServers\" key.\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-servers-array",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\":[]}",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nmcpServers: Invalid input: expected record, received array\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-servers-wrong-two",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\":5}",
+        "{\"mcpServers\":\"x\"}",
+        "a.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nmcpServers: Invalid input: expected record, received number\nmcpServers: Invalid input: expected record, received string\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "b-extra-top-level",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"x\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"x.jsonl\"]}}, \"other\": 1}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "x": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "x",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__x__echo"
+        ]
+      }
+    },
+    {
+      "name": "c-file-then-string",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "s.json",
+        "{\"mcpServers\": {\"same\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"second.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "s.json": "{\"mcpServers\": {\"same\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"first.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "second": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "same",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__same__echo"
+        ]
+      }
+    },
+    {
+      "name": "c-string-then-file",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"same\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"second.jsonl\"]}}}",
+        "s.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "configFiles": {
+        "s.json": "{\"mcpServers\": {\"same\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"first.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "first": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "same",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__same__echo"
+        ]
+      }
+    },
+    {
+      "name": "c-order",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"z\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"z1.jsonl\"]}, \"m\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"m1.jsonl\"]}}}",
+        "{\"mcpServers\": {\"a\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"a1.jsonl\"]}, \"z\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"z2.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "a1": {},
+        "m1": {},
+        "z2": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "z",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "m",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "a",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__a__echo",
+          "mcp__m__echo",
+          "mcp__z__echo"
+        ]
+      }
+    },
+    {
+      "name": "c-same-then-invalid",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"same\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"first.jsonl\"]}}}",
+        "{\"mcpServers\": {\"same\": {\"command\": \"\"}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "first": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "same",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__same__echo"
+        ]
+      }
+    },
+    {
+      "name": "c-duplicate-key",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\":{\"same\":{\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"first.jsonl\"]},\"same\":{\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"second.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "second": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "same",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__same__echo"
+        ]
+      }
+    },
+    {
+      "name": "d-empty-command-alone",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"bad\": {\"command\": \"\"}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [],
+        "mcpTools": [],
+        "mcp_server_errors": [
+          {
+            "name": "bad",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"bad\": command: Command cannot be empty"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-beside-valid",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"bad\": {\"command\": \"\"}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "good",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__good__echo"
+        ],
+        "mcp_server_errors": [
+          {
+            "name": "bad",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"bad\": command: Command cannot be empty"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-two-bad",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"bad1\": {\"args\": []}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}, \"bad2\": {\"type\": \"nope\"}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "good",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__good__echo"
+        ],
+        "mcp_server_errors": [
+          {
+            "name": "bad1",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"bad1\": command: expected string, received undefined"
+          },
+          {
+            "name": "bad2",
+            "type": "unknown_type",
+            "message": "Skipped — unknown MCP server type \"nope\" for server \"bad2\""
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-many-bad",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"no-command\": {\"args\": []}, \"args-string\": {\"command\": \"x\", \"args\": \"a\"}, \"args-number\": {\"command\": \"x\", \"args\": [1]}, \"env-number\": {\"command\": \"x\", \"env\": {\"A\": 1}}, \"env-list\": {\"command\": \"x\", \"env\": []}, \"timeout-string\": {\"command\": \"x\", \"timeout\": \"5\"}, \"timeout-zero\": {\"command\": \"x\", \"timeout\": 0}, \"timeout-float\": {\"command\": \"x\", \"timeout\": 1.5}, \"alwaysload-string\": {\"command\": \"x\", \"alwaysLoad\": \"yes\"}, \"bare-string\": {\"command\": \"x\", \"bareElicitationCapability\": \"yes\"}, \"command-number\": {\"command\": 5}, \"entry-string\": \"x\", \"entry-null\": null, \"unknown-type\": {\"type\": \"grpc\", \"url\": \"http://127.0.0.1:9/\"}, \"url-no-type\": {\"url\": \"http://127.0.0.1:9/\"}, \"http-no-url\": {\"type\": \"http\"}, \"http-url-number\": {\"type\": \"http\", \"url\": 5}, \"headers-number\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"headers\": {\"A\": 1}}, \"helper-number\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"headersHelper\": 1}, \"oauth-string\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"oauth\": \"x\"}, \"port-string\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"oauth\": {\"callbackPort\": \"1\"}}, \"port-zero\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"oauth\": {\"callbackPort\": 0}}, \"metadata-http\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"oauth\": {\"authServerMetadataUrl\": \"http://x\"}}, \"metadata-junk\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:9/\", \"oauth\": {\"authServerMetadataUrl\": \"junk\"}}, \"scopes-list\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:9/\", \"oauth\": {\"scopes\": [\"a\"]}}, \"tools-string\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"tools\": \"x\"}, \"tools-policy\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"tools\": [{\"name\": \"a\", \"permission_policy\": \"z\"}]}, \"permissions-bad\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"toolPermissions\": {\"a\": \"z\"}}, \"discovery-string\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/\", \"discoveryCache\": \"x\"}, \"sdk-no-name\": {\"type\": \"sdk\"}, \"stdio-type-url\": {\"type\": \"stdio\", \"url\": \"http://127.0.0.1:9/\"}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "good",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__good__echo"
+        ],
+        "mcp_server_errors": [
+          {
+            "name": "no-command",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"no-command\": command: expected string, received undefined"
+          },
+          {
+            "name": "args-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"args-string\": args: expected array, received string"
+          },
+          {
+            "name": "args-number",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"args-number\": args.0: expected string, received number"
+          },
+          {
+            "name": "env-number",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"env-number\": env.A: expected string, received number"
+          },
+          {
+            "name": "env-list",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"env-list\": env: expected record, received array"
+          },
+          {
+            "name": "timeout-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"timeout-string\": timeout: expected number, received string"
+          },
+          {
+            "name": "timeout-zero",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"timeout-zero\": timeout: Too small: expected number to be >0"
+          },
+          {
+            "name": "timeout-float",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"timeout-float\": timeout: expected int, received number"
+          },
+          {
+            "name": "alwaysload-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"alwaysload-string\": alwaysLoad: expected boolean, received string"
+          },
+          {
+            "name": "bare-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"bare-string\": bareElicitationCapability: expected boolean, received string"
+          },
+          {
+            "name": "command-number",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"command-number\": command: expected string, received number"
+          },
+          {
+            "name": "entry-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"entry-string\": (root): expected object, received string"
+          },
+          {
+            "name": "entry-null",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"entry-null\": (root): expected object, received null"
+          },
+          {
+            "name": "unknown-type",
+            "type": "unknown_type",
+            "message": "Skipped — unknown MCP server type \"grpc\" for server \"unknown-type\""
+          },
+          {
+            "name": "url-no-type",
+            "type": "url_missing_type",
+            "message": "Skipped — MCP server \"url-no-type\" has a \"url\" but no \"type\"; add \"type\": \"http\" (or \"sse\" / \"ws\") to this entry"
+          },
+          {
+            "name": "http-no-url",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"http-no-url\": url: expected string, received undefined"
+          },
+          {
+            "name": "http-url-number",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"http-url-number\": url: expected string, received number"
+          },
+          {
+            "name": "headers-number",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"headers-number\": headers.A: expected string, received number"
+          },
+          {
+            "name": "helper-number",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"helper-number\": headersHelper: expected string, received number"
+          },
+          {
+            "name": "oauth-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"oauth-string\": oauth: expected object, received string"
+          },
+          {
+            "name": "port-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"port-string\": oauth.callbackPort: expected number, received string"
+          },
+          {
+            "name": "port-zero",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"port-zero\": oauth.callbackPort: Too small: expected number to be >0"
+          },
+          {
+            "name": "metadata-http",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"metadata-http\": oauth.authServerMetadataUrl: authServerMetadataUrl must use https://"
+          },
+          {
+            "name": "metadata-junk",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"metadata-junk\": oauth.authServerMetadataUrl: Invalid URL; oauth.authServerMetadataUrl: authServerMetadataUrl must use https://"
+          },
+          {
+            "name": "scopes-list",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"scopes-list\": oauth.scopes: expected string, received array"
+          },
+          {
+            "name": "tools-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"tools-string\": tools: expected array, received string"
+          },
+          {
+            "name": "tools-policy",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"tools-policy\": tools.0.permission_policy: Invalid option: expected one of \"always_allow\"|\"always_ask\"|\"always_deny\""
+          },
+          {
+            "name": "permissions-bad",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"permissions-bad\": toolPermissions.a: Invalid option: expected one of \"allow\"|\"ask\"|\"blocked\""
+          },
+          {
+            "name": "discovery-string",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"discovery-string\": discoveryCache: expected boolean, received string"
+          },
+          {
+            "name": "sdk-no-name",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"sdk-no-name\": name: expected string, received undefined"
+          },
+          {
+            "name": "stdio-type-url",
+            "type": "invalid_config",
+            "message": "Skipped — invalid MCP server config for \"stdio-type-url\": command: expected string, received undefined"
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-bad-source-and-good",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\":5}",
+        "{\"mcpServers\": {\"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {},
+      "exitCode": 1,
+      "stderr": "Error: Invalid MCP configuration:\nmcpServers: Invalid input: expected record, received number\n",
+      "modelRequests": 0,
+      "stdout": ""
+    },
+    {
+      "name": "d-ws-sse-ide",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"ide1\": {\"type\": \"sse-ide\", \"url\": \"http://127.0.0.1:9/\", \"ideName\": \"x\"}, \"proxy\": {\"type\": \"claudeai-proxy\", \"url\": \"http://127.0.0.1:9/\", \"id\": \"x\"}, \"sdkx\": {\"type\": \"sdk\", \"name\": \"sdkx\"}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "proxy",
+            "status": "failed",
+            "source": "dynamic"
+          },
+          {
+            "name": "good",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sdkx",
+            "status": "failed",
+            "source": "sdk"
+          }
+        ],
+        "mcpTools": [
+          "mcp__good__echo"
+        ],
+        "mcp_server_errors": [
+          {
+            "name": "ide1",
+            "type": "unknown_type",
+            "message": "Skipped — unknown MCP server type \"sse-ide\" for server \"ide1\""
+          }
+        ]
+      }
+    },
+    {
+      "name": "d-text-output",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"bad\": {\"command\": \"\"}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "stdout": "ok\n"
+    },
+    {
+      "name": "d-json-output",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"bad\": {\"command\": \"\"}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}",
+        "--output-format",
+        "json"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "stdoutResultKeys": [
+        "api_error_status",
+        "duration_api_ms",
+        "duration_ms",
+        "fast_mode_disabled_reason",
+        "fast_mode_state",
+        "first_content_frame_ms",
+        "is_error",
+        "modelUsage",
+        "num_turns",
+        "permission_denials",
+        "queued_turn_count",
+        "result",
+        "result_index",
+        "safety_stops",
+        "session_id",
+        "stop_reason",
+        "subagent_stats",
+        "subtype",
+        "terminal_reason",
+        "time_to_request_ms",
+        "total_cost_usd",
+        "ttft_ms",
+        "ttft_stream_ms",
+        "type",
+        "usage",
+        "uuid"
+      ]
+    },
+    {
+      "name": "e-unknown-field",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"extra\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"extra.jsonl\"], \"bogus\": 1, \"cwd\": \"sub\", \"disabled\": true}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "extra": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "extra",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__extra__echo"
+        ]
+      }
+    },
+    {
+      "name": "e-soft-values",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"soft\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"soft.jsonl\"], \"role\": \"other\", \"env\": {\"PV_A\": \"1\"}}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "soft": {
+          "env": {
+            "PV_A": "1"
+          }
+        }
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "soft",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__soft__echo"
+        ]
+      }
+    },
+    {
+      "name": "f-all-fields",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"s-notype\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"s-notype.jsonl\"]}, \"s-all\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"s-all.jsonl\"], \"type\": \"stdio\", \"env\": {\"PV_A\": \"1\"}, \"timeout\": 60000, \"alwaysLoad\": true, \"bareElicitationCapability\": true, \"role\": \"comms\"}, \"s-noargs\": {\"command\": \"srv-not-there\"}, \"http-headers\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=headers\", \"headers\": {\"X-Probe\": \"${PV_H:-hdef}\"}}, \"http-headersHelper\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=headersHelper\", \"headersHelper\": \"echo '{\\\"X-Helper\\\":\\\"1\\\"}'\"}, \"http-oauth\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=oauth\", \"oauth\": {\"clientId\": \"cid\", \"callbackPort\": 19399, \"authServerMetadataUrl\": \"https://127.0.0.1:9/meta\", \"scopes\": \"a b\"}}, \"http-timeout\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=timeout\", \"timeout\": 60000}, \"http-request_timeout_ms\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=request_timeout_ms\", \"request_timeout_ms\": 50000}, \"http-tools\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=tools\", \"tools\": [{\"name\": \"echo\", \"permission_policy\": \"always_ask\"}]}, \"http-alwaysLoad\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=alwaysLoad\", \"alwaysLoad\": true}, \"http-displayName\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=displayName\", \"displayName\": \"Shown Name\"}, \"http-bareElicitationCapability\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=bareElicitationCapability\", \"bareElicitationCapability\": true}, \"http-discoveryCache\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=discoveryCache\", \"discoveryCache\": false}, \"http-role\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=role\", \"role\": \"comms\"}, \"http-toolPermissions\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=toolPermissions\", \"toolPermissions\": {\"echo\": \"ask\"}}, \"http-orgMaxPermission\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=orgMaxPermission\", \"orgMaxPermission\": \"ask\"}, \"http-soft\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=soft\", \"request_timeout_ms\": \"x\", \"displayName\": 5, \"role\": \"z\", \"orgMaxPermission\": 5}, \"http-xaa\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=xaa\", \"oauth\": {\"xaa\": true, \"clientId\": \"cid\"}, \"bogus\": 1}, \"sse-headers\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=headers\", \"headers\": {\"X-Probe\": \"${PV_H:-hdef}\"}}, \"sse-headersHelper\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=headersHelper\", \"headersHelper\": \"echo '{\\\"X-Helper\\\":\\\"1\\\"}'\"}, \"sse-oauth\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=oauth\", \"oauth\": {\"clientId\": \"cid\", \"callbackPort\": 19399, \"authServerMetadataUrl\": \"https://127.0.0.1:9/meta\", \"scopes\": \"a b\"}}, \"sse-timeout\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=timeout\", \"timeout\": 60000}, \"sse-request_timeout_ms\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=request_timeout_ms\", \"request_timeout_ms\": 50000}, \"sse-tools\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=tools\", \"tools\": [{\"name\": \"echo\", \"permission_policy\": \"always_ask\"}]}, \"sse-alwaysLoad\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=alwaysLoad\", \"alwaysLoad\": true}, \"sse-displayName\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=displayName\", \"displayName\": \"Shown Name\"}, \"sse-bareElicitationCapability\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=bareElicitationCapability\", \"bareElicitationCapability\": true}, \"sse-discoveryCache\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=discoveryCache\", \"discoveryCache\": false}, \"sse-role\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=role\", \"role\": \"comms\"}, \"sse-toolPermissions\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=toolPermissions\", \"toolPermissions\": {\"echo\": \"ask\"}}, \"sse-orgMaxPermission\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=orgMaxPermission\", \"orgMaxPermission\": \"ask\"}, \"sse-soft\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=soft\", \"request_timeout_ms\": \"x\", \"displayName\": 5, \"role\": \"z\", \"orgMaxPermission\": 5}, \"sse-xaa\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=xaa\", \"oauth\": {\"xaa\": true, \"clientId\": \"cid\"}, \"bogus\": 1}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "s-all": {
+          "env": {
+            "PV_A": "1"
+          }
+        },
+        "s-notype": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "s-all",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-alwaysLoad",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-alwaysLoad",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "s-notype",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "s-noargs",
+            "status": "failed",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-headers",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-headersHelper",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-oauth",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-timeout",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-request_timeout_ms",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-tools",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-displayName",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-bareElicitationCapability",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-discoveryCache",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-role",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-toolPermissions",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-orgMaxPermission",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-soft",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "http-xaa",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-headers",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-headersHelper",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-oauth",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-timeout",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-request_timeout_ms",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-tools",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-displayName",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-bareElicitationCapability",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-discoveryCache",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-role",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-toolPermissions",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-orgMaxPermission",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-soft",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sse-xaa",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__http-alwaysLoad__echo",
+          "mcp__http-bareElicitationCapability__echo",
+          "mcp__http-discoveryCache__echo",
+          "mcp__http-displayName__echo",
+          "mcp__http-headers__echo",
+          "mcp__http-headersHelper__echo",
+          "mcp__http-oauth__echo",
+          "mcp__http-orgMaxPermission__echo",
+          "mcp__http-request_timeout_ms__echo",
+          "mcp__http-role__echo",
+          "mcp__http-soft__echo",
+          "mcp__http-timeout__echo",
+          "mcp__http-toolPermissions__echo",
+          "mcp__http-tools__echo",
+          "mcp__http-xaa__echo",
+          "mcp__s-all__echo",
+          "mcp__s-notype__echo",
+          "mcp__sse-alwaysLoad__echo",
+          "mcp__sse-bareElicitationCapability__echo",
+          "mcp__sse-discoveryCache__echo",
+          "mcp__sse-displayName__echo",
+          "mcp__sse-headers__echo",
+          "mcp__sse-headersHelper__echo",
+          "mcp__sse-oauth__echo",
+          "mcp__sse-orgMaxPermission__echo",
+          "mcp__sse-request_timeout_ms__echo",
+          "mcp__sse-role__echo",
+          "mcp__sse-soft__echo",
+          "mcp__sse-timeout__echo",
+          "mcp__sse-toolPermissions__echo",
+          "mcp__sse-tools__echo",
+          "mcp__sse-xaa__echo"
+        ]
+      },
+      "peerRequestHeaders": {
+        "GET /sse?f=headers": {
+          "x-probe": "hdef"
+        },
+        "GET /sse?f=headersHelper": {},
+        "POST /mcp?f=headers": {
+          "x-probe": "hdef"
+        },
+        "POST /mcp?f=headersHelper": {}
+      }
+    },
+    {
+      "name": "f-helper",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"h\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:<peer>/mcp?f=helper\", \"headers\": {\"X-Static\": \"s\", \"X-Helper\": \"static\"}, \"headersHelper\": \"<python> -I <driver>/hh.py\"}, \"z\": {\"type\": \"sse\", \"url\": \"http://127.0.0.1:<peer>/sse?f=helper\", \"headersHelper\": \"<python> -I <driver>/hh.py\"}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "headersHelperEnv": [
+        {
+          "CLAUDE_CODE_MCP_SERVER_NAME": "h",
+          "CLAUDE_CODE_MCP_SERVER_URL": "http://127.0.0.1:<peer>/mcp?f=helper"
+        },
+        {
+          "CLAUDE_CODE_MCP_SERVER_NAME": "z",
+          "CLAUDE_CODE_MCP_SERVER_URL": "http://127.0.0.1:<peer>/sse?f=helper"
+        }
+      ],
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "h",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "z",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__h__echo",
+          "mcp__z__echo"
+        ]
+      },
+      "peerRequestHeaders": {
+        "GET /sse?f=helper": {
+          "x-helper": "from-helper"
+        },
+        "POST /mcp?f=helper": {
+          "x-helper": "from-helper",
+          "x-static": "s"
+        },
+        "POST /messages?sessionId=legacy-1": {
+          "x-helper": "from-helper"
+        }
+      }
+    },
+    {
+      "name": "g-expand",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"exp\": {\"command\": \"${PV_PY}\", \"args\": [\"-I\", \"${PV_SRV}\", \"${PV_LOG:-unused}.jsonl\", \"${PV_X}\", \"${PV_MISSING_A:-fallback}\", \"${PV_EMPTY:-emptydef}\", \"$PV_X\", \"a-${PV_X}-${PV_X}\", \"${PV_MISSING_B:-}\", \"${PV_X:-d}\", \"${PV_MISSING_C:-a:-b}\"], \"env\": {\"PV_COPY\": \"${PV_X}\", \"PV_DEF\": \"${PV_MISSING_A:-d v}\", \"PV_LIT\": \"$PV_X\"}}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "addedEnv": {
+        "PV_PY": "<python>",
+        "PV_SRV": "<driver>/srv.py",
+        "PV_LOG": "exp",
+        "PV_X": "xval",
+        "PV_EMPTY": ""
+      },
+      "serversStarted": {
+        "exp": {
+          "argsAfterLogName": [
+            "xval",
+            "fallback",
+            "",
+            "$PV_X",
+            "a-xval-xval",
+            "",
+            "xval",
+            "a:-b"
+          ],
+          "env": {
+            "PV_COPY": "xval",
+            "PV_DEF": "d v",
+            "PV_LIT": "$PV_X"
+          }
+        }
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "exp",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__exp__echo"
+        ]
+      }
+    },
+    {
+      "name": "g-file",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "g.json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "addedEnv": {
+        "PV_PY": "<python>"
+      },
+      "configFiles": {
+        "g.json": "{\"mcpServers\": {\"fil\": {\"command\": \"${PV_PY}\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fil.jsonl\", \"${PV_MISSING_A:-fallback}\", \"${PV_NOPE}\"]}}}"
+      },
+      "serversStarted": {
+        "fil": {
+          "argsAfterLogName": [
+            "fallback",
+            "${PV_NOPE}"
+          ]
+        }
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "fil",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__fil__echo"
+        ]
+      }
+    },
+    {
+      "name": "g-missing",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"mis\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"mis.jsonl\", \"${PV_NOPE}\"], \"env\": {\"PV_M\": \"${PV_NOPE2}\"}}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "mis": {
+          "argsAfterLogName": [
+            "${PV_NOPE}"
+          ],
+          "env": {
+            "PV_M": "${PV_NOPE2}"
+          }
+        }
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "mis",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__mis__echo"
+        ]
+      }
+    },
+    {
+      "name": "g-missing-command",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"misc\": {\"command\": \"${PV_NOCMD}\"}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "misc",
+            "status": "failed",
+            "source": "dynamic"
+          },
+          {
+            "name": "good",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__good__echo"
+        ]
+      }
+    },
+    {
+      "name": "g-empty-command",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"emp\": {\"command\": \"${PV_EMPTY}\"}, \"def\": {\"command\": \"${PV_NOCMD:-}\"}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "addedEnv": {
+        "PV_EMPTY": ""
+      },
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "emp",
+            "status": "failed",
+            "source": "dynamic"
+          },
+          {
+            "name": "def",
+            "status": "failed",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": []
+      }
+    },
+    {
+      "name": "g-url",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"u\": {\"type\": \"http\", \"url\": \"${PV_BASE}/mcp?f=u&m=${PV_NOPE}\", \"headers\": {\"X-A\": \"${PV_X}\", \"X-B\": \"${PV_NOPE:-b}\", \"X-C\": \"${PV_NOPE}\"}}, \"un\": {\"type\": \"http\", \"url\": \"${PV_NOPE}\"}, \"ue\": {\"type\": \"sse\", \"url\": \"${PV_EMPTY}\"}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "addedEnv": {
+        "PV_BASE": "http://127.0.0.1:<peer>",
+        "PV_X": "xv",
+        "PV_EMPTY": ""
+      },
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "u",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "un",
+            "status": "failed",
+            "source": "dynamic"
+          },
+          {
+            "name": "ue",
+            "status": "failed",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__u__echo"
+        ]
+      },
+      "peerRequestHeaders": {
+        "POST /mcp?f=u&m=${PV_NOPE}": {
+          "x-a": "xv",
+          "x-b": "b",
+          "x-c": "${PV_NOPE}"
+        }
+      }
+    },
+    {
+      "name": "h-names",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"my server\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h0.jsonl\"]}, \"a.b\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h1.jsonl\"]}, \"sp@ce\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h2.jsonl\"]}, \"caf\\u00e9\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h3.jsonl\"]}, \"a__b\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h4.jsonl\"]}, \"-x_1\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h5.jsonl\"]}, \"ok\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"h6.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "h0": {},
+        "h1": {},
+        "h2": {},
+        "h3": {},
+        "h4": {},
+        "h5": {},
+        "h6": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "my server",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "a.b",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "sp@ce",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "café",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "a__b",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "-x_1",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "ok",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__-x_1__echo",
+          "mcp__a__b__echo",
+          "mcp__a_b__echo",
+          "mcp__caf___echo",
+          "mcp__my_server__echo",
+          "mcp__ok__echo",
+          "mcp__sp_ce__echo"
+        ]
+      }
+    },
+    {
+      "name": "h-reserved",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"workspace\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r0.jsonl\"]}, \"ide\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r1.jsonl\"]}, \"claude-in-chrome\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r2.jsonl\"]}, \"computer-use\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r3.jsonl\"]}, \"constructor\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r4.jsonl\"]}, \"__proto__\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r5.jsonl\"]}, \"prototype\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r6.jsonl\"]}, \"toString\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r7.jsonl\"]}, \"claude.ai x\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r8.jsonl\"]}, \"claude-preview\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r9.jsonl\"]}, \"claude-browser\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r10.jsonl\"]}, \"ok\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"r11.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "r1": {},
+        "r10": {},
+        "r11": {},
+        "r4": {},
+        "r6": {},
+        "r7": {},
+        "r8": {},
+        "r9": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "ide",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "constructor",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "prototype",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "toString",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "claude.ai x",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "claude-preview",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "claude-browser",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "ok",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__claude_ai_x__echo",
+          "mcp__claude-browser__echo",
+          "mcp__claude-preview__echo",
+          "mcp__constructor__echo",
+          "mcp__ok__echo",
+          "mcp__prototype__echo",
+          "mcp__toString__echo"
+        ],
+        "mcp_server_errors": [
+          {
+            "name": "__proto__",
+            "type": "reserved_name",
+            "message": "\"__proto__\" is a reserved MCP server name and was not loaded"
+          },
+          {
+            "name": "workspace",
+            "type": "reserved_name",
+            "message": "\"workspace\" is a reserved MCP server name and was not loaded"
+          },
+          {
+            "name": "claude-in-chrome",
+            "type": "reserved_name",
+            "message": "\"claude-in-chrome\" is a reserved MCP server name and was not loaded"
+          },
+          {
+            "name": "computer-use",
+            "type": "reserved_name",
+            "message": "\"computer-use\" is a reserved MCP server name and was not loaded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "h-reserved-alone",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"workspace\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"w.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {},
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [],
+        "mcpTools": [],
+        "mcp_server_errors": [
+          {
+            "name": "workspace",
+            "type": "reserved_name",
+            "message": "\"workspace\" is a reserved MCP server name and was not loaded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "h-empty-name",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"empty.jsonl\"]}, \"ok\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"ok.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "empty": {},
+        "ok": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "ok",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp____echo",
+          "mcp__ok__echo"
+        ]
+      }
+    },
+    {
+      "name": "h-collide",
+      "argv": [
+        "-p",
+        "Run.",
+        "--mcp-config",
+        "{\"mcpServers\": {\"a.b\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"c1.jsonl\"]}, \"a_b\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"c2.jsonl\"]}}}",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "serversStarted": {
+        "c1": {},
+        "c2": {}
+      },
+      "exitCode": 0,
+      "stderr": "",
+      "modelRequests": 1,
+      "init": {
+        "mcp_servers": [
+          {
+            "name": "a.b",
+            "status": "connected",
+            "source": "dynamic"
+          },
+          {
+            "name": "a_b",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "mcpTools": [
+          "mcp__a_b__echo"
+        ]
+      }
+    },
+    {
+      "name": "i-skipped",
+      "argv": [
+        "--mcp-config",
+        "{\"mcpServers\": {\"bad\": {\"command\": \"\"}, \"bad2\": {\"type\": \"nope\"}, \"workspace\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"w.jsonl\"]}, \"good\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"good.jsonl\"]}}}"
+      ],
+      "interactive": true,
+      "serversStarted": {
+        "good": {}
+      },
+      "exitCode": 0,
+      "screen": {
+        "panel": [
+          " ▐▛███▛█   Claude Code v2.1.358",
+          "▝▜██████▀  Opus 5.6 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "▎ Auto mode is now Claude Code's default permission mode.",
+          "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "▎ https://code.claude.com/docs/en/permission-modes",
+          "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+          "  MCP servers",
+          "  1 server",
+          "    Other MCPs",
+          "  ❯ ✔ good   1 tool",
+          "  Learn more: https://code.claude.com/docs/en/mcp",
+          "  enter to view · esc to close"
+        ]
+      }
+    },
+    {
+      "name": "i-fatal",
+      "argv": [
+        "--mcp-config",
+        "nofile.json",
+        "a.json"
+      ],
+      "interactive": true,
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {},
+      "exitCode": 1,
+      "screen": {
+        "wait-exit": [
+          "Error: Invalid MCP configuration:",
+          "MCP config file not found: <run>\\ws\\nofile.json"
+        ]
+      }
+    },
+    {
+      "name": "i-forms",
+      "argv": [
+        "--mcp-config",
+        "a.json",
+        "{\"mcpServers\": {\"strs\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"strs.jsonl\"]}}}",
+        "--mcp-config=b.json"
+      ],
+      "interactive": true,
+      "configFiles": {
+        "a.json": "{\"mcpServers\": {\"filea\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"filea.jsonl\"]}}}",
+        "b.json": "{\"mcpServers\": {\"fileb\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"fileb.jsonl\"]}}}"
+      },
+      "serversStarted": {
+        "filea": {},
+        "fileb": {},
+        "strs": {}
+      },
+      "exitCode": 0,
+      "screen": {
+        "panel": [
+          " ▐▛███▛█   Claude Code v2.1.358",
+          "▝▜██████▀  Opus 5.6 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "▎ Auto mode is now Claude Code's default permission mode.",
+          "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "▎ https://code.claude.com/docs/en/permission-modes",
+          "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+          "  MCP servers",
+          "  3 servers",
+          "    Other MCPs",
+          "  ❯ ✔ filea   1 tool",
+          "    ✔ fileb   1 tool",
+          "    ✔ strs    1 tool",
+          "  Learn more: https://code.claude.com/docs/en/mcp",
+          "  ↑/↓ to navigate · enter to view · esc to close"
+        ]
+      }
+    },
+    {
+      "name": "i-missing-var",
+      "argv": [
+        "--mcp-config",
+        "{\"mcpServers\": {\"mis\": {\"command\": \"<python>\", \"args\": [\"-I\", \"<driver>/srv.py\", \"mis.jsonl\", \"${PV_NOPE}\"]}}}"
+      ],
+      "interactive": true,
+      "serversStarted": {
+        "mis": {
+          "argsAfterLogName": [
+            "${PV_NOPE}"
+          ]
+        }
+      },
+      "exitCode": 0,
+      "screen": {
+        "later": [
+          " ▐▛███▛█   Claude Code v2.1.358",
+          "▝▜██████▀  Opus 5.6 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "▎ Auto mode is now Claude Code's default permission mode.",
+          "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "▎ https://code.claude.com/docs/en/permission-modes",
+          "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "❯",
+          "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1103 @@
+{
+  "case": "bearer-token-and-key-helper-print",
+  "family": "F04",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "loopback mock Provider and a loopback proxy that refuses every request",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f04/driver/f04_02_cases.py", "fixtureFile": "stock/cap-s1-f04/driver/f04_02_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "print runs (-p 'Say ok.' --output-format json --model claude-sonnet-4-6) and interactive 120x40 fullscreen runs (names tty-), fresh profile, home and workspace for each",
+    "ANTHROPIC_BASE_URL is the mock; ANTHROPIC_API_KEY is unset unless apiKeyVariableSet; every token and key is an invented word; a proxy refuses every other request",
+    "the helper is a batch file in the profile folder, outside the workspace: each run leaves a numbered file, and the key it prints holds that number (invented-helper-key-N); helperScript names what it does then",
+    "interactive prompts are 'Prompt N.' or 'First.' and 'Second.' with 4 s between them"
+  ],
+  "summary": [
+    "ANTHROPIC_AUTH_TOKEN alone sends Authorization: Bearer and no x-api-key; with ANTHROPIC_API_KEY it sends both; an empty value counts as unset",
+    "an apiKeyHelper's key is sent twice: as Authorization: Bearer and as x-api-key; with ANTHROPIC_AUTH_TOKEN the token takes Authorization and the key x-api-key",
+    "the helper wins over ANTHROPIC_API_KEY and over CLAUDE_CODE_OAUTH_TOKEN, also when it fails",
+    "the setting runs through cmd.exe (case helper-shell-form), in the working folder",
+    "a failed, empty or unusable run prints 'apiKeyHelper failed: …' on stderr and the request still goes out, with 'Authorization: Bearer' and an empty x-api-key",
+    "a 401 or 403 runs the helper again and retries with the new key; with no key, three requests and then 'Your apiKeyHelper script is failing …', exit 1",
+    "a key is kept for five minutes or CLAUDE_CODE_API_KEY_HELPER_TTL_MS; the first request after that still carries the old key and starts the renewal, the next carries the new one",
+    "a failed renewal keeps the old key and prints the stderr line",
+    "the helper starts at the start of the Session; after 10 s the footer reads 'apiKeyHelper is taking a while (Ns)'",
+    "-p runs a helper from project or local settings also in an untrusted workspace; the shell asks for trust first and runs it only after Yes"
+  ],
+  "coverage": {
+    "recorded": [
+      "token",
+      "token-and-key",
+      "token-empty",
+      "token-empty-and-key",
+      "token-and-custom-key-header",
+      "custom-key-header-only",
+      "token-401",
+      "helper",
+      "helper-and-key",
+      "helper-and-token",
+      "helper-and-oauth-token",
+      "helper-shell-form",
+      "helper-missing",
+      "helper-empty-setting",
+      "helper-nothing",
+      "helper-nothing-and-key",
+      "helper-nothing-and-token",
+      "helper-two-lines",
+      "helper-blank-lines",
+      "helper-spaces",
+      "helper-inner-space",
+      "helper-fail",
+      "helper-fail-with-output",
+      "helper-fail-silent",
+      "helper-fail-and-key",
+      "helper-fail-first",
+      "helper-stderr-ok",
+      "helper-401-once",
+      "helper-401-twice",
+      "helper-401-always",
+      "helper-401-same-key",
+      "helper-403",
+      "helper-two-requests",
+      "helper-ttl",
+      "helper-ttl-fail",
+      "helper-ttl-nothing",
+      "helper-ttl-three",
+      "helper-ttl-slow",
+      "helper-ttl-0",
+      "helper-ttl-bad",
+      "helper-in-project",
+      "helper-in-local",
+      "helper-in-project-untrusted",
+      "helper-in-local-untrusted",
+      "helper-in-user-untrusted",
+      "tty-token",
+      "tty-token-and-key",
+      "tty-helper-ttl",
+      "tty-helper-fail",
+      "tty-helper-slow",
+      "tty-helper-in-project-untrusted",
+      "tty-ttl-three",
+      "tty-ttl-fail-three",
+      "tty-ttl-nothing-three",
+      "tty-ttl-slow-three",
+      "tty-default-ttl-three",
+      "helper-ttl-fail-three",
+      "helper-ttl-nothing-three",
+      "helper-fail-401",
+      "helper-nothing-401",
+      "helper-401-then-fail",
+      "helper-401-fail-always",
+      "tty-helper-fail-401",
+      "tty-helper-401-always",
+      "tty-ttl-fail-status",
+      "tty-helper-trust-yes"
+    ],
+    "notRecorded": [
+      "the ten-minute limit of a helper run",
+      "a helper from managed settings or --settings",
+      "the renewal at the default of five minutes (only that the helper did not run again within 20 s)",
+      "the PowerShell or a POSIX shell for the setting: only the Windows build was run"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder; ports are <port>; UUIDs are <uuid>; clock times are <time>",
+    "atMs counts from the first request; times are observations",
+    "a case without anthropic-beta lists authorization and x-api-key only; the header lists of token, helper, token-and-key and helper-fail are whole"
+  ],
+  "cases": [
+    {
+      "name": "token",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "requests": [
+        {
+          "atMs": 0,
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Authorization", "Bearer invented-auth-token-0001"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            ["anthropic-beta", "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ]
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "token-and-key",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "apiKeyVariableSet": true,
+      "requests": [
+        {
+          "atMs": 0,
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Authorization", "Bearer invented-auth-token-0001"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            ["anthropic-beta", "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-api-key", "<the dummy ANTHROPIC_API_KEY>"],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ]
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {"name": "token-empty", "env": {}, "exitStatus": 1, "result": {"is_error": true, "result": "Not logged in · Please run /login"}},
+    {
+      "name": "token-empty-and-key",
+      "env": {},
+      "apiKeyVariableSet": true,
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "x-api-key": "<the dummy ANTHROPIC_API_KEY>"}],
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "token-and-custom-key-header",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001", "ANTHROPIC_CUSTOM_HEADERS": "x-api-key: invented-custom-header-key"},
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-auth-token-0001", "x-api-key": "invented-custom-header-key"}],
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "custom-key-header-only",
+      "env": {"ANTHROPIC_CUSTOM_HEADERS": "x-api-key: invented-custom-header-key"},
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "x-api-key": "invented-custom-header-key"}],
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "token-401",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-auth-token-0001"},
+        {"atMs": 597, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-auth-token-0001"},
+        {"atMs": 1844, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-auth-token-0001"},
+        {"atMs": 4196, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-auth-token-0001"}
+      ],
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {
+          "atMs": 0,
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Authorization", "Bearer invented-helper-key-1"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            ["anthropic-beta", "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-api-key", "invented-helper-key-1"],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ]
+        }
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-and-key",
+      "apiKeyVariableSet": true,
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "<the dummy ANTHROPIC_API_KEY>"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-and-token",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-auth-token-0001", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-and-oauth-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-shell-form",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "echo invented-%OS%-$HOME",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-Windows_NT-$HOME", "x-api-key": "invented-Windows_NT-$HOME"}],
+      "helperRuns": 0,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-missing",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "no-such-helper-command",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 0,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 1: 'no-such-helper-command' is not recognized as an internal or external command,\r\noperable program or batch file.\n"
+    },
+    {
+      "name": "helper-empty-setting",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "helperRuns": 0,
+      "exitStatus": 1,
+      "result": {"is_error": true, "result": "Not logged in · Please run /login"}
+    },
+    {
+      "name": "helper-nothing",
+      "helperScript": "nothing",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: did not return a value\n"
+    },
+    {
+      "name": "helper-nothing-and-key",
+      "apiKeyVariableSet": true,
+      "helperScript": "nothing",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer", "x-api-key": "<the dummy ANTHROPIC_API_KEY>"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: did not return a value\n"
+    },
+    {
+      "name": "helper-nothing-and-token",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "helperScript": "nothing",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-auth-token-0001"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: did not return a value\n"
+    },
+    {
+      "name": "helper-two-lines",
+      "helperScript": "two-lines",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: returned output that cannot be used as an API key: it contains a line break at character 23 (46 characters on 2 lines). The script must print only the key to stdout.\n"
+    },
+    {
+      "name": "helper-blank-lines",
+      "helperScript": "two-lines-blank",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-spaces",
+      "helperScript": "spaces",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-inner-space",
+      "helperScript": "inner-space",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: returned output that cannot be used as an API key: it contains whitespace at character 9 (19 characters). The script must print only the key to stdout.\n"
+    },
+    {
+      "name": "helper-fail",
+      "helperScript": "fail",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {
+          "atMs": 0,
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Authorization", "Bearer"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            ["anthropic-beta", "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-api-key", ""],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ]
+        }
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "helper-fail-with-output",
+      "helperScript": "fail-with-output",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 7: helper-said-no\n"
+    },
+    {
+      "name": "helper-fail-silent",
+      "helperScript": "fail-silent",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 3\n"
+    },
+    {
+      "name": "helper-fail-and-key",
+      "apiKeyVariableSet": true,
+      "helperScript": "fail",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer", "x-api-key": "<the dummy ANTHROPIC_API_KEY>"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "helper-fail-first",
+      "helperScript": "fail-first",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}, {"atMs": 554, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "helper-stderr-ok",
+      "helperScript": "stderr-ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-401-once",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1441, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-401-twice",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1200, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"},
+        {"atMs": 2355, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-3", "x-api-key": "invented-helper-key-3"}
+      ],
+      "helperRuns": 3,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-401-always",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requestCount": 13,
+      "requestAtMs": [0, 1114, 2266, 4787, 9678, 18199, 38194, 75702, 112866, 151550, 188724, 221196, 260018],
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1114, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"},
+        {"atMs": 2266, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-3", "x-api-key": "invented-helper-key-3"}
+      ],
+      "helperRuns": 13,
+      "exitStatus": 1,
+      "result": {"is_error": true, "api_error_status": 401, "result": "Invalid API key · Fix external API key"}
+    },
+    {
+      "name": "helper-401-same-key",
+      "helperScript": "same",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-same", "x-api-key": "invented-helper-key-same"},
+        {"atMs": 1263, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-same", "x-api-key": "invented-helper-key-same"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-403",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 403, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1167, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-two-requests",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 3045, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 3038, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl-fail",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "fail-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 3023, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl-nothing",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "nothing-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 3025, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 2028, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 4048, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl-slow",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "slow-4",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 3024, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl-0",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "0"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 523, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-ttl-bad",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "abc"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 3021, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-in-project",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "projectSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-in-local",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "localSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-in-project-untrusted",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "projectSettings",
+      "apiKeyHelper": "<the helper script>",
+      "workspaceTrusted": false,
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-in-local-untrusted",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "localSettings",
+      "apiKeyHelper": "<the helper script>",
+      "workspaceTrusted": false,
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "helper-in-user-untrusted",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "workspaceTrusted": false,
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"}
+    },
+    {
+      "name": "tty-token",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-auth-token-0001"}],
+      "screens": {
+        "one": ["❯ First.", "● ANSWER-ONE", "✻ Cooked for 0s · done <time>", "                                                                                                      ● high · /effort"],
+        "status": ["  Auth token:                 ANTHROPIC_AUTH_TOKEN", "  Anthropic base URL:         http://127.0.0.1:<port>"]
+      }
+    },
+    {
+      "name": "tty-token-and-key",
+      "env": {"ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "apiKeyVariableSet": true,
+      "screens": {
+        "start": [
+          "⚠ Both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set · auth may not work as expected",
+          "  · to use ANTHROPIC_AUTH_TOKEN: Unset ANTHROPIC_API_KEY, or turn off \"Use custom API key\" in /config.",
+          "  · to use ANTHROPIC_API_KEY: Unset the ANTHROPIC_AUTH_TOKEN environment variable.",
+          "                                                                                                      ● high · /effort"
+        ],
+        "status": ["  Auth token:                 ANTHROPIC_AUTH_TOKEN", "  API key:                    ANTHROPIC_API_KEY", "  Anthropic base URL:         http://127.0.0.1:<port>"]
+      }
+    },
+    {
+      "name": "tty-helper-ttl",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 7387, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"}
+      ],
+      "helperRuns": 3,
+      "screens": {
+        "one": ["❯ First.", "● ANSWER-ONE", "✻ Churned for 0s · done <time>", "                                                                                                      ● high · /effort"],
+        "two": ["❯ First.", "● ANSWER-ONE", "✻ Churned for 0s · done <time>", "❯ Second.", "● ANSWER-TWO", "✻ Sautéed for 0s · done <time>"],
+        "status": ["  Auth token:                 apiKeyHelper", "  API key:                    apiKeyHelper", "  Anthropic base URL:         http://127.0.0.1:<port>"]
+      }
+    },
+    {
+      "name": "tty-helper-fail",
+      "helperScript": "fail",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}],
+      "helperRuns": 1,
+      "screens": {
+        "one": [
+          "❯ First.",
+          "● ANSWER-ONE",
+          "✻ Crunched for 0s · done <time>",
+          "╭─────────────────────────────────────────────────╮",
+          "│ Sign-in                                         │",
+          "│                                                 │",
+          "│ ✘ apiKeyHelper failed: exited 1: helper-said-no │",
+          "╰─────────────────────────────────────────────────╯",
+          "                                                                                                      ● high · /effort"
+        ],
+        "later": ["❯ First.", "● ANSWER-ONE", "✻ Crunched for 0s · done <time>"],
+        "status": [
+          "  Auth token:                 apiKeyHelper",
+          "  API key:                    apiKeyHelper",
+          "  apiKeyHelper:               Failing — last run exited 1: helper-said-no",
+          "  Anthropic base URL:         http://127.0.0.1:<port>"
+        ]
+      }
+    },
+    {
+      "name": "tty-helper-slow",
+      "helperScript": "slow-30",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "screens": {
+        "noted": ["❯ First.", "· Forging…", "                                                                                  apiKeyHelper is taking a while (18s)"],
+        "done": ["❯ First.", "● ANSWER-ONE", "✻ Cogitated for 26s · done <time>"]
+      }
+    },
+    {
+      "name": "tty-helper-in-project-untrusted",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "projectSettings",
+      "apiKeyHelper": "<the helper script>",
+      "workspaceTrusted": false,
+      "helperRuns": 0,
+      "screens": {"dialog": [" Trust this folder?", " <run>\\ws", " Files here can run code without asking. Learn more", " ❯ No, exit", "   Yes, I trust this folder", " enter to confirm · esc to cancel"]}
+    },
+    {
+      "name": "tty-ttl-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 7225, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"},
+        {"atMs": 14461, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-3", "x-api-key": "invented-helper-key-3"}
+      ],
+      "helperRuns": 4,
+      "screens": {
+        "p3": ["❯ Prompt 1.", "● ANSWER-1!", "✻ Worked for 0s · done <time>", "❯ Prompt 2.", "● ANSWER-2!", "✻ Cooked for 0s · done <time>", "❯ Prompt 3.", "● ANSWER-3!", "✻ Crunched for 0s · done <time>"]
+      }
+    },
+    {
+      "name": "tty-ttl-fail-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "fail-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 7538, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 14942, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 4,
+      "screens": {
+        "p3": [
+          "❯ Prompt 1.",
+          "● ANSWER-1!",
+          "✻ Cogitated for 0s · done <time>",
+          "❯ Prompt 2.",
+          "● ANSWER-2!",
+          "✻ Brewed for 0s · done <time>",
+          "❯ Prompt 3.",
+          "● ANSWER-3!",
+          "✻ Crunched for 0s · done <time>"
+        ]
+      }
+    },
+    {
+      "name": "tty-ttl-nothing-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "nothing-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 7706, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 15055, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 4,
+      "screens": {
+        "p3": ["❯ Prompt 1.", "● ANSWER-1!", "✻ Baked for 0s · done <time>", "❯ Prompt 2.", "● ANSWER-2!", "✻ Brewed for 0s · done <time>", "❯ Prompt 3.", "● ANSWER-3!", "✻ Sautéed for 0s · done <time>"]
+      }
+    },
+    {
+      "name": "tty-ttl-slow-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "slow-4",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 9147, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 18801, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"}
+      ],
+      "helperRuns": 3,
+      "screens": {
+        "p3": ["❯ Prompt 1.", "● ANSWER-1!", "✻ Sautéed for 1s · done <time>", "❯ Prompt 2.", "● ANSWER-2!", "✻ Sautéed for 0s · done <time>", "❯ Prompt 3.", "● ANSWER-3!", "✻ Sautéed for 0s · done <time>"]
+      }
+    },
+    {
+      "name": "tty-default-ttl-three",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 7777, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 15865, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 1,
+      "screens": {
+        "p3": ["❯ Prompt 1.", "● ANSWER-1!", "✻ Cooked for 0s · done <time>", "❯ Prompt 2.", "● ANSWER-2!", "✻ Baked for 0s · done <time>", "❯ Prompt 3.", "● ANSWER-3!", "✻ Churned for 0s · done <time>"]
+      }
+    },
+    {
+      "name": "helper-ttl-fail-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "fail-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 2058, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 4101, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "helper-ttl-nothing-three",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "nothing-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 2063, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 4133, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: did not return a value\n"
+    },
+    {
+      "name": "helper-fail-401",
+      "helperScript": "fail",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 1079, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 2152, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"}
+      ],
+      "helperRuns": 3,
+      "exitStatus": 1,
+      "result": {
+        "is_error": true,
+        "api_error_status": 401,
+        "result": "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output"
+      },
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\napiKeyHelper failed: exited 1: helper-said-no\napiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "helper-nothing-401",
+      "helperScript": "nothing",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 1092, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 2170, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"}
+      ],
+      "helperRuns": 3,
+      "exitStatus": 1,
+      "result": {
+        "is_error": true,
+        "api_error_status": 401,
+        "result": "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output"
+      },
+      "stderr": "apiKeyHelper failed: did not return a value\napiKeyHelper failed: did not return a value\napiKeyHelper failed: did not return a value\n"
+    },
+    {
+      "name": "helper-401-then-fail",
+      "helperScript": "fail-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1243, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer"}
+      ],
+      "helperRuns": 2,
+      "exitStatus": 0,
+      "result": {"is_error": false, "result": "ok"},
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "helper-401-fail-always",
+      "helperScript": "fail-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1075, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 2146, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 4608, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"}
+      ],
+      "helperRuns": 4,
+      "exitStatus": 1,
+      "result": {
+        "is_error": true,
+        "api_error_status": 401,
+        "result": "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output"
+      },
+      "stderr": "apiKeyHelper failed: exited 1: helper-said-no\napiKeyHelper failed: exited 1: helper-said-no\napiKeyHelper failed: exited 1: helper-said-no\n"
+    },
+    {
+      "name": "tty-helper-fail-401",
+      "helperScript": "fail",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 1087, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"},
+        {"atMs": 2195, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer"}
+      ],
+      "helperRuns": 3,
+      "screens": {
+        "one": [
+          "❯ First.",
+          "∷ Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run",
+          "  /status to see the script's error output",
+          "❯ Once fixed, send a message"
+        ],
+        "status": [
+          "∷ Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run",
+          "  Auth token:                 apiKeyHelper",
+          "  API key:                    apiKeyHelper",
+          "  apiKeyHelper:               Failing — last run exited 1: helper-said-no",
+          "  Anthropic base URL:         http://127.0.0.1:<port>"
+        ]
+      }
+    },
+    {
+      "name": "tty-helper-401-always",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requestCount": 8,
+      "requestAtMs": [0, 1182, 2605, 5346, 10317, 19197, 37025, 73697],
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 1182, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-2", "x-api-key": "invented-helper-key-2"},
+        {"atMs": 2605, "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-helper-key-3", "x-api-key": "invented-helper-key-3"}
+      ],
+      "helperRuns": 8,
+      "screens": {"one": ["❯ First.", "✻ 401 invalid x-api-key · retrying in 17s · attempt 8/10"]}
+    },
+    {
+      "name": "tty-ttl-fail-status",
+      "env": {"CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1000"},
+      "helperScript": "fail-second",
+      "apiKeyHelperIn": "userSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [
+        {"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"},
+        {"atMs": 7463, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}
+      ],
+      "helperRuns": 3,
+      "screens": {
+        "one": ["❯ First.", "● ANSWER-ONE", "✻ Crunched for 0s · done <time>", "                                                                                                      ● high · /effort"],
+        "two": ["❯ First.", "● ANSWER-ONE", "✻ Crunched for 0s · done <time>", "❯ Second.", "● ANSWER-TWO", "✻ Baked for 0s · done <time>"],
+        "status": ["  Auth token:                 apiKeyHelper", "  API key:                    apiKeyHelper", "  Anthropic base URL:         http://127.0.0.1:<port>"]
+      }
+    },
+    {
+      "name": "tty-helper-trust-yes",
+      "helperScript": "ok",
+      "apiKeyHelperIn": "projectSettings",
+      "apiKeyHelper": "<the helper script>",
+      "requests": [{"atMs": 0, "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-helper-key-1", "x-api-key": "invented-helper-key-1"}],
+      "helperRuns": 1,
+      "screens": {
+        "dialog": [" Trust this folder?", " <run>\\ws", " Files here can run code without asking. Learn more", " ❯ No, exit", "   Yes, I trust this folder", " enter to confirm · esc to cancel"],
+        "yes": ["                                                                                                      ● high · /effort"],
+        "one": ["❯ First.", "● ANSWER-ONE", "✻ Sautéed for 0s · done <time>", "                                                                                                      ● high · /effort"]
+      }
+    }
+  ],
+  "helperProcess": {"case": "helper", "workingFolder": "cwd=<run>\\ws"},
+  "helperScripts": {
+    "ok": "echo invented-helper-key-%n%\n",
+    "nothing": "rem prints nothing\n",
+    "two-lines": "echo invented-helper-line-1\necho invented-helper-line-2\n",
+    "two-lines-blank": "echo.\necho invented-helper-key-%n%\necho.\n",
+    "spaces": "echo    invented-helper-key-%n%   \n",
+    "inner-space": "echo invented helper key\n",
+    "fail": "echo helper-said-no 1>&2\nexit /b 1\n",
+    "fail-with-output": "echo invented-helper-key-%n%\necho helper-said-no 1>&2\nexit /b 7\n",
+    "fail-silent": "exit /b 3\n",
+    "stderr-ok": "echo helper-noise 1>&2\necho invented-helper-key-%n%\n",
+    "fail-second": "if %n% GEQ 2 (\necho helper-said-no 1>&2\nexit /b 1\n)\necho invented-helper-key-%n%\n",
+    "fail-first": "if %n% LEQ 1 (\necho helper-said-no 1>&2\nexit /b 1\n)\necho invented-helper-key-%n%\n",
+    "fail-from-third": "if %n% GEQ 3 (\nexit /b 1\n)\necho invented-helper-key-%n%\n",
+    "nothing-second": "if %n% GEQ 2 exit /b 0\necho invented-helper-key-%n%\n",
+    "same": "echo invented-helper-key-same\n",
+    "slow-4": "ping -n 5 127.0.0.1 >nul\necho invented-helper-key-%n%\n",
+    "slow-30": "ping -n 31 127.0.0.1 >nul\necho invented-helper-key-%n%\n",
+    "slow-14": "ping -n 15 127.0.0.1 >nul\necho invented-helper-key-%n%\n"
+  }
+}

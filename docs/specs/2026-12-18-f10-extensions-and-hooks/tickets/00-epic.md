@@ -3,10 +3,10 @@ id: f10-extensions-and-hooks/00
 type: epic
 title: "Cut the open work of F10 Extensions and hooks into tickets"
 status: approved
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:2c786e9390253eca45ddd3f718fb387f2a5b121eaabd25eff08bb5131ae27dbe"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:c0c1fd0249277f91c5b1eb10b93b6d030f759e46a7e7b5cee33d718f416db426"
 spec: docs/specs/2026-12-18-f10-extensions-and-hooks/spec.md
-spec_digest: "sha256:b0a3f01d660b64e4bdb7b88dbd769052280e56952d3b7bba5f191bec816252bc"
+spec_digest: "sha256:102181e8eb74a152d83860f17643fb321a4cd0c33c2e4609d5ee65c7ae34ef39"
 method: flow
 tracker: local
 tracker_container: ""
@@ -57,7 +57,7 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 15 Skill and agent front matter hooks apply while active | story | none | S | low | review |
 | 1 | 16 The interactive shell runs hooks and disableAllHooks stops them | story | none | M | medium | review |
 | 1 | 19 The Skill tool keeps its listing within the budget | story | none | S | low | review |
-| 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | low | review |
+| 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | medium | review |
 | 1 | 23 The skills panel and reload match their fixtures and skillOverrides | story | none | M | low | review |
 | 1 | 25 Bundled skills are listed, loaded and turned off, with /simplify as the first | story | none | M | medium | review |
 | 1 | 26 --plugin-dir reads zip files and folders and --plugin-url fetches one | story | none | M | medium | review |

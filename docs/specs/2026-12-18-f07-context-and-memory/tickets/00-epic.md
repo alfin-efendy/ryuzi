@@ -3,10 +3,10 @@ id: f07-context-and-memory/00
 type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: in-progress
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:4492bd3ec3cd0cca40ba103cf2d3cc74038e1778d7a262a6f99fc04981110406"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:2ec527a003a972b319c423188103b6b4696e7ce068f737955040ca2eb00a6dde"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
-spec_digest: "sha256:13cf36670a12121b37e7b95b5ad26cad1a0ec258e0e0a0d7d890a30232d5a495"
+spec_digest: "sha256:5ae8dccefc3937c88cb9cc8b6b01576bba2866f095ffac230056fa7ea7a48d46"
 method: flow
 tracker: local
 tracker_container: ""

@@ -23,7 +23,7 @@ PreCompact and PostCompact run around a manual compaction and PreCompact can gui
 
 ## Why
 
-None of these four events is run, and no recording shows PostCompact, a Notification that fires or PermissionRequest. Spec: f10-extensions-and-hooks R13, R14.
+None of these four events is run. Only the fixture of AC1 shows PostCompact, a Notification that fires or PermissionRequest. Spec: f10-extensions-and-hooks R13, R14.
 
 ## Interfaces
 
@@ -35,12 +35,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for these cases is recorded as fixtures beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder: PostCompact after a manual `/compact`; PreCompact and PostCompact with a matcher that fits `manual` and one that does not; a PreCompact hook that prints an instruction, one that exits with 2 and one that exits with 1; Notification when a permission dialog shows, with and without `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` set to `1`; a Notification matcher that fits the type and one that does not; and PermissionRequest with a hook that allows, one that allows with `updatedInput` and one with `updatedPermissions`, one that denies, one that denies with `message` and one with `interrupt`, one that exits 2, a matcher that names another tool, and no hook. The recording uses the comparator's variable name, and Ryuzi's tests set `RYUZI_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` (ADR 0004). The hooks start a shell, so the runs are made outside the harness's sandbox, as the existing hook fixtures state in their `conditions`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [x] AC1 The behaviour of the reference is recorded: tests/fixtures/extensions/compaction-notification-and-permission-hooks-120x40.json holds PreCompact and PostCompact around a manual `/compact`, Notification with and without the notify variable, and the PermissionRequest decisions, from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
 - [ ] AC2 Given a manual `/compact`, then PreCompact runs with the stdin of `tests/fixtures/extensions/precompact-hook-120x40.json` and PostCompact with the stdin of AC1's recording, in the order against the compaction request that the recordings show. Verify: a test at AS2 compares that fixture and the new recording.
 - [ ] AC3 Given a PreCompact or PostCompact group with a matcher, then it runs only for the trigger it fits, as AC1's recording shows. Verify: a test at AS2 compares the recording.
-- [ ] AC4 Given a manual `/compact` and a PreCompact hook that prints text, then the summary request carries it as a custom instruction (chunk-j0xdkw92.js: "stdout appended as custom compact instructions"). Given exit 2, then nothing is compacted and stderr is shown, as recorded. Verify: a test at AS2 for each compares the recording.
-- [ ] AC5 Given a notification that the shell sends, then Notification runs with the stdin of AC1's recording, and a matcher selects it by its type. Given `RYUZI_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` set as the recording shows, then it does not run for a permission prompt. Given the case `h2-end` of `tests/fixtures/extensions/session-end-and-notification-print.json`, then no Notification line appears in a print run. Verify: a test at AS2 compares the new recordings, and a test at AS1 compares that case.
-- [ ] AC6 Given a permission dialog, then PermissionRequest runs with the stdin of AC1's recording for the tools that its matcher names, and a hook that allows, denies or exits 2 acts as the recording shows: `updatedInput` is the input that runs, `updatedPermissions` are saved where the recording saves them, `message` reaches the Model and `interrupt` ends the Turn. Verify: a test at AS2 per case compares the recording.
+- [ ] AC4 Given a manual `/compact` and a PreCompact hook that prints text, then the summary request carries it as a custom instruction (chunk-j0xdkw92.js: "stdout appended as custom compact instructions"). The text follows the text of `/compact <text>` under `Additional Instructions:` (case `pre-prints-with-text`). Given exit 2 or `{"decision":"block"}`, then nothing is compacted, PostCompact does not run, and the row shows `Compaction blocked by PreCompact hook: [<command>]: <stderr or reason>` (cases `pre-exit-2`, `pre-block-json`). Given exit 1, then the compaction runs (case `pre-exit-1`). Verify: a test at AS2 for each compares the recording.
+- [ ] AC5 Given a notification that the shell sends, then Notification runs with the stdin of AC1's recording, and a matcher selects it by its type. Given `RYUZI_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` set to `1`, then Notification still runs for the permission dialog of the shell (case `notify-permission-disabled`). Given the case `h2-end` of `tests/fixtures/extensions/session-end-and-notification-print.json`, then no Notification line appears in a print run. Verify: a test at AS2 compares the new recordings, and a test at AS1 compares that case.
+- [ ] AC6 Given a permission dialog, then PermissionRequest runs with the stdin of AC1's recording for the tools that its matcher names, and a hook that allows or denies acts as the recording shows, while a hook that exits 2 or 1, prints nothing or prints a top-level `decision` leaves the dialog to the user (cases `perm-exit-*`, `perm-top-level-block`): `updatedInput` is the input that runs, `updatedPermissions` are saved where the recording saves them, `message` reaches the Model and `interrupt` ends the Turn. Verify: a test at AS2 per case compares the recording.
 - [ ] AC7 The ledger row of R13 in `ledger.md` has the state `partial` with the new tests as proof and a gap that names the hooks around an automatic compaction (46). The row of R14 has the state `partial` with the new tests as proof and a gap that names PermissionDenied, which needs an auto mode that ADR 0025 leaves out. `index.md` is regenerated by `make docs-index`. Verify: `make docs-check` prints no failure for the family folder, and the change holds the new `index.md`.
 
 ## Test seam
@@ -51,10 +51,14 @@ A request is compared by its roles, its content-block kinds and its tool results
 
 ## Edge cases to pin
 
-- The recording of the manual `/compact` holds the `trigger` member and the custom instructions of `/compact <text>`.
-- A permission dialog that a hook answers is not shown, or is shown, as the recording says.
-- `updatedPermissions` beside a deny rule for the same call: the recorded order decides.
-- PermissionRequest's input has `model` and `context_window`, as 52 writes them for the other events (2.1.345).
+- The input of PreCompact holds `trigger` and `custom_instructions`, which is `null` or the text of `/compact <text>`. The input of PostCompact holds `trigger` and `compact_summary` (cases `compact-plain`, `compact-with-text`).
+- The result of `/compact` lists each hook as `<event> [<command>] completed successfully[: <stdout>]` or `failed: <stderr>` (cases `pre-prints`, `post-exit-2`).
+- Notification for a permission dialog runs about 6 seconds after the dialog shows without a key. An earlier answer sends none (case `notify-permission-quick-answer`).
+- The permission dialog is on screen while the PermissionRequest hook runs, and the first answer wins, of the user or of the hook (cases `perm-slow-allow`, `perm-slow-then-user`).
+- A deny rule refuses the call before PermissionRequest runs, so no `updatedPermissions` are saved (case `perm-updated-permissions-with-deny-rule`). Deny rules are checked again on `updatedInput` (case `perm-updated-input-hits-deny`).
+- Of two PermissionRequest hooks the reference takes the first decision that arrives, also an `allow` before a `deny` (cases `two-*`, `perm-two-hooks`). Ryuzi does the same (D25). A deny of a PreToolUse hook still wins over every allow.
+- The input of PermissionRequest holds `permission_mode`, `effort`, `model`, `context_window`, `tool_name`, `tool_input` and `permission_suggestions`, and no `tool_use_id` (2.1.345). It also runs for AskUserQuestion and ExitPlanMode (cases `dialog-question`, `dialog-plan-mode`).
+- The variable stops the Notification only for a permission request that a `--permission-prompt-tool` client answers (cases `sdk-notify`, `sdk-notify-disabled`).
 
 ## Scope
 

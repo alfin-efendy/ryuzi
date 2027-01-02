@@ -1,0 +1,3443 @@
+{
+  "case": "auto-compact-too-long-summaries",
+  "family": "F07",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "piped stdio in print mode; conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set for the interactive cases, 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-compact/driver/f07_33_cases.py",
+    "fixtureFile": "stock/cap-s1-compact/driver/f07_33_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace under <run>. The Provider is a scripted mock on 127.0.0.1. No credential is real.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, proxy variables name 127.0.0.1:9.",
+    "The runs are made without a command sandbox, so tools and hooks of the comparator run. Every run used here ended with no process left and no connection to a host but the loopback.",
+    "Print cases with a completed Turn are two launches of one Session (--continue, second prompt on stdin). The mock answers the scripted replies in order; an unused reply stays in the queue.",
+    "The window of claude-opus-5-5 in these runs is 1000000. The figures in the messages come from the refusal's own message."
+  ],
+  "summary": [
+    "With a completed Turn the reference answers the refusal with an automatic summary and one retry of the pending prompt. An untagged summary reply is followed by a second summary request, which is the first one with a paragraph of 394 characters that asks for tags; the retry uses the first reply. A tagged reply is followed by no second request.",
+    "The summary request of a one-Turn history starts with the user message '[earlier conversation truncated for compaction retry]'.",
+    "The refusal is recognised by its message alone, at any position and any case: 'prompt is too long', 'input is too long for requested model' and 'context_length_exceeded' recover, with status 400, 413, 422 or 500 and with an error type other than invalid_request_error. error.details.error_code 'prompt_too_long' with another message does not recover.",
+    "A second refusal after the compaction ends the Turn with 'Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit'. A summary that keeps failing ends it with 'Prompt is too long · automatic compaction failed: <the summary's error>'.",
+    "The first exchange is not compacted and its message says so. With DISABLE_AUTO_COMPACT or DISABLE_COMPACT no summary is sent; print says 'Prompt is too long' and the shell 'Context limit reached ...'. The composer then shows 'Once fixed, send a message'.",
+    "A refusal after a tool round is summarized and the retry keeps the round's call and result; the Tool does not run again."
+  ],
+  "coverage": {
+    "recorded": [
+      "both summary requests and the retry, in print and in the shell",
+      "which refusals recover",
+      "a failed summary, a summary refused as too long, a second and a third refusal",
+      "the first exchange, in print and in the shell",
+      "DISABLE_AUTO_COMPACT and DISABLE_COMPACT, in print and in the shell",
+      "a refusal after a tool round"
+    ],
+    "notRecorded": [
+      "a summary that is interrupted with Esc",
+      "a refusal inside a sub-agent",
+      "the refusal of a request larger than 32 MB beyond its message (match-413-request-too-large)"
+    ]
+  },
+  "normalizations": [
+    "<run> is the folder of the run (Windows and /d/ spellings), <run-slug> is the same path as the name of its projects folder.",
+    "<uuid> replaces ids, <time> replaces timestamps, <dummyKey> the API key, done <clock> the time of a completion row.",
+    "Long prose of the vendor is kept as chars, sha256 and its first words. Its number of characters counts the run's own paths before they are replaced."
+  ],
+  "cases": [
+    {
+      "name": "print-untagged",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "One."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 9505,
+                    "sha256": "68efc846eb9c0a2993053356f3de2ca8d4b01787e3c06f7b9cb8a8fc5dc94078",
+                    "starts": "# Environment You have been invoked in the",
+                    "phrases": []
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "One."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": {
+                "chars": 9505,
+                "sha256": "68efc846eb9c0a2993053356f3de2ca8d4b01787e3c06f7b9cb8a8fc5dc94078",
+                "starts": "# Environment You have been invoked in the"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Two."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": "[earlier conversation truncated for compaction retry]"
+            },
+            {
+              "role": "system",
+              "content": "Today's date is 2027-01-02."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": {
+                "chars": 5519,
+                "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+                "starts": "CRITICAL: Respond with TEXT ONLY. Do NOT call"
+              }
+            }
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5913,
+            "sha256": "09162da76f0e8a88b9a5fb5fb93f0f633bee3b07408a0f1e17c1fd0ce90d8e10",
+            "asksForTags": true,
+            "charsAddedToTheFirst": 394,
+            "startsWithTheFirstOne": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": "[earlier conversation truncated for compaction retry]"
+            },
+            {
+              "role": "system",
+              "content": "Today's date is 2027-01-02."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": {
+                "chars": 5913,
+                "sha256": "09162da76f0e8a88b9a5fb5fb93f0f633bee3b07408a0f1e17c1fd0ce90d8e10",
+                "starts": "CRITICAL: Respond with TEXT ONLY. Do NOT call"
+              }
+            }
+          ]
+        },
+        {
+          "seq": 5,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 1120,
+                    "sha256": "bdfad354961ba01bd36cdb2b28863a99c191e826cc6f0395f25af861087e3e41",
+                    "starts": "This session is being continued from a previous",
+                    "phrases": [
+                      "This session is being continued from a previous conversation",
+                      "SUMMARY_1",
+                      "kept verbatim"
+                    ]
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Two."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 9505,
+                    "sha256": "fa372942e2f8b5340696faad6f3e1ee3d288a6a1a954ce9a361a03a6a0658e4c",
+                    "starts": "Today's date is 2027-01-02. The following deferred tools",
+                    "phrases": []
+                  }
+                }
+              ]
+            }
+          ],
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "success"
+        },
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "trigger": "auto",
+          "pre_tokens": 18
+        },
+        {
+          "type": "user",
+          "synthetic": true,
+          "content": [
+            {
+              "type": "text",
+              "text": {
+                "chars": 1119,
+                "sha256": "9a8e70bff40caec0414d8cf93b95efeefb1ea2fea2e7026e1be1dde2e9136332",
+                "starts": "This session is being continued from a previous",
+                "phrases": [
+                  "This session is being continued from a previous conversation",
+                  "SUMMARY_1",
+                  "kept verbatim"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "assistant",
+          "model": "claude-opus-5-5",
+          "content": [
+            {
+              "type": "text",
+              "text": "Reply two."
+            }
+          ],
+          "stop_reason": null,
+          "error": null
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Reply two.",
+          "terminal_reason": "completed",
+          "stop_reason": "end_turn",
+          "num_turns": 2,
+          "api_error_status": null,
+          "usage": {
+            "input_tokens": 12,
+            "output_tokens": 5,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1119,
+            "sha256": "9a8e70bff40caec0414d8cf93b95efeefb1ea2fea2e7026e1be1dde2e9136332",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-tagged",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "success"
+        },
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "trigger": "auto",
+          "pre_tokens": 18
+        },
+        {
+          "type": "user",
+          "synthetic": true,
+          "content": [
+            {
+              "type": "text",
+              "text": {
+                "chars": 1110,
+                "sha256": "0b5c706145490314152a60d7736769e436684dd9e4387d27a1fd001043d4bd91",
+                "starts": "This session is being continued from a previous",
+                "phrases": [
+                  "This session is being continued from a previous conversation",
+                  "SUMMARY_1",
+                  "kept verbatim"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "assistant",
+          "model": "claude-opus-5-5",
+          "content": [
+            {
+              "type": "text",
+              "text": "Reply two."
+            }
+          ],
+          "stop_reason": null,
+          "error": null
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Reply two.",
+          "terminal_reason": "completed",
+          "stop_reason": "end_turn",
+          "num_turns": 2,
+          "api_error_status": null,
+          "usage": {
+            "input_tokens": 12,
+            "output_tokens": 5,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1110,
+            "sha256": "0b5c706145490314152a60d7736769e436684dd9e4387d27a1fd001043d4bd91",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "match-capitals",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "Prompt Is Too Long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-error-code",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "the request is over the limit",
+            "details": {
+              "error_code": "prompt_too_long"
+            }
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": false,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "SUMMARY_1 without tags.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-no-numbers",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-not-at-start",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "error: prompt is too long"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-other-error-type",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "api_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-ordinary-400",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "messages: at least one message is required"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": false,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "SUMMARY_1 without tags.",
+        "terminal_reason": "completed"
+      },
+      "thirdRequestHasTheSameMessagesAsTheRefused": true
+    },
+    {
+      "name": "match-status-413",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 413,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          413
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-413-request-too-large",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 413,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "request_too_large",
+            "message": "Request exceeds the maximum size"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "summaryRequested": false,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          413
+        ]
+      ],
+      "result": {
+        "is_error": true,
+        "result": "Request too large (max 32MB). Accumulated images and attachments in the conversation pushed the request over the limit. Remove older images or compact the conversation.",
+        "terminal_reason": "image_error"
+      }
+    },
+    {
+      "name": "match-input-too-long",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "input is too long for requested model"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-code-in-message",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "error code prompt_too_long"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": false,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "SUMMARY_1 without tags.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-error-type-prompt-too-long",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "prompt_too_long",
+            "message": "the request is over the limit"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": false,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "SUMMARY_1 without tags.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-context-length-exceeded",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "This model's maximum context length is 200000 tokens. context_length_exceeded"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          400
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-status-422",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 422,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          422
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "match-status-500",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {
+        "CLAUDE_CODE_MAX_RETRIES": "0"
+      },
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 500,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "summaryRequested": true,
+      "requests": [
+        [
+          "main",
+          200
+        ],
+        [
+          "main",
+          500
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "summary",
+          200
+        ],
+        [
+          "main",
+          200
+        ]
+      ],
+      "result": {
+        "is_error": false,
+        "result": "Reply two.",
+        "terminal_reason": "completed"
+      }
+    },
+    {
+      "name": "summary-fails",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 5,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 6,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 23,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              [
+                "text",
+                "text"
+              ]
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              [
+                "text",
+                "text"
+              ]
+            ]
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "failed",
+          "compact_error": "API Error: 400 messages: bad request"
+        },
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long · automatic compaction failed: API Error: 400 messages: bad request"
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long · automatic compaction failed: API Error: 400 messages: bad request",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 1,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · automatic compaction failed: API Error: 400 messages: bad request"
+        }
+      ]
+    },
+    {
+      "name": "summary-too-long",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              []
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ]
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "failed",
+          "compact_error": "exhausted"
+        },
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long"
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 1,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": "prompt_too_long",
+          "text": "Prompt is too long"
+        }
+      ]
+    },
+    {
+      "name": "second-refusal",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "success"
+        },
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "trigger": "auto",
+          "pre_tokens": 18
+        },
+        {
+          "type": "user",
+          "synthetic": true,
+          "content": [
+            {
+              "type": "text",
+              "text": {
+                "chars": 1114,
+                "sha256": "8566e18f540649a2fc24f73fea249e792b1776204ecb87da269cb66899c93831",
+                "starts": "This session is being continued from a previous",
+                "phrases": [
+                  "This session is being continued from a previous conversation",
+                  "SUMMARY_1",
+                  "kept verbatim"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit"
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 2,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1114,
+            "sha256": "8566e18f540649a2fc24f73fea249e792b1776204ecb87da269cb66899c93831",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit"
+        }
+      ]
+    },
+    {
+      "name": "third-refusal",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "success"
+        },
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "trigger": "auto",
+          "pre_tokens": 18
+        },
+        {
+          "type": "user",
+          "synthetic": true,
+          "content": [
+            {
+              "type": "text",
+              "text": {
+                "chars": 1112,
+                "sha256": "b106ce41fd78704b93da9309b4759bd68564b0620d45e94a5581d90c11be7db1",
+                "starts": "This session is being continued from a previous",
+                "phrases": [
+                  "This session is being continued from a previous conversation",
+                  "SUMMARY_1",
+                  "kept verbatim"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit"
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 2,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1112,
+            "sha256": "b106ce41fd78704b93da9309b4759bd68564b0620d45e94a5581d90c11be7db1",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit"
+        }
+      ]
+    },
+    {
+      "name": "first-exchange",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": false,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        }
+      ],
+      "stream": [
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long · the request is ~210000 tokens (limit 200000) but this conversation is only ~2575 tokens — the rest is system prompt, tool definitions, and attachment content. A single-exchange conversation cannot be compacted; reduce attached files/tools or start with less context."
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long · the request is ~210000 tokens (limit 200000) but this conversation is only ~2575 tokens — the rest is system prompt, tool definitions, and attachment content. A single-exchange conversation cannot be compacted; reduce attached files/tools or start with less context.",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 1,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · the request is ~210000 tokens (limit 200000) but this conversation is only ~2575 tokens — the rest is system prompt, tool definitions, and attachment content. A single-exchange conversation cannot be compacted; reduce attached files/tools or start with less context."
+        }
+      ]
+    },
+    {
+      "name": "off-auto",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {
+        "DISABLE_AUTO_COMPACT": "1"
+      },
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        }
+      ],
+      "stream": [
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long"
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 1,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": "prompt_too_long",
+          "text": "Prompt is too long"
+        }
+      ]
+    },
+    {
+      "name": "off-compact",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {
+        "DISABLE_COMPACT": "1"
+      },
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 1,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14
+        }
+      ],
+      "stream": [
+        {
+          "type": "assistant",
+          "model": "<synthetic>",
+          "content": [
+            {
+              "type": "text",
+              "text": "Prompt is too long"
+            }
+          ],
+          "stop_reason": "stop_sequence",
+          "error": "invalid_request",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "result": "Prompt is too long",
+          "terminal_reason": "prompt_too_long",
+          "stop_reason": "stop_sequence",
+          "num_turns": 1,
+          "api_error_status": 400,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": "prompt_too_long",
+          "text": "Prompt is too long"
+        }
+      ]
+    },
+    {
+      "name": "after-tool-round",
+      "kind": "print",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "completedTurnBefore": true,
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "exit": 0,
+      "stderrBytes": 0,
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "One."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 9507,
+                    "sha256": "fb13df2483ba743831467bbef29fa2928045207bab83ab7d5bf99e95535eaf52",
+                    "starts": "# Environment You have been invoked in the",
+                    "phrases": []
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "One."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": {
+                "chars": 9507,
+                "sha256": "fb13df2483ba743831467bbef29fa2928045207bab83ab7d5bf99e95535eaf52",
+                "starts": "# Environment You have been invoked in the"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Two."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "One."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": {
+                "chars": 9507,
+                "sha256": "fb13df2483ba743831467bbef29fa2928045207bab83ab7d5bf99e95535eaf52",
+                "starts": "# Environment You have been invoked in the"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "Two."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r1",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "<run>\\ws\\notes1.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r1",
+                  "content": "1\tline 1 of the notes\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              [
+                "text",
+                "text"
+              ]
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              [
+                "text",
+                "text"
+              ]
+            ]
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "One."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": {
+                "chars": 9507,
+                "sha256": "fb13df2483ba743831467bbef29fa2928045207bab83ab7d5bf99e95535eaf52",
+                "starts": "# Environment You have been invoked in the"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Reply one."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Two.\n"
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 5519,
+                    "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+                    "starts": "CRITICAL: Respond with TEXT ONLY. Do NOT call",
+                    "phrases": [
+                      "CRITICAL: Respond with TEXT ONLY",
+                      "<summary>"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 5,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 14,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 580,
+                    "sha256": "e291f933f8631786b609d42a9db8e2713cedfd6060aeaed4f275a7e8a0f1727f",
+                    "starts": "<system-reminder> Attribution for git commits and pull requests",
+                    "phrases": []
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 1147,
+                    "sha256": "da2ab08f5169a2bea19d8c161b4b4580c5ebe6ff8c457c419e249f7919bd53bf",
+                    "starts": "This session is being continued from a previous",
+                    "phrases": [
+                      "This session is being continued from a previous conversation",
+                      "<tools-used-before-summary>Read</tools-used-before-summary>",
+                      "SUMMARY_1",
+                      "kept verbatim"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": "Today's date is 2027-01-02."
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_r1",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "<run>\\ws\\notes1.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_r1",
+                  "content": "1\tline 1 of the notes\n2\t"
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": {
+                    "chars": 9478,
+                    "sha256": "dff5718685524c2f4ce806463a363e6ea32f20e48744dd80152cf8dbd032fc6a",
+                    "starts": "The following deferred tools are now available via",
+                    "phrases": []
+                  }
+                }
+              ]
+            }
+          ],
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "stream": [
+        {
+          "type": "assistant",
+          "model": "claude-opus-5-5",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_r1",
+              "name": "Read",
+              "input": {
+                "file_path": "<run>\\ws\\notes1.txt"
+              }
+            }
+          ],
+          "stop_reason": null,
+          "error": null
+        },
+        {
+          "type": "user",
+          "synthetic": null,
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_r1",
+              "content": "1\tline 1 of the notes\n2\t"
+            }
+          ]
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": "compacting"
+        },
+        {
+          "type": "system",
+          "subtype": "status",
+          "status": null,
+          "compact_result": "success"
+        },
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "trigger": "auto",
+          "pre_tokens": 23
+        },
+        {
+          "type": "user",
+          "synthetic": true,
+          "content": [
+            {
+              "type": "text",
+              "text": {
+                "chars": 1147,
+                "sha256": "da2ab08f5169a2bea19d8c161b4b4580c5ebe6ff8c457c419e249f7919bd53bf",
+                "starts": "This session is being continued from a previous",
+                "phrases": [
+                  "This session is being continued from a previous conversation",
+                  "<tools-used-before-summary>Read</tools-used-before-summary>",
+                  "SUMMARY_1",
+                  "kept verbatim"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "assistant",
+          "model": "claude-opus-5-5",
+          "content": [
+            {
+              "type": "text",
+              "text": "Reply two."
+            }
+          ],
+          "stop_reason": null,
+          "error": null
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Reply two.",
+          "terminal_reason": "completed",
+          "stop_reason": "end_turn",
+          "num_turns": 3,
+          "api_error_status": null,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0
+          }
+        }
+      ],
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 23
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1147,
+            "sha256": "da2ab08f5169a2bea19d8c161b4b4580c5ebe6ff8c457c419e249f7919bd53bf",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "<tools-used-before-summary>Read</tools-used-before-summary>",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "shell-untagged",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5913,
+            "sha256": "09162da76f0e8a88b9a5fb5fb93f0f633bee3b07408a0f1e17c1fd0ce90d8e10",
+            "asksForTags": true,
+            "charsAddedToTheFirst": 394,
+            "startsWithTheFirstOne": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 5,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15,
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "screens": {
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Cooked for 0s · done <clock>",
+          "12": "❯ Two.",
+          "14": "● Reply two.",
+          "16": "✻ Sautéed for 0s · done <clock>",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1119,
+            "sha256": "66a332f87db80f96e9af204d28316b945fe78f7984ddf442c544105fdcb13c18",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        }
+      ],
+      "exit": 0
+    },
+    {
+      "name": "shell-summary-held",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15,
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "screens": {
+        "during": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Crunched for 0s · done <clock>",
+          "12": "❯ Two.",
+          "33": "✽ Compacting conversation… (6s)",
+          "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Crunched for 0s · done <clock>",
+          "12": "❯ Two.",
+          "14": "● Reply two.",
+          "16": "✻ Cooked for 20s · done <clock>",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1122,
+            "sha256": "c2d951a22472a82fe2349de1432c0e2e2cbcd52ae892ca8460c3c7e61fe9233c",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        }
+      ],
+      "exit": 0
+    },
+    {
+      "name": "shell-summary-fails",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 5,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 6,
+          "kind": "summary",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 27,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              [
+                "text",
+                "text"
+              ]
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              [
+                "text",
+                "text"
+              ]
+            ]
+          ]
+        }
+      ],
+      "screens": {
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Cogitated for 0s · done <clock>",
+          "12": "❯ Two.",
+          "13": "  ⎿  Prompt is too long · automatic compaction failed: API Error: 400 messages: bad request · /clear to start fresh",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, send a message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · automatic compaction failed: API Error: 400 messages: bad request"
+        }
+      ],
+      "exit": 0
+    },
+    {
+      "name": "shell-third-refusal",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 3,
+          "kind": "summary",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15,
+          "instruction": {
+            "chars": 5519,
+            "sha256": "b7ecf2682becae542a4b7201fa755ffdee7743478a1dfaff954d507287e9ea04",
+            "asksForTags": true
+          },
+          "messageRolesAndBlockTypes": [
+            [
+              "user",
+              "string"
+            ],
+            [
+              "system",
+              "string"
+            ],
+            [
+              "assistant",
+              [
+                "text"
+              ]
+            ],
+            [
+              "user",
+              "string"
+            ]
+          ]
+        },
+        {
+          "seq": 4,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15,
+          "summaryReplyCarried": [
+            "SUMMARY_1"
+          ]
+        }
+      ],
+      "screens": {
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Sautéed for 0s · done <clock>",
+          "12": "❯ Two.",
+          "13": "  ⎿  Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k",
+          "14": "     context limit · /rewind to go back · /clear to start fresh",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, send a message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "system",
+          "subtype": "compact_boundary",
+          "content": "Conversation compacted",
+          "level": "info",
+          "trigger": "auto",
+          "preTokens": 18
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "isVisibleInTranscriptOnly": true,
+          "content": {
+            "chars": 1124,
+            "sha256": "0f9a148a5507d388c7fe0d25a76632a3ca324cb00d2dfdf0b998cd985b5e2bc4",
+            "starts": "This session is being continued from a previous",
+            "phrases": [
+              "This session is being continued from a previous conversation",
+              "SUMMARY_1",
+              "kept verbatim"
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · compacted as far as it can go, but the request is still about 210k tokens, over the 200k context limit"
+        }
+      ],
+      "exit": 0
+    },
+    {
+      "name": "shell-first-exchange",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {},
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        }
+      ],
+      "screens": {
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ Two.",
+          "7": "  ⎿  Prompt is too long · the request is ~210000 tokens (limit 200000) but this conversation is only ~2926 tokens — the",
+          "8": "     rest is system prompt, tool definitions, and attachment content. A single-exchange conversation cannot be",
+          "9": "     compacted; reduce attached files/tools or start with less context. · /clear to start fresh",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, send a message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": null,
+          "text": "Prompt is too long · the request is ~210000 tokens (limit 200000) but this conversation is only ~2926 tokens — the rest is system prompt, tool definitions, and attachment content. A single-exchange conversation cannot be compacted; reduce attached files/tools or start with less context."
+        }
+      ],
+      "exit": 0
+    },
+    {
+      "name": "shell-off-auto",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {
+        "DISABLE_AUTO_COMPACT": "1"
+      },
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        }
+      ],
+      "screens": {
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Worked for 0s · done <clock>",
+          "12": "❯ Two.",
+          "13": "  ⎿  Context limit reached · /compact or /clear to continue",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, send a message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": "prompt_too_long",
+          "text": "Prompt is too long"
+        }
+      ],
+      "exit": 0
+    },
+    {
+      "name": "shell-off-compact",
+      "kind": "shell",
+      "model": "claude-opus-5-5",
+      "env": {
+        "DISABLE_COMPACT": "1"
+      },
+      "permissionMode": "default",
+      "refusal": {
+        "status": 400,
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 210000 tokens > 200000 maximum"
+          }
+        }
+      },
+      "requests": [
+        {
+          "seq": 1,
+          "kind": "main",
+          "status": 200,
+          "maxTokens": 128000,
+          "tools": 15
+        },
+        {
+          "seq": 2,
+          "kind": "main",
+          "status": 400,
+          "maxTokens": 128000,
+          "tools": 15
+        }
+      ],
+      "screens": {
+        "two": {
+          "1": " ▐▛███▛█   Claude Code v2.1.358",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ One.",
+          "8": "● Reply one.",
+          "10": "✻ Cogitated for 0s · done <clock>",
+          "12": "❯ Two.",
+          "13": "  ⎿  Context limit reached · /clear to continue",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, send a message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "journal": [
+        {
+          "type": "assistant",
+          "isApiErrorMessage": true,
+          "error": "invalid_request",
+          "apiError": "prompt_too_long",
+          "text": "Prompt is too long"
+        }
+      ],
+      "exit": 0
+    }
+  ]
+}

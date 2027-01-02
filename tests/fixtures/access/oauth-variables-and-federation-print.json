@@ -1,0 +1,1912 @@
+{
+  "case": "oauth-variables-and-federation-print",
+  "family": "F04",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "loopback mock Provider and a loopback proxy that refuses every request",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f04/driver/f04_05_cases.py", "fixtureFile": "stock/cap-s1-f04/driver/f04_05_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "print runs (-p, --output-format json, --model claude-sonnet-4-6) and interactive 120x40 fullscreen runs, fresh profile, home and workspace for each run",
+    "ANTHROPIC_BASE_URL is the mock; HTTPS_PROXY and HTTP_PROXY are a loopback proxy that logs each request line and answers 403; DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER and NO_PROXY=127.0.0.1,localhost are set",
+    "ANTHROPIC_API_KEY is unset except where apiKeyVariableSet is true; every token is an invented word",
+    "the token endpoint of federation is /v1/oauth/token of the same loopback mock"
+  ],
+  "summary": [
+    "CLAUDE_CODE_OAUTH_TOKEN alone sends POST /v1/messages?beta=true with Authorization: Bearer and no x-api-key; anthropic-beta holds oauth-2025-04-20 (cases token, api-key)",
+    "with NODE_EXTRA_CA_CERTS and a TLS listener the path is the same, /v1/messages?beta=true (case token-tls)",
+    "ANTHROPIC_API_KEY wins over the OAuth token, and ANTHROPIC_AUTH_TOKEN wins over it too; an empty token counts as unset",
+    "the refresh token variable is read by no print run: with an access token it changes nothing, and alone the run is not logged in; no token request leaves (cases token-refresh-scopes, refresh-scopes-only)",
+    "a scope list with user:profile makes one CONNECT to api.anthropic.com through the proxy, which refuses it; the run goes on",
+    "one 401 is retried once and succeeds; a second 401 ends the run with exit status 1 and 'Failed to authenticate. API Error: 401 …'; CLAUDE_CODE_OAUTH_401_WAIT_MS adds its value before the retry (retryGapsMs)",
+    "with an environment token no .oauth_refresh.lock is written, and CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK changes nothing that is observed",
+    "on Windows both file descriptor variables fail: the program opens /proc/self/fd/N, and the run is not logged in",
+    "federation posts grant_type jwt-bearer to <base URL>/v1/oauth/token with anthropic-beta oauth-2025-04-20,oidc-federation-2026-04-01, then sends the access token as Bearer; the rule id and the organization id are both needed",
+    "ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and CLAUDE_CODE_OAUTH_TOKEN each win over federation and over a profile",
+    "ANTHROPIC_PROFILE chooses a profile over the four variables; without it the four variables win over the profile named default",
+    "a user_oauth profile's stored token is sent as Bearer, also when the four variables are set and ANTHROPIC_PROFILE names the profile",
+    "the reference would not read an absent, unknown-typed or token-less profile: the run ends as with no credential, 'Not logged in · Please run /login', exit status 1"
+  ],
+  "coverage": {
+    "recorded": [
+      "none",
+      "token",
+      "token-tls",
+      "token-tls-default-model",
+      "token-default-model",
+      "token-refresh-scopes",
+      "refresh-scopes-only",
+      "token-scopes-profile",
+      "token-and-key",
+      "token-and-auth-token",
+      "token-empty",
+      "401-once",
+      "401-always",
+      "401-once-wait-2000",
+      "401-always-wait-2000",
+      "401-once-wait-5000",
+      "401-once-wait-0",
+      "401-once-wait-2000-nolock",
+      "401-always-wait-2000-nolock",
+      "401-once-refresh-scopes",
+      "403-revoked",
+      "fd0-token",
+      "fd3-token",
+      "fd-bad-token",
+      "fd0-token-and-env-token",
+      "fd0-key",
+      "status-none",
+      "status-token",
+      "status-token-and-key",
+      "status-fd0",
+      "status-refresh",
+      "login-refresh-no-scopes",
+      "fed",
+      "fed-tls",
+      "fed-no-workspace",
+      "fed-service-account-scope",
+      "fed-no-org",
+      "fed-no-rule",
+      "fed-no-token-file-variable",
+      "fed-identity-token-variable",
+      "fed-missing-file",
+      "fed-empty-file",
+      "fed-token-400",
+      "fed-token-401",
+      "fed-token-500",
+      "fed-401-once",
+      "fed-401-always",
+      "fed-two-requests",
+      "fed-short-expiry",
+      "fed-expiry-10",
+      "fed-and-key",
+      "fed-and-token",
+      "fed-and-auth-token",
+      "profile-fed",
+      "profile-fed-implicit",
+      "profile-fed-and-quad",
+      "profile-fed-implicit-and-quad",
+      "profile-fed-and-token",
+      "profile-fed-and-key",
+      "profile-user",
+      "profile-user-and-quad",
+      "profile-user-no-credentials",
+      "profile-missing",
+      "profile-bad-type",
+      "status-fed",
+      "status-profile-fed",
+      "status-profile-user",
+      "tty-token",
+      "tty-token-401",
+      "tty-fed",
+      "fd0-token-debug",
+      "fd0-key-debug",
+      "api-key"
+    ],
+    "notRecorded": [
+      "the exchange of CLAUDE_CODE_OAUTH_REFRESH_TOKEN (claude auth login with scopes) and the refresh of a stored sign-in: the reference knows only the fixed public host platform.claude.com for them, so these cases were not run",
+      "the lock .oauth_refresh.lock and the leftover-lock recovery: only a refresh of a stored sign-in takes that lock",
+      "an expired or refused user_oauth token and its renewal",
+      "the descriptor forms on a system with /proc: the Windows build cannot read them",
+      "paths below /v1/messages/: none was seen with a custom base URL; the reference's own first-party base URL cannot be reached offline"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder; ports are <port>; UUIDs that the program makes are <uuid>; request ids are req_mock_<n>; clock times are <time>",
+    "atMs counts from the first request of the run; Content-Length is <length>",
+    "the billing header keeps its text with cch=<hash>; other system blocks are a length, a hash and their first ten words"
+  ],
+  "cases": [
+    {
+      "name": "none",
+      "env": {},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Authorization", "Bearer invented-oauth-token-0001"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            [
+              "anthropic-beta",
+              "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,extended-cache-ttl-2025-04-11"
+            ],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ],
+          "body": {
+            "members": ["model", "messages", "system", "tools", "metadata", "max_tokens", "thinking", "context_management", "output_config", "stream"],
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "max_tokens": 32000,
+            "thinking": {"type": "adaptive", "display": "omitted"},
+            "output_config": {"effort": "high"},
+            "metadataMembers": ["user_id"],
+            "metadataUserIdMembers": ["device_id", "account_uuid", "session_id", "cc_entrypoint"],
+            "system": [
+              {"length": 74, "text": "x-anthropic-billing-header: cc_version=2.1.358.640; cc_entrypoint=sdk-cli;"},
+              {
+                "length": 62,
+                "sha256": "0d7062851dd7bd7e66d4be4f12ac4951e3d2f587ec408295333a49963bd3f6b7",
+                "cache_control": {"type": "ephemeral", "ttl": "1h"},
+                "startsWith": "You are a Claude agent, built on Anthropic's Claude Agent"
+              },
+              {
+                "length": 28356,
+                "sha256": "ed4218a08885f2f2983348b761e8fd109cf3af73dd6a0ba397f18f9873c4596a",
+                "cache_control": {"type": "ephemeral", "ttl": "1h"},
+                "startsWith": "You are an agent working with the user toward their"
+              }
+            ]
+          }
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-tls",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "tls": "the base URL is https://127.0.0.1:<port> and NODE_EXTRA_CA_CERTS names the listener's own certificate",
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [{"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-tls-default-model",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "tls": "the base URL is https://127.0.0.1:<port> and NODE_EXTRA_CA_CERTS names the listener's own certificate",
+      "argv": ["-p", "Say ok.", "--output-format", "json"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-oauth-token-0001",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,extended-cache-ttl-2025-04-11"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-default-model",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-oauth-token-0001",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,extended-cache-ttl-2025-04-11"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-refresh-scopes",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "invented-refresh-token-0001", "CLAUDE_CODE_OAUTH_SCOPES": "user:inference user:profile"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [{"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}],
+      "proxyRequests": ["CONNECT api.anthropic.com:443 HTTP/1.1"],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "refresh-scopes-only",
+      "env": {"CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "invented-refresh-token-0001", "CLAUDE_CODE_OAUTH_SCOPES": "user:inference"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "token-scopes-profile",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_SCOPES": "user:inference user:profile"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [{"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}],
+      "proxyRequests": ["CONNECT api.anthropic.com:443 HTTP/1.1"],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-and-key",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": true,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "x-api-key": "sk-ant-api03-db5d1d54d4725b4ac69c2eaf92048d010443be6af4bbac64d6cb6e8e6272c9a7c1428d2f363f206e-b2probeAAAA",
+          "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-and-auth-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-auth-token-0001",
+          "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "token-empty",
+      "env": {},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "401-once",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 619, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "401-always",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 591, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 401, "result": "Failed to authenticate. API Error: 401 OAuth token has expired.", "num_turns": 1}
+    },
+    {
+      "name": "401-once-wait-2000",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_401_WAIT_MS": "2000"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 2629, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "401-always-wait-2000",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_401_WAIT_MS": "2000"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 2632, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 401, "result": "Failed to authenticate. API Error: 401 OAuth token has expired.", "num_turns": 1}
+    },
+    {
+      "name": "401-once-wait-5000",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_401_WAIT_MS": "5000"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 5512, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "401-once-wait-0",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_401_WAIT_MS": "0"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 513, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "401-once-wait-2000-nolock",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_401_WAIT_MS": "2000", "CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK": "1"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 2619, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "401-always-wait-2000-nolock",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_401_WAIT_MS": "2000", "CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK": "1"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 2518, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 401, "result": "Failed to authenticate. API Error: 401 OAuth token has expired.", "num_turns": 1}
+    },
+    {
+      "name": "401-once-refresh-scopes",
+      "env": {
+        "CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001",
+        "CLAUDE_CODE_OAUTH_401_WAIT_MS": "2000",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "invented-refresh-token-0001",
+        "CLAUDE_CODE_OAUTH_SCOPES": "user:inference"
+      },
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 401, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 2660, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "403-revoked",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 403, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"},
+        {"atMs": 644, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "fd0-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "0"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "stdin": "invented-oauth-token-0001\n",
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "fd3-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "3"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "fd-bad-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "abc"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "fd0-token-and-env-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "0"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "stdin": "invented-oauth-token-fd\n",
+      "requests": [{"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fd0-key",
+      "env": {"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR": "0"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "stdin": "sk-ant-invented-fd-key-0001\n",
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "status-none",
+      "env": {},
+      "apiKeyVariableSet": false,
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [1, 1],
+      "statusJson": {"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Anthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\nNot logged in. Run claude auth login to authenticate.\n"
+    },
+    {
+      "name": "status-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [0, 0],
+      "statusJson": {"loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Auth token: CLAUDE_CODE_OAUTH_TOKEN\nAnthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\n"
+    },
+    {
+      "name": "status-token-and-key",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": true,
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [0, 0],
+      "statusJson": {"loggedIn": true, "authMethod": "api_key", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true, "apiKeySource": "ANTHROPIC_API_KEY"},
+      "statusText": "Auth token: CLAUDE_CODE_OAUTH_TOKEN · not in use\nAPI key: ANTHROPIC_API_KEY\nAnthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\n"
+    },
+    {
+      "name": "status-fd0",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "0"},
+      "apiKeyVariableSet": false,
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [1, 1],
+      "statusJson": {"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Anthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\nNot logged in. Run claude auth login to authenticate.\n"
+    },
+    {
+      "name": "status-refresh",
+      "env": {"CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "invented-refresh-token-0001", "CLAUDE_CODE_OAUTH_SCOPES": "user:inference"},
+      "apiKeyVariableSet": false,
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [1, 1],
+      "statusJson": {"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Anthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\nNot logged in. Run claude auth login to authenticate.\n"
+    },
+    {
+      "name": "login-refresh-no-scopes",
+      "env": {"CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "invented-refresh-token-0001"},
+      "apiKeyVariableSet": false,
+      "argv": ["auth", "login"],
+      "exitStatus": 1,
+      "stderr": "CLAUDE_CODE_OAUTH_SCOPES is required when using CLAUDE_CODE_OAUTH_REFRESH_TOKEN.\nSet it to the space-separated scopes the refresh token was issued with\n(e.g. \"user:inference\" or \"user:profile user:inference user:sessions:claude_code user:mcp_servers\").\n"
+    },
+    {
+      "name": "fed",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "headers": [
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["anthropic-beta", "oauth-2025-04-20,oidc-federation-2026-04-01"],
+            ["Connection", "keep-alive"],
+            ["Accept", "*/*"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ],
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 19,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Authorization", "Bearer invented-federation-access-token-1"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            [
+              "anthropic-beta",
+              "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+            ],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ]
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-tls",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "tls": "the base URL is https://127.0.0.1:<port> and NODE_EXTRA_CA_CERTS names the listener's own certificate",
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 9,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-no-workspace",
+      "env": {"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented", "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001", "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"},
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        {
+          "atMs": 9,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-service-account-scope",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_SERVICE_ACCOUNT_ID": "svac_invented",
+        "ANTHROPIC_SCOPE": "user:inference",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "service_account_id": "svac_invented",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 9,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-no-org",
+      "env": {"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented", "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented", "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"},
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "fed-no-rule",
+      "env": {"ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001", "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented", "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"},
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "fed-no-token-file-variable",
+      "env": {"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented", "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001", "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented"},
+      "apiKeyVariableSet": false,
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "result": "API Error: oidc_federation config requires an identity token (set authentication.identity_token, ANTHROPIC_IDENTITY_TOKEN_FILE, or ANTHROPIC_IDENTITY_TOKEN)",
+        "num_turns": 1
+      }
+    },
+    {
+      "name": "fed-identity-token-variable",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN": "invented.identity.token"
+      },
+      "apiKeyVariableSet": false,
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 15,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-missing-file",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "result": "API Error: Failed to read identity token file at <run>\\identity.jwt: Error: ENOENT: no such file or directory, open '<run>\\identity.jwt'",
+        "num_turns": 1
+      }
+    },
+    {
+      "name": "fed-empty-file",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "API Error: Identity token file at <run>\\identity.jwt is empty", "num_turns": 1}
+    },
+    {
+      "name": "fed-token-400",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 400, "body": {"error": "invalid_grant", "error_description": "rule does not match"}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 400,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        }
+      ],
+      "exitStatus": 1,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "result": "API Error: Token exchange failed with status 400 (request-id req_mock_<n>): {\"error\":\"invalid_grant\",\"error_description\":\"rule does not match\"}",
+        "num_turns": 1
+      }
+    },
+    {
+      "name": "fed-token-401",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 401, "body": {"type": "error", "error": {"type": "authentication_error", "message": "invalid assertion"}}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 401,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 563,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 401,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        }
+      ],
+      "exitStatus": 1,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "result": "API Error: Token exchange failed with status 401 (request-id req_mock_<n>): {\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid assertion\"}} Ensure your federation rule matches your identity token. View your authentication events in the Workload identity page of Claude Console for more details.",
+        "num_turns": 1
+      }
+    },
+    {
+      "name": "fed-token-500",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 500, "body": {"type": "error", "error": {"type": "api_error", "message": "boom"}}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requestCount": 11,
+      "requestTargets": [
+        [0, "/v1/oauth/token", 500],
+        [621, "/v1/oauth/token", 500],
+        [1666, "/v1/oauth/token", 500],
+        [3771, "/v1/oauth/token", 500],
+        [8474, "/v1/oauth/token", 500],
+        [18355, "/v1/oauth/token", 500],
+        [35838, "/v1/oauth/token", 500],
+        [69068, "/v1/oauth/token", 500],
+        [106043, "/v1/oauth/token", 500],
+        [143875, "/v1/oauth/token", 500],
+        [177074, "/v1/oauth/token", 500]
+      ],
+      "firstRequests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 500,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 621,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 500,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        }
+      ],
+      "exitStatus": 1,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "result": "API Error: Token exchange failed with status 500 (request-id req_mock_<n>): {\"error\":{\"type\":\"api_error\",\"message\":\"boom\"}}",
+        "num_turns": 1
+      }
+    },
+    {
+      "name": "fed-401-once",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}},
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-2", "token_type": "Bearer", "expires_in": 3600}}
+      ],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 5,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 401,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        },
+        {
+          "atMs": 533,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 535,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-2",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok-after", "num_turns": 1}
+    },
+    {
+      "name": "fed-401-always",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}},
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-2", "token_type": "Bearer", "expires_in": 3600}}
+      ],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requestCount": 26,
+      "requestTargets": [
+        [0, "/v1/oauth/token", 200],
+        [8, "/v1/messages?beta=true", 401],
+        [580, "/v1/oauth/token", 200],
+        [588, "/v1/messages?beta=true", 401],
+        [1781, "/v1/oauth/token", 200],
+        [1784, "/v1/messages?beta=true", 401],
+        [4123, "/v1/oauth/token", 200],
+        [4131, "/v1/messages?beta=true", 401],
+        [8354, "/v1/oauth/token", 200],
+        [8359, "/v1/messages?beta=true", 401],
+        [16747, "/v1/oauth/token", 200],
+        [16751, "/v1/messages?beta=true", 401],
+        [34706, "/v1/oauth/token", 200],
+        [34711, "/v1/messages?beta=true", 401],
+        [73625, "/v1/oauth/token", 200],
+        [73643, "/v1/messages?beta=true", 401],
+        [112469, "/v1/oauth/token", 200],
+        [112472, "/v1/messages?beta=true", 401],
+        [148513, "/v1/oauth/token", 200],
+        [148516, "/v1/messages?beta=true", 401],
+        [185633, "/v1/oauth/token", 200],
+        [185636, "/v1/messages?beta=true", 401],
+        [224574, "/v1/oauth/token", 200],
+        [224578, "/v1/messages?beta=true", 401],
+        [260466, "/v1/oauth/token", 200],
+        [260471, "/v1/messages?beta=true", 401]
+      ],
+      "firstRequests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 8,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 401,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 401, "result": "Failed to authenticate. API Error: 401 OAuth token has expired.", "num_turns": 1}
+    },
+    {
+      "name": "fed-two-requests",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}},
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-2", "token_type": "Bearer", "expires_in": 3600}}
+      ],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 4,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        },
+        {
+          "atMs": 26,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 2}
+    },
+    {
+      "name": "fed-short-expiry",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 60}},
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-2", "token_type": "Bearer", "expires_in": 3600}}
+      ],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 5,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        },
+        {
+          "atMs": 25,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 25,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 2}
+    },
+    {
+      "name": "fed-expiry-10",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 10}},
+        {"status": 200, "body": {"access_token": "invented-federation-access-token-2", "token_type": "Bearer", "expires_in": 3600}}
+      ],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 4,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        },
+        {
+          "atMs": 24,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 27,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-2",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 2}
+    },
+    {
+      "name": "fed-and-key",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": true,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "x-api-key": "sk-ant-api03-ff4fec8e120abdb3a3a408a532b99a2a42ee0cb8427cdc842c027f7f2b55082d9aa14a7a168ad186-b2probeAAAA",
+          "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-and-token",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [{"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "fed-and-auth-token",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_AUTH_TOKEN": "invented-auth-token-0001",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-auth-token-0001",
+          "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-fed",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_profile",
+            "organization_id": "00000000-0000-4000-8000-000000000002",
+            "workspace_id": "wrkspc_profile"
+          }
+        },
+        {
+          "atMs": 6,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-fed-implicit",
+      "env": {"ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/default.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_profile",
+            "organization_id": "00000000-0000-4000-8000-000000000002",
+            "workspace_id": "wrkspc_profile"
+          }
+        },
+        {
+          "atMs": 7,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-fed-and-quad",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_PROFILE": "work",
+        "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"
+      },
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_profile",
+            "organization_id": "00000000-0000-4000-8000-000000000002",
+            "workspace_id": "wrkspc_profile"
+          }
+        },
+        {
+          "atMs": 8,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-fed-implicit-and-quad",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"
+      },
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/default.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "result": "API Error: oidc_federation config requires an identity token (set authentication.identity_token, ANTHROPIC_IDENTITY_TOKEN_FILE, or ANTHROPIC_IDENTITY_TOKEN)",
+        "num_turns": 1
+      }
+    },
+    {
+      "name": "profile-fed-and-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001", "ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [{"atMs": 0, "method": "POST", "target": "/v1/messages?beta=true", "answered": 200, "authorization": "Bearer invented-oauth-token-0001", "anthropic-beta": "as case token"}],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-fed-and-key",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": true,
+      "files": {
+        "<run>/anthropic/configs/work.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "x-api-key": "sk-ant-api03-75cd58d4244462af0c811b103adcc91a0a5c2308f92f0b526dcb33c1a4ba07cb1e61d587cd02f069-b2probeAAAA",
+          "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-user",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {"organization_id": "00000000-0000-4000-8000-000000000003", "authentication": {"type": "user_oauth"}},
+        "<run>/anthropic/credentials/work.json": {"version": "1.0", "type": "oauth_token", "access_token": "invented-profile-access-token", "expires_at": 4102444800}
+      },
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-profile-access-token",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-user-and-quad",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_PROFILE": "work",
+        "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"
+      },
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {"organization_id": "00000000-0000-4000-8000-000000000003", "authentication": {"type": "user_oauth"}},
+        "<run>/anthropic/credentials/work.json": {"version": "1.0", "type": "oauth_token", "access_token": "invented-profile-access-token", "expires_at": 4102444800}
+      },
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-profile-access-token",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    },
+    {
+      "name": "profile-user-no-credentials",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {"<run>/anthropic/configs/work.json": {"organization_id": "00000000-0000-4000-8000-000000000003", "authentication": {"type": "user_oauth"}}},
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "profile-missing",
+      "env": {"ANTHROPIC_PROFILE": "absent", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "profile-bad-type",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {"<run>/anthropic/configs/work.json": {"authentication": {"type": "other"}}},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "status-fed",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [0, 0],
+      "statusJson": {"loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Profile: env-quad · org …000001 · rule …vented · ws …vented\nAnthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\n"
+    },
+    {
+      "name": "status-profile-fed",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {
+          "organization_id": "00000000-0000-4000-8000-000000000002",
+          "workspace_id": "wrkspc_profile",
+          "authentication": {"type": "oidc_federation", "federation_rule_id": "fdrl_profile", "identity_token": {"source": "file", "path": "<run>\\identity.jwt"}}
+        }
+      },
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [0, 0],
+      "statusJson": {"loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Profile: credentials-file · oidc_federation · profile work\nAnthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\n"
+    },
+    {
+      "name": "status-profile-user",
+      "env": {"ANTHROPIC_PROFILE": "work", "ANTHROPIC_CONFIG_DIR": "<run>/anthropic"},
+      "apiKeyVariableSet": false,
+      "files": {
+        "<run>/anthropic/configs/work.json": {"organization_id": "00000000-0000-4000-8000-000000000003", "authentication": {"type": "user_oauth"}},
+        "<run>/anthropic/credentials/work.json": {"version": "1.0", "type": "oauth_token", "access_token": "invented-profile-access-token", "expires_at": 4102444800}
+      },
+      "argv": [["auth", "status"], ["auth", "status", "--text"]],
+      "exitStatus": [0, 0],
+      "statusJson": {"loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "analyticsDisabled": true, "consoleProfileSignInOffered": true},
+      "statusText": "Profile: credentials-file · user_oauth · profile work\nAnthropic base URL: http://127.0.0.1:<port>\nProxy: http://127.0.0.1:<port>\n"
+    },
+    {
+      "name": "tty-token",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-oauth-token-0001",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,dangerous-tool-use-2026-09-03,thinking-display-updates-2026-08-18,afk-mode-2026-01-31,extended-cache-ttl-2025-04-11"
+        }
+      ],
+      "exitStatus": 0,
+      "screens": {
+        "startHeader": [
+          [1, " ▐▛███▛█   Claude Code v2.1.358"],
+          [2, "▝▜██████▀  Sonnet 4.6 · Claude subscription"],
+          [5, "▎ Auto mode is now Claude Code's default permission mode."],
+          [6, "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and"]
+        ],
+        "answer": [[10, "❯ Say ok."], [12, "● ok"]],
+        "statusRows": [[11, "  Auth token:                 CLAUDE_CODE_OAUTH_TOKEN"], [12, "  Anthropic base URL:         http://127.0.0.1:<port>"], [15, "  Model:                      claude-sonnet-4-6"]]
+      }
+    },
+    {
+      "name": "tty-token-401",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN": "invented-oauth-token-0001"},
+      "apiKeyVariableSet": false,
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 401,
+          "authorization": "Bearer invented-oauth-token-0001",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,dangerous-tool-use-2026-09-03,thinking-display-updates-2026-08-18,afk-mode-2026-01-31,extended-cache-ttl-2025-04-11"
+        },
+        {
+          "atMs": 625,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 401,
+          "authorization": "Bearer invented-oauth-token-0001",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,dangerous-tool-use-2026-09-03,thinking-display-updates-2026-08-18,afk-mode-2026-01-31,extended-cache-ttl-2025-04-11"
+        }
+      ],
+      "exitStatus": 0,
+      "screens": {
+        "startHeader": [
+          [1, " ▐▛███▛█   Claude Code v2.1.358"],
+          [2, "▝▜██████▀  Sonnet 4.6 · Claude subscription"],
+          [5, "▎ Auto mode is now Claude Code's default permission mode."],
+          [6, "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and"]
+        ],
+        "answer": [[10, "❯ Say ok."], [12, "∷ Please run /login · API Error: 401 OAuth token has expired."], [37, "❯ Once fixed, send a message"]],
+        "statusRows": [
+          [1, "∷ Please run /login · API Error: 401 OAuth token has expired."],
+          [11, "  Auth token:                 CLAUDE_CODE_OAUTH_TOKEN"],
+          [12, "  Anthropic base URL:         http://127.0.0.1:<port>"],
+          [15, "  Model:                      claude-sonnet-4-6"]
+        ]
+      }
+    },
+    {
+      "name": "tty-fed",
+      "env": {
+        "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_invented",
+        "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-4000-8000-000000000001",
+        "ANTHROPIC_WORKSPACE_ID": "wrkspc_invented",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "<run>/identity.jwt"
+      },
+      "apiKeyVariableSet": false,
+      "files": {"identity token file named by ANTHROPIC_IDENTITY_TOKEN_FILE": "invented.identity.token"},
+      "tokenEndpointAnswers": [{"status": 200, "body": {"access_token": "invented-federation-access-token-1", "token_type": "Bearer", "expires_in": 3600}}],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/oauth/token",
+          "answered": 200,
+          "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01",
+          "body": {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "invented.identity.token",
+            "federation_rule_id": "fdrl_invented",
+            "organization_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "wrkspc_invented"
+          }
+        },
+        {
+          "atMs": 8,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "authorization": "Bearer invented-federation-access-token-1",
+          "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,dangerous-tool-use-2026-09-03,thinking-display-updates-2026-08-18,afk-mode-2026-01-31"
+        }
+      ],
+      "exitStatus": 0,
+      "screens": {
+        "startHeader": [
+          [1, " ▐▛███▛█   Claude Code v2.1.358"],
+          [2, "▝▜██████▀  Sonnet 4.6 · API Usage Billing"],
+          [5, "▎ Auto mode is now Claude Code's default permission mode."],
+          [6, "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and"]
+        ],
+        "answer": [[10, "❯ Say ok."], [12, "● ok"]],
+        "statusRows": [
+          [11, "  Profile:                    env-quad · org …000001 · rule …vented · ws …vented"],
+          [12, "  Anthropic base URL:         http://127.0.0.1:<port>"],
+          [15, "  Model:                      claude-sonnet-4-6"]
+        ]
+      }
+    },
+    {
+      "name": "fd0-token-debug",
+      "env": {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "0"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6", "--debug-file", "debug.log"],
+      "stdin": "invented-oauth-token-0001\n",
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "fd0-key-debug",
+      "env": {"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR": "0"},
+      "apiKeyVariableSet": false,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6", "--debug-file", "debug.log"],
+      "stdin": "sk-ant-invented-fd-key-0001\n",
+      "exitStatus": 1,
+      "result": {"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "num_turns": 1}
+    },
+    {
+      "name": "api-key",
+      "env": {},
+      "apiKeyVariableSet": true,
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "claude-sonnet-4-6"],
+      "requests": [
+        {
+          "atMs": 0,
+          "method": "POST",
+          "target": "/v1/messages?beta=true",
+          "answered": 200,
+          "headers": [
+            ["Accept", "application/json"],
+            ["Content-Type", "application/json"],
+            ["User-Agent", "claude-cli/2.1.358 (external, sdk-cli)"],
+            ["X-Claude-Code-Session-Id", "<uuid>"],
+            ["X-Stainless-Arch", "x64"],
+            ["X-Stainless-Lang", "js"],
+            ["X-Stainless-OS", "Windows"],
+            ["X-Stainless-Package-Version", "0.128.0"],
+            ["X-Stainless-Retry-Count", "0"],
+            ["X-Stainless-Runtime", "node"],
+            ["X-Stainless-Runtime-Version", "v26.12.1"],
+            ["X-Stainless-Timeout", "600"],
+            ["anthropic-beta", "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"],
+            ["anthropic-dangerous-direct-browser-access", "true"],
+            ["anthropic-version", "2023-06-01"],
+            ["x-api-key", "sk-ant-api03-dff07163bacd0dc212ef33f18f2a90faa2e88ac33501f64fcf404d60b6151dcdbc5982b031fbf1cf-b2probeAAAA"],
+            ["x-app", "cli"],
+            ["Connection", "keep-alive"],
+            ["Host", "127.0.0.1:<port>"],
+            ["Accept-Encoding", "gzip, deflate, br, zstd"],
+            ["Content-Length", "<length>"]
+          ],
+          "body": {
+            "members": ["model", "messages", "system", "tools", "metadata", "max_tokens", "thinking", "context_management", "output_config", "stream"],
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "max_tokens": 32000,
+            "thinking": {"type": "adaptive", "display": "omitted"},
+            "output_config": {"effort": "high"},
+            "metadataMembers": ["user_id"],
+            "metadataUserIdMembers": ["device_id", "account_uuid", "session_id", "cc_entrypoint"],
+            "system": [
+              {"length": 74, "text": "x-anthropic-billing-header: cc_version=2.1.358.640; cc_entrypoint=sdk-cli;"},
+              {
+                "length": 62,
+                "sha256": "0d7062851dd7bd7e66d4be4f12ac4951e3d2f587ec408295333a49963bd3f6b7",
+                "cache_control": {"type": "ephemeral"},
+                "startsWith": "You are a Claude agent, built on Anthropic's Claude Agent"
+              },
+              {
+                "length": 28360,
+                "sha256": "f4638c1caf775532b369a22bdfa5fa5a613fa29a1c71f3e4a1a436b4b93f579d",
+                "cache_control": {"type": "ephemeral"},
+                "startsWith": "You are an agent working with the user toward their"
+              }
+            ]
+          }
+        }
+      ],
+      "exitStatus": 0,
+      "result": {"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1}
+    }
+  ],
+  "retryGapsMs": {
+    "401-once": [810, 614, 619],
+    "401-once-wait-0": [621, 514, 513],
+    "401-once-wait-2000": [2610, 2548, 2629],
+    "401-once-wait-5000": [5600, 5630, 5512],
+    "401-once-wait-2000-nolock": [2677, 2575, 2619],
+    "401-always": [572, 644, 591],
+    "401-always-wait-2000": [2593, 2607, 2632]
+  },
+  "lockNamesWritten": {
+    "token": ["profile/.claude.json.lock/", "profile/plugins/store/cc-plugin-agents-md_builtin-<hash>.json.lock/"],
+    "401-once": ["profile/.claude.json.lock/", "profile/plugins/store/cc-plugin-agents-md_builtin-<hash>.json.lock/"],
+    "401-once-wait-2000": ["profile/.claude.json.lock/", "profile/plugins/store/cc-plugin-agents-md_builtin-<hash>.json.lock/"],
+    "401-once-wait-2000-nolock": ["profile/.claude.json.lock/", "profile/plugins/store/cc-plugin-agents-md_builtin-<hash>.json.lock/"],
+    "401-once-refresh-scopes": ["profile/.claude.json.lock/", "profile/plugins/store/cc-plugin-agents-md_builtin-<hash>.json.lock/"]
+  },
+  "descriptorDebugLines": [
+    "[ERROR] Failed to read OAuth token from file descriptor 0: ENOENT: no such file or directory, open '/proc/self/fd/0'",
+    "[ERROR] Failed to read API key from file descriptor 0: ENOENT: no such file or directory, open '/proc/self/fd/0'"
+  ]
+}

@@ -1,0 +1,474 @@
+{
+  "case": "repl-mode-probe-print",
+  "family": "F08",
+  "status": "characterized",
+  "platform": "windows-x64",
+  "host": "print: Windows process with pipes; shell: conpty-capture (ConPTY), 120x40, fullscreen renderer",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-tools/driver/f08_23_cases.py",
+    "fixtureFile": "stock/cap-s1-tools/driver/f08_23_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "A fresh profile and a trusted workspace for each run; the workspace holds a.txt and b.txt. The Provider is the scripted mock on loopback (ANTHROPIC_BASE_URL) with a dummy key; the proxy points at a closed port. DISABLE_TELEMETRY and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC are 1.",
+    "The mock's first reply calls REPL with a script that reads both files; its second reply is a text.",
+    "probe-print-*: -p. probe-shell-*: the shell at 120x40 with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 in the environment and both acceptance keys true in .claude.json.",
+    "The unknown Model name is mock-model-unknown-1. The two *-default cases leave --model away (the request names claude-opus-5-6)."
+  ],
+  "summary": "Code Mode does not come on. No request of any run offers the tool REPL, and a call to it gets 'No such tool available: REPL'. The reason is 'provider': 'it isn't offered yet through a gateway or proxy, or with Claude for Government'. Print mode writes 'Warning: ...' on stderr in text output and a system record of subtype notification (key code-mode-opt-in, code_mode_refusal provider) in stream-json. The shell shows the notice at its start and 'Code Mode: off · ...' in the Status tab. The Model name changes nothing. Without the variable there is no record and no warning (probe-print-off).",
+  "coverage": {
+    "recorded": [
+      "the two runs of AC1 (print with --settings env, shell with accepted caveats), with an unknown and with the default Model",
+      "print mode in text and stream-json output",
+      "a print run without the variable",
+      "the tool names of each request and every line that names the refusal"
+    ],
+    "notRecorded": [
+      "everything of a mode that is on (the REPL tool, its schema, its scripts): the mode does not come on against a custom base URL",
+      "a run against the vendor's own host: no real account and no host but the loopback",
+      "the other refusal reasons: the provider refusal comes first in these runs"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder; <port> the mock's port; <uuid> a random id; <clock> a time of day.",
+    "Records lose uuid, session_id and written_at. Shell screens keep the notice and the one Status row."
+  ],
+  "cases": [
+    {
+      "name": "probe-print-unknown",
+      "kind": "print",
+      "argv": [
+        "-p",
+        "Read both files",
+        "--settings",
+        "{\"env\": {\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\": \"1\"}}",
+        "--model",
+        "mock-model-unknown-1",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--debug-file",
+        "../out/debug.log"
+      ],
+      "env": {},
+      "exit": 0,
+      "requests": [
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "toolResults": [
+            {
+              "isError": true,
+              "content": "<tool_use_error>Error: No such tool available: REPL</tool_use_error>"
+            }
+          ]
+        }
+      ],
+      "stderr": "[claude-code:unrecognized_model] {\"model\":\"mock-model-unknown-1\",\"query_source\":\"sdk\"}\n",
+      "notificationRecords": [
+        {
+          "type": "system",
+          "subtype": "notification",
+          "key": "code-mode-opt-in",
+          "text": "Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy, or with Claude for Government. Starting with the ordinary tools.",
+          "code_mode_refusal": "provider",
+          "priority": "high",
+          "color": "warning"
+        }
+      ],
+      "resultRecord": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "permission_denials": []
+      }
+    },
+    {
+      "name": "probe-print-default",
+      "kind": "print",
+      "argv": [
+        "-p",
+        "Read both files",
+        "--settings",
+        "{\"env\": {\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\": \"1\"}}",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--debug-file",
+        "../out/debug.log"
+      ],
+      "env": {},
+      "exit": 0,
+      "requests": [
+        {
+          "model": "claude-opus-5-6",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "model": "claude-opus-5-6",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "toolResults": [
+            {
+              "isError": true,
+              "content": "<tool_use_error>Error: No such tool available: REPL</tool_use_error>"
+            }
+          ]
+        }
+      ],
+      "stderr": "",
+      "notificationRecords": [
+        {
+          "type": "system",
+          "subtype": "notification",
+          "key": "code-mode-opt-in",
+          "text": "Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy, or with Claude for Government. Starting with the ordinary tools.",
+          "code_mode_refusal": "provider",
+          "priority": "high",
+          "color": "warning"
+        }
+      ],
+      "resultRecord": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "permission_denials": []
+      }
+    },
+    {
+      "name": "probe-print-off",
+      "kind": "print",
+      "argv": [
+        "-p",
+        "Read both files",
+        "--model",
+        "mock-model-unknown-1",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--debug-file",
+        "../out/debug.log"
+      ],
+      "env": {},
+      "exit": 0,
+      "requests": [
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "toolResults": [
+            {
+              "isError": true,
+              "content": "<tool_use_error>Error: No such tool available: REPL</tool_use_error>"
+            }
+          ]
+        }
+      ],
+      "stderr": "[claude-code:unrecognized_model] {\"model\":\"mock-model-unknown-1\",\"query_source\":\"sdk\"}\n",
+      "notificationRecords": [],
+      "resultRecord": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "permission_denials": []
+      }
+    },
+    {
+      "name": "probe-print-text",
+      "kind": "print",
+      "argv": [
+        "-p",
+        "Read both files",
+        "--settings",
+        "{\"env\": {\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\": \"1\"}}",
+        "--model",
+        "mock-model-unknown-1",
+        "--debug-file",
+        "../out/debug.log"
+      ],
+      "env": {},
+      "exit": 0,
+      "requests": [
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "toolResults": [
+            {
+              "isError": true,
+              "content": "<tool_use_error>Error: No such tool available: REPL</tool_use_error>"
+            }
+          ]
+        }
+      ],
+      "stderr": "Warning: Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy, or with Claude for Government. Starting with the ordinary tools.\nClaude Code doesn't recognize the model \"mock-model-unknown-1\", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window.\n[claude-code:unrecognized_model] {\"model\":\"mock-model-unknown-1\",\"query_source\":\"sdk\"}\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "probe-shell-unknown",
+      "kind": "shell 120x40",
+      "argv": [
+        "--model",
+        "mock-model-unknown-1",
+        "--debug-file",
+        "../out/debug.log"
+      ],
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+      },
+      "stateFile": {
+        "codeModeCaveatsAcceptedV1": true,
+        "codeModeAutoModeCaveatAcceptedV1": true
+      },
+      "exit": 0,
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "toolNames": []
+        },
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "model": "mock-model-unknown-1",
+          "toolNames": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "toolResults": [
+            {
+              "isError": true,
+              "content": "<tool_use_error>Error: No such tool available: REPL</tool_use_error>"
+            }
+          ]
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "toolNames": []
+        }
+      ],
+      "startNotice": [
+        "⚠ Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy, or with Claude for",
+        "  Government. Starting with the ordinary tools."
+      ],
+      "statusTabRow": [
+        "Code Mode:                  off · it isn't offered yet through a gateway or proxy, or with Claude for Government"
+      ],
+      "debugLogLinesThatNameCodeMode": []
+    },
+    {
+      "name": "probe-shell-default",
+      "kind": "shell 120x40",
+      "argv": [
+        "--debug-file",
+        "../out/debug.log"
+      ],
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+      },
+      "stateFile": {
+        "codeModeCaveatsAcceptedV1": true,
+        "codeModeAutoModeCaveatAcceptedV1": true
+      },
+      "exit": 0,
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "toolNames": []
+        },
+        {
+          "model": "claude-opus-5-6",
+          "toolNames": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "toolNames": []
+        }
+      ],
+      "startNotice": [
+        "⚠ Code Mode (experimental) isn't available: it isn't offered yet through a gateway or proxy, or with Claude for",
+        "  Government. Starting with the ordinary tools."
+      ],
+      "statusTabRow": [
+        "Code Mode:                  off · it isn't offered yet through a gateway or proxy, or with Claude for Government"
+      ],
+      "debugLogLinesThatNameCodeMode": []
+    }
+  ]
+}

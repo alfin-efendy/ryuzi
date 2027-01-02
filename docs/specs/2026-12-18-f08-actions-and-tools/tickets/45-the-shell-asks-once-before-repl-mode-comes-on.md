@@ -2,9 +2,9 @@
 id: f08-actions-and-tools/45
 type: story
 title: "The shell asks once before REPL mode comes on, and shows what a script does"
-status: ready-for-agent
+status: cancelled
 blocked_by: [23]
-covers: [R53]
+covers: []
 areas: [tools/repl-shell]
 size: M
 risk: medium
@@ -19,9 +19,9 @@ pr: ""
 
 ## Outcome
 
-A person who sets `RYUZI_EXPERIMENTAL_CODE_MODE=1` and starts the shell is asked once whether to turn REPL mode on, and reads what it changes. In the mode, the transcript shows the script's calls, and a question about one of them stays open until it is answered. Demo path: set the variable, start `ryuzi`, answer Yes, start it again and see no question.
+Cancelled on 2027-01-02: the probe of 23 showed that 2.1.358 does not turn REPL mode on in the harness (tests/fixtures/authorization/repl-mode-probe-print.json), and [ADR 0107](../../../adr/0107-turn-on-repl-mode-without-the-refusals-that-name-the-vendor.md) builds nothing in that case. 23 holds R53. The number 45 stays with this file. The rest of this file is the text before the cancellation.
 
-This ticket is built only when the probe of 23 shows that the reference turns REPL mode on ([ADR 0107](../../../adr/0107-turn-on-repl-mode-without-the-refusals-that-name-the-vendor.md)). Otherwise 23 cancels it.
+A person who sets `RYUZI_EXPERIMENTAL_CODE_MODE=1` and starts the shell is asked once whether to turn REPL mode on, and reads what it changes. In the mode, the transcript shows the script's calls, and a question about one of them stays open until it is answered. Demo path: set the variable, start `ryuzi`, answer Yes, start it again and see no question.
 
 ## Why
 

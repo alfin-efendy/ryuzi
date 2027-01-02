@@ -1,0 +1,1848 @@
+{
+  "case": "handle-uri-print",
+  "family": "F13",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f09/driver/f13_06_cases.py",
+    "fixtureFile": "stock/cap-s1-f09/driver/f13_06_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "each run has a fresh root outside the account's home directory: HOME and USERPROFILE are <run>, the working folder is <run>\\ws, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile",
+    "PATH holds <run>\\stubs and nothing else, so no real terminal program, no System32 and no reg.exe can be found by name; ComSpec names a stand-in there or a file that does not exist",
+    "a stand-in is a small program of the recording, built for the Windows GUI subsystem; it writes its name, working folder, command line and arguments into <run>\\stubs and ends",
+    "<executable> is the comparator's own executable; its path holds no space, no semicolon and no quote",
+    "the rest of the environment is that of the other print fixtures: a dummy key, a loopback mock Provider, DISABLE_TELEMETRY=1 and nonessential traffic disabled; no URL scheme is registered and the registry is not touched by the recording"
+  ],
+  "summary": "--handle-uri <uri> handles the link before any Session: an unusable link writes 'Deep link error: <message>', a link followed by more arguments is rejected, and with no terminal that starts the run writes that it could not open one, all with status 1. With a terminal it starts the first of wt.exe, pwsh.exe, powershell.exe on PATH, else ComSpec, detached, in the link's folder, and exits 0 with no output and no request. Windows Terminal is given '-d .', not the folder.",
+  "coverage": {
+    "recorded": [
+      "the scheme, action, repo, prompt, cwd and /plugin errors, the order of the checks, the limits",
+      "extra arguments, a missing link, the = form",
+      "no terminal that can start, with ComSpec missing, a folder or a text file",
+      "the launch of each of the four programs through stand-ins, quoting, prompts, folders that are gone, repository lookup and last fetch"
+    ],
+    "notRecorded": [
+      "a cwd that resolves through a network link: no network link can be made here",
+      "a start that raises an error ('Deep link error' after a valid link): no way to cause it was found",
+      "an executable path that holds ';', a quote or a Unicode quote: the comparator runs from one path only",
+      "ComSpec unset: it would start the real Command Prompt",
+      "what a real terminal program does with the arguments, and whether its window shows"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder, also where a link holds it percent-encoded",
+    "the base64url values are replaced by <base64url of cwd> and <base64url of prompt>; started.decoded holds their decoded text",
+    "x{n} stands for the character x repeated n times",
+    "process ids and the stand-ins' startup details are left out: standard streams are the NUL device, there is no console, and STARTUPINFO asks for SW_SHOWDEFAULT (10)"
+  ],
+  "reference": {
+    "scheme": "claude-cli",
+    "product": "claude"
+  },
+  "cases": [
+    {
+      "name": "scheme-https",
+      "argv": [
+        "--handle-uri",
+        "https://open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid deep link: expected claude-cli:// scheme, got \"https://open?q=hi\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "scheme-none",
+      "argv": [
+        "--handle-uri",
+        "open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid deep link: expected claude-cli:// scheme, got \"open?q=hi\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "scheme-upper",
+      "argv": [
+        "--handle-uri",
+        "CLAUDE-CLI://open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid deep link: expected claude-cli:// scheme, got \"CLAUDE-CLI://open?q=hi\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "scheme-without-slashes",
+      "argv": [
+        "--handle-uri",
+        "claude-cli:open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "scheme-one-slash",
+      "argv": [
+        "--handle-uri",
+        "claude-cli:/open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Unknown deep link action: \"\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "url-unparsable",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://["
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid deep link URL: \"claude-cli://[\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "action-unknown",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://bogus?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Unknown deep link action: \"bogus\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "action-empty",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Unknown deep link action: \"\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "action-upper",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://Open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Unknown deep link action: \"Open\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "action-with-path",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open/extra?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "install-plugin-no-name",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://install-plugin"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid deep link: install-plugin requires a plugin parameter\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "install-plugin-bad-name",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://install-plugin?plugin=a%20b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid plugin in deep link: expected a plugin name of ASCII letters, digits, \".\", \"_\" and \"-\" (at most 100 characters)\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "repo-one-part",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=justname"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid repo in deep link: expected \"owner/repo\", got \"justname\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "repo-three-parts",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=a/b/c"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid repo in deep link: expected \"owner/repo\", got \"a/b/c\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "repo-empty",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo="
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-control-01",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a%01b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-control-nul",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a%00b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-control-7f",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a%7Fb"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-control-85",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a%C2%85b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-control-escape",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a%1Bb"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-5001",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a{5001}"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query exceeds 5000 characters (got 5001)\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-6000",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a{6000}"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link query exceeds 5000 characters (got 6000)\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-5000",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a{5000}"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-5000-with-spaces-around",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%20%20a{5000}%20%20"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "query-tab-and-newline",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=a%09b%0Ac"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-unc-backslash",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=%5C%5Cserver%5Cshare"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid cwd in deep link: UNC / network paths are not supported, got \"\\\\server\\share\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-unc-slash",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=%2F%2Fserver%2Fshare"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid cwd in deep link: UNC / network paths are not supported, got \"//server/share\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-relative",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=some%2Ffolder"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid cwd in deep link: must be an absolute path, got \"some/folder\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-drive-relative",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=C%3Afolder"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid cwd in deep link: must be an absolute path, got \"C:folder\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-parent-segment",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%5C..%5Cb"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid cwd in deep link: parent-directory segments are not supported, got \"<run>\\ws\\a\\..\\b\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-control",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%01b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link cwd contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-newline",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%0Ab"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link cwd contains disallowed control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-zero-width-space",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%E2%80%8Bb"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link cwd contains invisible or bidirectional control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-right-to-left-override",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%E2%80%AEb"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link cwd contains invisible or bidirectional control characters\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-over-4096",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=C%3A%5Ca{4094}"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Deep link cwd exceeds 4096 characters (got 4097)\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-4096",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=C%3A%5Ca{4093}"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-empty",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=&q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "cwd-before-repo",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=rel&repo=justname&q=a%01b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid cwd in deep link: must be an absolute path, got \"rel\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "repo-before-query",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=justname&q=a%01b"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: Invalid repo in deep link: expected \"owner/repo\", got \"justname\"\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-install-url",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fplugin%20install%20https%3A%2F%2Fexample.invalid%2Fx.git"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: A link can't fill in /plugin install with a git address. Type it yourself.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-i-owner-repo",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fplugins%20i%20owner%2Frepo"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: A link can't fill in /plugin install with a git address. Type it yourself.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-marketplace-install-colon",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fmarketplace%20install%20git%40host%3Arepo"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: A link can't fill in /plugin install with a git address. Type it yourself.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-upper-case",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2FPLUGIN%20INSTALL%20Owner%2FRepo"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: A link can't fill in /plugin install with a git address. Type it yourself.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-in-the-middle",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=please%20run%20%2Fplugin%20install%20owner%2Frepo%20now"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: A link can't fill in /plugin install with a git address. Type it yourself.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-newline-between",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fplugin%0Ainstall%0Aowner%2Frepo"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Deep link error: A link can't fill in /plugin install with a git address. Type it yourself.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-install-name-only",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fplugin%20install%20name"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-install-option",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fplugin%20install%20--x%3Da%2Fb"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "plugin-add",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=%2Fplugin%20add%20owner%2Frepo"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "extra-argument-after",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=hi",
+        "--debug"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "claude: rejected deep-link invocation — unexpected arguments after the URI.\nThe OS protocol handler passes exactly `--handle-uri <uri>`; extra arguments indicate argument injection via the URL. If invoking --handle-uri manually, place other flags before it.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "extra-positional-after",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=hi",
+        "more"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "claude: rejected deep-link invocation — unexpected arguments after the URI.\nThe OS protocol handler passes exactly `--handle-uri <uri>`; extra arguments indicate argument injection via the URL. If invoking --handle-uri manually, place other flags before it.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "extra-after-bad-link",
+      "argv": [
+        "--handle-uri",
+        "nonsense",
+        "-p"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "claude: rejected deep-link invocation — unexpected arguments after the URI.\nThe OS protocol handler passes exactly `--handle-uri <uri>`; extra arguments indicate argument injection via the URL. If invoking --handle-uri manually, place other flags before it.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "option-before",
+      "argv": [
+        "--debug",
+        "--handle-uri",
+        "claude-cli://open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "unknown-option-before",
+      "argv": [
+        "--no-such-option",
+        "--handle-uri",
+        "claude-cli://open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "no-link",
+      "argv": [
+        "--handle-uri"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "error: unknown option '--handle-uri'\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "empty-link",
+      "argv": [
+        "--handle-uri",
+        ""
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "error: unknown option '--handle-uri'\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "equals-form",
+      "argv": [
+        "--handle-uri=claude-cli://open?q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "error: unknown option '--handle-uri=claude-cli://open?q=hi'\n",
+      "providerRequests": 0,
+      "started": null
+    },
+    {
+      "name": "no-terminal",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null,
+      "profileAfter": [
+        ".claude.json"
+      ]
+    },
+    {
+      "name": "no-terminal-folder-gone",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cgone&q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null,
+      "profileAfter": [
+        ".claude.json"
+      ]
+    },
+    {
+      "name": "comspec-is-folder",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\comspec-dir",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null,
+      "profileAfter": [
+        ".claude.json"
+      ]
+    },
+    {
+      "name": "comspec-is-text-file",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\comspec.exe",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Couldn't open a terminal. Make sure a supported terminal app is installed.\n",
+      "providerRequests": 0,
+      "started": null,
+      "profileAfter": [
+        ".claude.json"
+      ]
+    },
+    {
+      "name": "launch-wt",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "say hello"
+        }
+      },
+      "profileAfter": [
+        ".claude.json"
+      ]
+    },
+    {
+      "name": "launch-pwsh",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "pwsh.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-NoExit",
+          "-Command",
+          "& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-NoExit -Command \"& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-powershell",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "powershell.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-NoExit",
+          "-Command",
+          "& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-NoExit -Command \"& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-cmd",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=say%20hello"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "comspec.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "commandLineAfterProgram": "/d /v:off /s /k \"\"<executable>\" \"--deep-link-origin\" \"--deep-link-cwd-b64=<base64url of cwd>\" \"--prefill-b64=<base64url of prompt>\"\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-wt-semicolon",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%3Bb%20c&q=one%3B%20two"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\a;b c",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\a;b c",
+          "prompt": "one; two"
+        }
+      }
+    },
+    {
+      "name": "launch-pwsh-semicolon",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Ca%3Bb%20c&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "pwsh.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "pwsh.exe",
+        "workingFolder": "<run>\\ws\\a;b c",
+        "arguments": [
+          "-NoExit",
+          "-Command",
+          "& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-NoExit -Command \"& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\a;b c",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-pwsh-quotes",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cit%27s%20%26%20%25x%25&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "pwsh.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "pwsh.exe",
+        "workingFolder": "<run>\\ws\\it's & %x%",
+        "arguments": [
+          "-NoExit",
+          "-Command",
+          "& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-NoExit -Command \"& '<executable>' --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\it's & %x%",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-cmd-quotes",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cit%27s%20%26%20%25x%25&q=say%20hello"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "comspec.exe",
+        "workingFolder": "<run>\\ws\\it's & %x%",
+        "commandLineAfterProgram": "/d /v:off /s /k \"\"<executable>\" \"--deep-link-origin\" \"--deep-link-cwd-b64=<base64url of cwd>\" \"--prefill-b64=<base64url of prompt>\"\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\it's & %x%",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-cmd-trailing-backslash",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj%5C&q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "comspec.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "commandLineAfterProgram": "/d /v:off /s /k \"\"<executable>\" \"--deep-link-origin\" \"--deep-link-cwd-b64=<base64url of cwd>\" \"--prefill-b64=<base64url of prompt>\"\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj\\",
+          "prompt": "hi"
+        }
+      }
+    },
+    {
+      "name": "launch-unicode-prompt",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=h%C3%A9llo%20%22q%22%20%25x%25%20%E6%97%A5%E6%9C%AC%20%26%20%7C%20%3E%20%3C"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "héllo \"q\" %x% 日本 & | > <"
+        }
+      }
+    },
+    {
+      "name": "launch-prompt-crlf",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=%20%20one%0D%0Atwo%0Dthree%09four%20%20"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "one\ntwo\nthree\tfour"
+        }
+      }
+    },
+    {
+      "name": "launch-prompt-hidden-characters",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=a%E2%80%8Bb%E2%80%AEc%F3%A0%81%81d"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "abcd"
+        }
+      }
+    },
+    {
+      "name": "launch-prompt-blank",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&q=%20%20%20"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj"
+        }
+      }
+    },
+    {
+      "name": "launch-no-prompt",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj"
+        }
+      }
+    },
+    {
+      "name": "launch-no-cwd",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "launch-bare-open",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd>",
+        "decoded": {
+          "cwd": "<run>"
+        }
+      }
+    },
+    {
+      "name": "launch-unknown-parameter",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?zz=1&q=hi"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>",
+          "prompt": "hi"
+        }
+      }
+    },
+    {
+      "name": "launch-two-prompts",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?q=first&q=second"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>",
+          "prompt": "first"
+        }
+      }
+    },
+    {
+      "name": "launch-folder-gone",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cgone&q=hi"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\gone",
+          "prompt": "hi"
+        }
+      }
+    },
+    {
+      "name": "launch-folder-gone-cmd",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cgone&q=hi"
+      ],
+      "standInsOnPath": [],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "comspec.exe",
+        "workingFolder": "<run>\\ws",
+        "commandLineAfterProgram": "/d /v:off /s /k \"\"<executable>\" \"--deep-link-origin\" \"--deep-link-cwd-b64=<base64url of cwd>\" \"--prefill-b64=<base64url of prompt>\"\"",
+        "decoded": {
+          "cwd": "<run>\\ws\\gone",
+          "prompt": "hi"
+        }
+      }
+    },
+    {
+      "name": "launch-folder-forward-slashes",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run, forward slashes>%2Fws%2Fproj&q=hi"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\no-such\\cmd.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run, forward slashes>/ws/proj",
+          "prompt": "hi"
+        }
+      }
+    },
+    {
+      "name": "launch-install-plugin",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://install-plugin?plugin=demo"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>",
+          "prompt": "/plugin install demo --marketplace anthropics/claude-plugins-official"
+        }
+      }
+    },
+    {
+      "name": "repo-clone",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=Owner%2FName&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\clone",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-repo=Owner/Name",
+          "--deep-link-last-fetch=1700000500221",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-repo=Owner/Name --deep-link-last-fetch=1700000500221 --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\clone",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "repo-clone-no-fetch",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=Owner%2FName&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\clone",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-repo=Owner/Name",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-repo=Owner/Name --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\clone",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "repo-folder-without-git",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=Owner%2FName&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\clone",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-repo=Owner/Name",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-repo=Owner/Name --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\clone",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "repo-worktree-own-newer",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=Owner%2FName&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\clone",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-repo=Owner/Name",
+          "--deep-link-last-fetch=1700000500221",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-repo=Owner/Name --deep-link-last-fetch=1700000500221 --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\clone",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "repo-worktree-common-newer",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=Owner%2FName&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\clone",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-repo=Owner/Name",
+          "--deep-link-last-fetch=1700000500221",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-repo=Owner/Name --deep-link-last-fetch=1700000500221 --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\clone",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "repo-unknown",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?repo=Other%2FRepo&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>",
+          "prompt": "say hello"
+        }
+      }
+    },
+    {
+      "name": "repo-and-cwd",
+      "argv": [
+        "--handle-uri",
+        "claude-cli://open?cwd=<run>%5Cws%5Cproj&repo=Owner%2FName&q=say%20hello"
+      ],
+      "standInsOnPath": [
+        "powershell.exe",
+        "pwsh.exe",
+        "wt.exe"
+      ],
+      "comSpec": "<run>\\stubs\\comspec.exe",
+      "exitCode": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "",
+      "providerRequests": 0,
+      "started": {
+        "program": "wt.exe",
+        "workingFolder": "<run>\\ws\\proj",
+        "arguments": [
+          "-d",
+          ".",
+          "--",
+          "<executable>",
+          "--deep-link-origin",
+          "--deep-link-cwd-b64=<base64url of cwd>",
+          "--prefill-b64=<base64url of prompt>"
+        ],
+        "commandLineAfterProgram": "-d . -- <executable> --deep-link-origin --deep-link-cwd-b64=<base64url of cwd> --prefill-b64=<base64url of prompt>",
+        "decoded": {
+          "cwd": "<run>\\ws\\proj",
+          "prompt": "say hello"
+        }
+      }
+    }
+  ]
+}

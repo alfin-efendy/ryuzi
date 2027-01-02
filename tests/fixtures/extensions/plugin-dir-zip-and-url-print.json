@@ -1,0 +1,3597 @@
+{
+  "case": "plugin-dir-zip-and-url-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr are pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-plugins/driver/f10_26_cases.py",
+    "fixtureFile": "stock/cap-s1-plugins/driver/f10_26_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline through the probe harness. HOME and USERPROFILE are <run>, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, APPDATA, LOCALAPPDATA and TEMP are under <run>. Each case has a fresh run folder; its launches share it and start in <run>\\ws, which is trusted.",
+    "DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1. Both proxy variables point at 127.0.0.1:9, where nothing listens, and NO_PROXY names the loopback. The model is a scripted mock on a loopback port.",
+    "Every launch of every case used here ended with no process left and no connection to a host other than the loopback.",
+    "Each launch is -p \"Reply with one line.\" with the flags shown; mode stream-json adds --output-format stream-json --verbose. Cases from f10_26b_cases.py and f10_26c_cases.py share the driver of f10_26_cases.py."
+  ],
+  "summary": [
+    "A URL with user and password sends them as Basic authorization, and the error names the URL without them and without the query (url-http-errors).",
+    "A --plugin-dir value that ends in .zip, in any letter case, is unpacked into <run>\\temp\\claude-plugin-session-<hex16>\\inline-<n>-<stem>, loaded as <stem>@inline or by its manifest name, and the folder is gone when the run ends (zip-layouts).",
+    "A zip with one top folder is read from that folder. A zip with two top folders loads as one empty plugin named like the file (zip-layouts).",
+    "A zip that is not a zip, and a zip with a ../ entry, are plugin errors. A file with another ending is taken as a folder and loads as an empty plugin (zip-refusals).",
+    "A folder that holds plugin folders loads each child that has a manifest, in name order, one level deep. Children without a manifest, hidden children, zips and deeper folders are skipped without an error. An invalid manifest is a plugin error (folders).",
+    "A folder with its own manifest or component folders is one plugin and its children are not read (folders, one-folder-kinds).",
+    "Two plugins with one name are both listed and both give their commands (same-name, dup-names).",
+    "--plugin-dir-no-mcp loads the plugin without .mcp.json and without the manifest's mcpServers, and says nothing about a broken .mcp.json (no-mcp, no-mcp-manifest).",
+    "CLAUDE_CODE_PLUGIN_DIRS is split at ';' on Windows. Spaces around an entry and empty entries are dropped. A relative entry is ignored without an error. ~/ is expanded, which --plugin-dir does not do (env-*).",
+    "The order is --plugin-dir, then CLAUDE_CODE_PLUGIN_DIRS, then --plugin-dir-no-mcp, then --plugin-url (env-dup, url-order).",
+    "--plugin-url takes several URLs in one value, split at white space. It fetches with GET and no product header, follows redirects, and keeps nothing after the run. A file: URL is read (url-good, url-not-full).",
+    "Every failure is an entry of plugin_errors, the run goes on and exits 0. Text output and stderr say nothing (zip-refusals, url-http-errors, url-bad-files)."
+  ],
+  "coverage": {
+    "recorded": "F10 f10-extensions-and-hooks R46 and R47: --plugin-dir with a zip, a plugin folder and a folder of plugins, --plugin-dir-no-mcp, CLAUDE_CODE_PLUGIN_DIRS, --plugin-url and its refusals.",
+    "notRecorded": [
+      "An https URL and a proxy: only loopback http was served.",
+      "An s3: URL, which the refusal names: it needs a real service.",
+      "The 256 MiB limit on a body without a Content-Length header, and the fetch's time limit.",
+      "The interactive shell's view of these errors.",
+      "Another platform: the separator of CLAUDE_CODE_PLUGIN_DIRS was recorded on Windows only."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder, in every spelling. <run>\\ws is the working folder and <run>\\profile the profile.",
+    "<port> is a loopback port that the run picked; port 9 has no listener. <hex16> is random for each run.",
+    "<isoTime> is a time the run wrote.",
+    "init keeps the plugins that are not built in, the commands and agents with a plugin prefix, and each tool server's name and state."
+  ],
+  "seeds": {
+    "files": {
+      "ws/allbroken/broken/.claude-plugin/plugin.json": "{nope",
+      "ws/emptyfolder/": null,
+      "ws/many/.hidden/.claude-plugin/plugin.json": "{\n  \"name\": \"hidden\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/many/.hidden/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/many/.hidden/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/many/.hidden/commands/hello.md": "Say hello from hidden.\n",
+      "ws/many/.hidden/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/many/alpha/.claude-plugin/plugin.json": "{\n  \"name\": \"alpha\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/many/alpha/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/many/alpha/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/many/alpha/commands/hello.md": "Say hello from alpha.\n",
+      "ws/many/alpha/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/many/bare-commands/commands/hi.md": "Hi.\n",
+      "ws/many/beta/.claude-plugin/plugin.json": "{\n  \"name\": \"beta\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/many/beta/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/many/beta/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/many/beta/commands/hello.md": "Say hello from beta.\n",
+      "ws/many/beta/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/many/broken/.claude-plugin/plugin.json": "{nope",
+      "ws/many/broken/commands/hello.md": "Hi.\n",
+      "ws/many/deeper/inner/.claude-plugin/plugin.json": "{\n  \"name\": \"deeper-inner\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/many/deeper/inner/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/many/deeper/inner/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/many/deeper/inner/commands/hello.md": "Say hello from deeper-inner.\n",
+      "ws/many/deeper/inner/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/many/empty/": null,
+      "ws/many/just-files/readme.txt": "x\n",
+      "ws/many/loose.txt": "x\n",
+      "ws/many/no-name/.claude-plugin/plugin.json": "{\"version\": \"1.0.0\"}\n",
+      "ws/many/packed.zip": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"packed\",\n  \"version\": \"1.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from packed.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/mixed/child/.claude-plugin/plugin.json": "{\n  \"name\": \"mixed-child\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/mixed/child/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/mixed/child/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/mixed/child/commands/hello.md": "Say hello from mixed-child.\n",
+      "ws/mixed/child/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/mixed/commands/top.md": "Top.\n",
+      "ws/onlybare/x/commands/hi.md": "Hi.\n",
+      "ws/onlybare/y/commands/ho.md": "Ho.\n",
+      "ws/self/.claude-plugin/plugin.json": "{\n  \"name\": \"self\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/self/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/self/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/self/child/.claude-plugin/plugin.json": "{\n  \"name\": \"child\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/self/child/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/self/child/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/self/child/commands/hello.md": "Say hello from child.\n",
+      "ws/self/child/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/self/commands/hello.md": "Say hello from self.\n",
+      "ws/self/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/single/.claude-plugin/plugin.json": "{\n  \"name\": \"single\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/single/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/single/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/single/commands/hello.md": "Say hello from single.\n",
+      "ws/single/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/twin-folder/.claude-plugin/plugin.json": "{\n  \"name\": \"twin\",\n  \"version\": \"2.0.0\"\n}\n",
+      "ws/twin-folder/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/twin-folder/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/twin-folder/commands/hello.md": "Say hello from twin.\n",
+      "ws/twin-folder/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/twin.zip": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"twin\",\n  \"version\": \"3.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from twin.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/z/UPPER.ZIP": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"zupper\",\n  \"version\": \"1.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from zupper.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/z/bad-manifest.zip": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{nope",
+          "commands/hello.md": "Hi.\n"
+        }
+      },
+      "ws/z/empty.zip": {
+        "zip": {}
+      },
+      "ws/z/no-manifest.zip": {
+        "zip": {
+          "commands/hello.md": "Hi.\n"
+        }
+      },
+      "ws/z/not-a-zip.zip": "this is not a zip\n",
+      "ws/z/nothing.zip": {
+        "zip": {
+          "readme.txt": "x\n"
+        }
+      },
+      "ws/z/root-zip.bin": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"zbin\",\n  \"version\": \"1.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from zbin.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/z/root.zip": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"zroot\",\n  \"version\": \"1.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from zroot.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/z/traversal.zip": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"ztraversal\",\n  \"version\": \"1.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from ztraversal.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+          "../escaped.txt": "x\n"
+        }
+      },
+      "ws/z/two-plugins.zip": {
+        "zip": {
+          "a/.claude-plugin/plugin.json": "{\n  \"name\": \"ztwo-a\",\n  \"version\": \"1.0.0\"\n}\n",
+          "a/commands/hello.md": "Say hello from ztwo-a.\n",
+          "a/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "a/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "a/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+          "b/.claude-plugin/plugin.json": "{\n  \"name\": \"ztwo-b\",\n  \"version\": \"1.0.0\"\n}\n",
+          "b/commands/hello.md": "Say hello from ztwo-b.\n",
+          "b/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "b/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "b/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/z/wrapped.zip": {
+        "zip": {
+          "some-folder/.claude-plugin/plugin.json": "{\n  \"name\": \"zwrapped\",\n  \"version\": \"1.0.0\"\n}\n",
+          "some-folder/commands/hello.md": "Say hello from zwrapped.\n",
+          "some-folder/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "some-folder/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "some-folder/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n"
+        }
+      },
+      "ws/dot-empty/.claude-plugin/readme.txt": "x\n",
+      "ws/dot-empty/commands/a.md": "A.\n",
+      "ws/market-folder/.claude-plugin/marketplace.json": "{\"name\":\"m\",\"owner\":{\"name\":\"P\"},\"plugins\":[]}\n",
+      "ws/n-folder/.claude-plugin/plugin.json": "{\n  \"name\": \"same\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/n-folder/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/n-folder/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/n-folder/commands/from-folder.md": "F.\n",
+      "ws/n-folder/commands/hello.md": "Say hello from same.\n",
+      "ws/n-folder/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/n-other/.claude-plugin/plugin.json": "{\n  \"name\": \"same\",\n  \"version\": \"3.0.0\"\n}\n",
+      "ws/n-other/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/n-other/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/n-other/commands/from-other.md": "O.\n",
+      "ws/n-other/commands/hello.md": "Say hello from same.\n",
+      "ws/n-other/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/n.zip": {
+        "zip": {
+          ".claude-plugin/plugin.json": "{\n  \"name\": \"same\",\n  \"version\": \"2.0.0\"\n}\n",
+          "commands/hello.md": "Say hello from same.\n",
+          ".mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+          "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+          "agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+          "commands/from-zip.md": "Z.\n"
+        }
+      },
+      "ws/only-skills/skills/s/SKILL.md": "---\nname: s\ndescription: S.\n---\nS.\n",
+      "ws/root-skill/SKILL.md": "---\nname: rs\ndescription: R.\n---\nR.\n",
+      "ws/badmcp/.claude-plugin/plugin.json": "{\n  \"name\": \"badmcp\",\n  \"version\": \"1.0.0\"\n}\n",
+      "ws/badmcp/.mcp.json": "{nope",
+      "ws/badmcp/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/badmcp/commands/hello.md": "Say hello from badmcp.\n",
+      "ws/badmcp/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/man-inline/.claude-plugin/plugin.json": "{\n  \"name\": \"maninline\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": {\n    \"probe-two\": {\n      \"type\": \"http\",\n      \"url\": \"http://127.0.0.1:9/two\"\n    }\n  }\n}\n",
+      "ws/man-inline/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/man-inline/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/man-inline/commands/hello.md": "Say hello from maninline.\n",
+      "ws/man-inline/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n",
+      "ws/man-path/.claude-plugin/plugin.json": "{\n  \"name\": \"manpath\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./servers.json\"\n}\n",
+      "ws/man-path/.mcp.json": "{\"mcpServers\": {\"probe-srv\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/mcp\"}}}\n",
+      "ws/man-path/agents/helper.md": "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
+      "ws/man-path/commands/hello.md": "Say hello from manpath.\n",
+      "ws/man-path/servers.json": "{\"mcpServers\": {\"probe-two\": {\"type\": \"http\", \"url\": \"http://127.0.0.1:9/two\"}}}",
+      "ws/man-path/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets.\n---\nGreet.\n"
+    },
+    "outsideWorkingFolder": "<run>\\outside\\out.zip holds the plugin zoutside, built like the others.",
+    "urlRoutes": {
+      "/ok.zip": "200, application/zip, plugin urlplug",
+      "/wrapped.zip": "200, plugin urlwrapped under one folder w/",
+      "/download": "200, Content-Type text/html, plugin urlnoext",
+      "/two.zip": "200, plugin urltwo",
+      "/twin.zip": "200, plugin twin 4.0.0",
+      "/same.zip": "200, plugin same with commands/from-url.md",
+      "/500.zip": "500",
+      "/403.zip": "403",
+      "/204.zip": "204",
+      "/missing.zip": "404 (no route)",
+      "/notzip.zip": "200, text",
+      "/empty.zip": "200, no body",
+      "/badmanifest.zip": "200, a zip whose plugin.json is not JSON",
+      "/moved.zip": "302 to /ok.zip",
+      "/loop.zip": "302 to itself",
+      "/huge.zip": "200 with Content-Length 9999999999",
+      "/flaky.zip": "200 plugin flaky on the first request, 500 afterwards"
+    }
+  },
+  "cases": [
+    {
+      "name": "zip-layouts",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/root.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zroot@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-root"
+              }
+            ],
+            "slash_commands": [
+              "zroot:hello",
+              "zroot:greet"
+            ],
+            "agents": [
+              "zroot:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zroot:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/wrapped.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zwrapped@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-wrapped\\some-folder"
+              }
+            ],
+            "slash_commands": [
+              "zwrapped:hello",
+              "zwrapped:greet"
+            ],
+            "agents": [
+              "zwrapped:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zwrapped:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/UPPER.ZIP"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zupper@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-UPPER"
+              }
+            ],
+            "slash_commands": [
+              "zupper:hello",
+              "zupper:greet"
+            ],
+            "agents": [
+              "zupper:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zupper:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/two-plugins.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "two-plugins@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-two-plugins"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/no-manifest.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "no-manifest@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-no-manifest"
+              }
+            ],
+            "slash_commands": [
+              "no-manifest:hello"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/nothing.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "nothing@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-nothing"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/empty.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "empty@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-empty"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/bad-manifest.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin bad-manifest has a corrupt manifest file at <run>\\temp\\claude-plugin-session-<hex16>\\inline-0-bad-manifest\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'",
+                "path": "<run>\\ws\\z\\bad-manifest.zip"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "zip-refusals",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/not-a-zip.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: invalid zip data: ERR_ZIP_INVALID_ARCHIVE",
+                "path": "<run>\\ws\\z\\not-a-zip.zip"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/missing.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "path-not-found",
+                "message": "Path not found: <run>\\ws\\z\\missing.zip",
+                "path": "<run>\\ws\\z\\missing.zip"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/root-zip.bin"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "root-zip.bin@inline",
+                "path": "<run>\\ws\\z\\root-zip.bin"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/traversal.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Unsafe file path detected: \"../escaped.txt\". Path traversal or absolute paths are not allowed.",
+                "path": "<run>\\ws\\z\\traversal.zip"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "<run>/outside/out.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zoutside@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-out"
+              }
+            ],
+            "slash_commands": [
+              "zoutside:hello",
+              "zoutside:greet"
+            ],
+            "agents": [
+              "zoutside:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zoutside:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/not-a-zip.zip",
+            "--plugin-dir",
+            "z/root.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zroot@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-root"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: invalid zip data: ERR_ZIP_INVALID_ARCHIVE",
+                "path": "<run>\\ws\\z\\not-a-zip.zip"
+              }
+            ],
+            "slash_commands": [
+              "zroot:hello",
+              "zroot:greet"
+            ],
+            "agents": [
+              "zroot:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zroot:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/not-a-zip.zip"
+          ],
+          "mode": "text",
+          "exitCode": 0,
+          "stderr": "",
+          "stdout": "ok\n"
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "z/not-a-zip.zip",
+            "json"
+          ],
+          "mode": "text",
+          "exitCode": 0,
+          "stderr": "",
+          "stdout": "{\"duration_api_ms\":18,\"stop_reason\":\"end_turn\",\"session_id\":\"1fea3e23-8a3c-4067-a986-6e19b40d0cb4\",\"total_cost_usd\":0.00014800000000000002,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"server_tool_use\":{\"web_search_requests\":0,\"web_fetch_requests\":0},\"service_tier\":\"standard\",\"cache_creation\":{\"ephemeral_1h_input_tokens\":0,\"ephemeral_5m_input_tokens\":0},\"inference_geo\":\"\",\"iterations\":[],\"speed\":\"standard\",\"fallback_credit\":null},\"modelUsage\":{\"claude-opus-5-6\":{\"inputTokens\":12,\"outputTokens\":5,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"webSearchRequests\":0,\"costUSD\":0.00014800000000000002,\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"thinkingTokens\":0,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":0,\"canonicalModel\":\"claude-opus-5-6\",\"provider\":\"firstParty\",\"costBasis\":\"list\"}},\"permission_denials\":[],\"terminal_reason\":\"completed\",\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"sdk_opt_in_required\",\"subagent_stats\":{\"spawned\":0,\"requested\":{\"background\":0,\"foreground\":0,\"unset\":0},\"started_in_background\":0,\"max_depth\":0,\"spawned_by_subagents\":0,\"completed\":0,\"failed\":0,\"killed\":{\"parent\":0,\"user\":0,\"system\":0},\"refused\":{\"depth_limit\":0,\"concurrency_limit\":0,\"budget\":0},\"by_type\":{}},\"safety_stops\":0,\"is_error\":false,\"num_turns\":1,\"subtype\":\"success\",\"api_error_status\":null,\"result\":\"ok\",\"ttft_ms\":63,\"type\":\"result\",\"duration_ms\":66,\"uuid\":\"b9111e55-10f7-4f37-bc0d-0bc647b36580\",\"ttft_stream_ms\":62,\"time_to_request_ms\":50,\"first_content_frame_ms\":62,\"queued_turn_count\":0,\"result_index\":0}\n"
+        }
+      ]
+    },
+    {
+      "name": "folders",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "many"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[2]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin broken has a corrupt manifest file at <run>\\ws\\many\\broken\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'",
+                "path": "<run>\\ws\\many\\broken"
+              },
+              {
+                "plugin": "inline[3]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin no-name has an invalid manifest file at <run>\\ws\\many\\no-name\\.claude-plugin\\plugin.json. Validation errors: name: Invalid input: expected string, received undefined",
+                "path": "<run>\\ws\\many\\no-name"
+              }
+            ],
+            "slash_commands": [
+              "alpha:hello",
+              "beta:hello",
+              "alpha:greet",
+              "beta:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:alpha:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "self"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "self@inline",
+                "path": "<run>\\ws\\self"
+              }
+            ],
+            "slash_commands": [
+              "self:hello",
+              "self:greet"
+            ],
+            "agents": [
+              "self:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:self:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "mixed"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "mixed@inline",
+                "path": "<run>\\ws\\mixed"
+              }
+            ],
+            "slash_commands": [
+              "mixed:top"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "onlybare"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "emptyfolder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "allbroken"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin broken has a corrupt manifest file at <run>\\ws\\allbroken\\broken\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'",
+                "path": "<run>\\ws\\allbroken\\broken"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "single"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/just-files"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        }
+      ]
+    },
+    {
+      "name": "one-folder-kinds",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/bare-commands"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "bare-commands@inline",
+                "path": "<run>\\ws\\many\\bare-commands"
+              }
+            ],
+            "slash_commands": [
+              "bare-commands:hi"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "only-skills"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "only-skills@inline",
+                "path": "<run>\\ws\\only-skills"
+              }
+            ],
+            "slash_commands": [
+              "only-skills:s"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "dot-empty"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "dot-empty@inline",
+                "path": "<run>\\ws\\dot-empty"
+              }
+            ],
+            "slash_commands": [
+              "dot-empty:a"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "market-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "root-skill"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "root-skill@inline",
+                "path": "<run>\\ws\\root-skill"
+              }
+            ],
+            "slash_commands": [
+              "root-skill:rs"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/packed.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "packed@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-packed"
+              }
+            ],
+            "slash_commands": [
+              "packed:hello",
+              "packed:greet"
+            ],
+            "agents": [
+              "packed:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:packed:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/.hidden"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "hidden@inline",
+                "path": "<run>\\ws\\many\\.hidden"
+              }
+            ],
+            "slash_commands": [
+              "hidden:hello",
+              "hidden:greet"
+            ],
+            "agents": [
+              "hidden:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:hidden:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/empty"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        }
+      ]
+    },
+    {
+      "name": "same-name",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "twin-folder",
+            "--plugin-dir",
+            "twin.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "twin@inline",
+                "path": "<run>\\ws\\twin-folder"
+              },
+              {
+                "source": "twin@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-twin"
+              }
+            ],
+            "slash_commands": [
+              "twin:hello",
+              "twin:greet"
+            ],
+            "agents": [
+              "twin:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:twin:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "twin.zip",
+            "--plugin-dir",
+            "twin-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "twin@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-twin"
+              },
+              {
+                "source": "twin@inline",
+                "path": "<run>\\ws\\twin-folder"
+              }
+            ],
+            "slash_commands": [
+              "twin:hello",
+              "twin:greet"
+            ],
+            "agents": [
+              "twin:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:twin:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "single",
+            "--plugin-dir",
+            "single"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many",
+            "--plugin-dir",
+            "many/alpha"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              },
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[2]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin broken has a corrupt manifest file at <run>\\ws\\many\\broken\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'",
+                "path": "<run>\\ws\\many\\broken"
+              },
+              {
+                "plugin": "inline[3]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin no-name has an invalid manifest file at <run>\\ws\\many\\no-name\\.claude-plugin\\plugin.json. Validation errors: name: Invalid input: expected string, received undefined",
+                "path": "<run>\\ws\\many\\no-name"
+              }
+            ],
+            "slash_commands": [
+              "alpha:hello",
+              "beta:hello",
+              "alpha:greet",
+              "beta:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:alpha:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dup-names",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "n-folder",
+            "--plugin-dir",
+            "n.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-n"
+              }
+            ],
+            "slash_commands": [
+              "same:from-folder",
+              "same:hello",
+              "same:from-zip",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "n.zip",
+            "--plugin-dir",
+            "n-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-n"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              }
+            ],
+            "slash_commands": [
+              "same:from-zip",
+              "same:hello",
+              "same:from-folder",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "n-folder",
+            "--plugin-dir",
+            "n-other"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-other"
+              }
+            ],
+            "slash_commands": [
+              "same:from-folder",
+              "same:hello",
+              "same:from-other",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "n-folder",
+            "--plugin-dir",
+            "n.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-n"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              }
+            ],
+            "slash_commands": [
+              "same:from-zip",
+              "same:hello",
+              "same:from-folder",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "n.zip",
+            "--plugin-dir",
+            "n-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-n"
+              }
+            ],
+            "slash_commands": [
+              "same:from-folder",
+              "same:hello",
+              "same:from-zip",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dup-url",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/same.zip",
+            "--plugin-dir",
+            "n-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-same"
+              }
+            ],
+            "slash_commands": [
+              "same:from-folder",
+              "same:hello",
+              "same:from-url",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /same.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/same.zip",
+            "--plugin-dir-no-mcp",
+            "n-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-same"
+              }
+            ],
+            "slash_commands": [
+              "same:from-folder",
+              "same:hello",
+              "same:from-url",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /same.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/same.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-same"
+              }
+            ],
+            "slash_commands": [
+              "same:from-url",
+              "same:hello",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /same.zip"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no-mcp",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "single"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "z/root.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zroot@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-root"
+              }
+            ],
+            "slash_commands": [
+              "zroot:hello",
+              "zroot:greet"
+            ],
+            "agents": [
+              "zroot:helper"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "many"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[2]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin broken has a corrupt manifest file at <run>\\ws\\many\\broken\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'",
+                "path": "<run>\\ws\\many\\broken"
+              },
+              {
+                "plugin": "inline[3]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin no-name has an invalid manifest file at <run>\\ws\\many\\no-name\\.claude-plugin\\plugin.json. Validation errors: name: Invalid input: expected string, received undefined",
+                "path": "<run>\\ws\\many\\no-name"
+              }
+            ],
+            "slash_commands": [
+              "alpha:hello",
+              "beta:hello",
+              "alpha:greet",
+              "beta:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "single",
+            "--plugin-dir-no-mcp",
+            "single"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              },
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "single",
+            "--plugin-dir",
+            "single"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              },
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/beta",
+            "--plugin-dir-no-mcp",
+            "many/alpha"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              },
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              }
+            ],
+            "slash_commands": [
+              "beta:hello",
+              "alpha:hello",
+              "beta:greet",
+              "alpha:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:beta:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "many/beta",
+            "--plugin-dir",
+            "many/alpha"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              }
+            ],
+            "slash_commands": [
+              "alpha:hello",
+              "beta:hello",
+              "alpha:greet",
+              "beta:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:alpha:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "missing"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "path-not-found",
+                "message": "Path not found: <run>\\ws\\missing",
+                "path": "<run>\\ws\\missing"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "no-mcp-manifest",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "man-inline"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "maninline@inline",
+                "path": "<run>\\ws\\man-inline"
+              }
+            ],
+            "slash_commands": [
+              "maninline:hello",
+              "maninline:greet"
+            ],
+            "agents": [
+              "maninline:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:maninline:probe-srv",
+                "failed"
+              ],
+              [
+                "plugin:maninline:probe-two",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "man-inline"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "maninline@inline",
+                "path": "<run>\\ws\\man-inline"
+              }
+            ],
+            "slash_commands": [
+              "maninline:hello",
+              "maninline:greet"
+            ],
+            "agents": [
+              "maninline:helper"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "man-path"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "manpath@inline",
+                "path": "<run>\\ws\\man-path"
+              }
+            ],
+            "slash_commands": [
+              "manpath:hello",
+              "manpath:greet"
+            ],
+            "agents": [
+              "manpath:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:manpath:probe-srv",
+                "failed"
+              ],
+              [
+                "plugin:manpath:probe-two",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "man-path"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "manpath@inline",
+                "path": "<run>\\ws\\man-path"
+              }
+            ],
+            "slash_commands": [
+              "manpath:hello",
+              "manpath:greet"
+            ],
+            "agents": [
+              "manpath:helper"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "badmcp"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "badmcp@inline",
+                "path": "<run>\\ws\\badmcp"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "badmcp@inline",
+                "type": "component-load-failed",
+                "message": "mcp-servers load failed from <run>\\ws\\badmcp\\.mcp.json: The file isn’t a valid MCP servers file, so none of its servers loaded. The plugin’s author can see why with: claude plugin validate <plugin folder>"
+              }
+            ],
+            "slash_commands": [
+              "badmcp:hello",
+              "badmcp:greet"
+            ],
+            "agents": [
+              "badmcp:helper"
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "badmcp"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "badmcp@inline",
+                "path": "<run>\\ws\\badmcp"
+              }
+            ],
+            "slash_commands": [
+              "badmcp:hello",
+              "badmcp:greet"
+            ],
+            "agents": [
+              "badmcp:helper"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-semicolon",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>\\ws\\single;<run>\\ws\\many\\alpha"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              },
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "alpha:hello",
+              "single:greet",
+              "alpha:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/beta"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              },
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              },
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              }
+            ],
+            "slash_commands": [
+              "beta:hello",
+              "single:hello",
+              "alpha:hello",
+              "beta:greet",
+              "single:greet",
+              "alpha:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper",
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:beta:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-colon-abs",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>\\ws\\single:<run>\\ws\\many\\alpha"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "path-not-found",
+                "message": "Path not found: <run>\\ws\\single:<run>\\ws\\many\\alpha",
+                "path": "<run>\\ws\\single:<run>\\ws\\many\\alpha"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-comma-abs",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>\\ws\\single,<run>\\ws\\many\\alpha"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "path-not-found",
+                "message": "Path not found: <run>\\ws\\single,<run>\\ws\\many\\alpha",
+                "path": "<run>\\ws\\single,<run>\\ws\\many\\alpha"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-abs-kinds",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>\\ws\\z\\root.zip;<run>\\ws\\missing;<run>\\ws\\many"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zroot@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-root"
+              },
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[1]",
+                "type": "path-not-found",
+                "message": "Path not found: <run>\\ws\\missing",
+                "path": "<run>\\ws\\missing"
+              },
+              {
+                "plugin": "inline[4]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin broken has a corrupt manifest file at <run>\\ws\\many\\broken\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'",
+                "path": "<run>\\ws\\many\\broken"
+              },
+              {
+                "plugin": "inline[5]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin no-name has an invalid manifest file at <run>\\ws\\many\\no-name\\.claude-plugin\\plugin.json. Validation errors: name: Invalid input: expected string, received undefined",
+                "path": "<run>\\ws\\many\\no-name"
+              }
+            ],
+            "slash_commands": [
+              "zroot:hello",
+              "alpha:hello",
+              "beta:hello",
+              "zroot:greet",
+              "alpha:greet",
+              "beta:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper",
+              "zroot:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zroot:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-abs-spaces",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": ";;<run>\\ws\\many\\alpha; ;  <run>\\ws\\many\\beta  ;"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              }
+            ],
+            "slash_commands": [
+              "alpha:hello",
+              "beta:hello",
+              "alpha:greet",
+              "beta:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:alpha:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-forward",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>/ws/single"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-relative",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "single;z/root.zip;missing;many"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        }
+      ]
+    },
+    {
+      "name": "env-relative-one",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "single"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "many/beta"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              }
+            ],
+            "slash_commands": [
+              "beta:hello",
+              "beta:greet"
+            ],
+            "agents": [
+              "beta:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:beta:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-tilde",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "~/ws/single"
+      },
+      "launches": [
+        {
+          "flags": [],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir",
+            "~/ws/single"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "single@inline",
+                "path": "<run>\\ws\\single"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "path-not-found",
+                "message": "Path not found: <run>\\ws\\~\\ws\\single",
+                "path": "<run>\\ws\\~\\ws\\single"
+              }
+            ],
+            "slash_commands": [
+              "single:hello",
+              "single:greet"
+            ],
+            "agents": [
+              "single:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:single:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-dup",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>\\ws\\n.zip"
+      },
+      "launches": [
+        {
+          "flags": [
+            "--plugin-dir",
+            "n-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-n"
+              }
+            ],
+            "slash_commands": [
+              "same:from-folder",
+              "same:hello",
+              "same:from-zip",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-dir-no-mcp",
+            "n-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-n"
+              },
+              {
+                "source": "same@inline",
+                "path": "<run>\\ws\\n-folder"
+              }
+            ],
+            "slash_commands": [
+              "same:from-zip",
+              "same:hello",
+              "same:from-folder",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:9/x.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-n"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[1]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: ECONNREFUSED: Unable to connect. Is the computer able to access the url"
+              }
+            ],
+            "slash_commands": [
+              "same:from-zip",
+              "same:hello",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "env-dup-url",
+      "env": {
+        "CLAUDE_CODE_PLUGIN_DIRS": "<run>\\ws\\n.zip"
+      },
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "file:///<run>/ws/n-folder.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "same@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-n"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[1]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: ENOENT: no such file or directory, stat '<run>/ws/n-folder.zip'"
+              }
+            ],
+            "slash_commands": [
+              "same:from-zip",
+              "same:hello",
+              "same:greet"
+            ],
+            "agents": [
+              "same:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:same:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "url-good",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-ok"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urlplug:greet"
+            ],
+            "agents": [
+              "urlplug:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /ok.zip"
+          ],
+          "requestHeaders": [
+            [
+              "Accept-Encoding",
+              "gzip, deflate, br, zstd"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "Bun/1.5.0"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Host",
+              "127.0.0.1:<port>"
+            ]
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/wrapped.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlwrapped@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-wrapped\\w"
+              }
+            ],
+            "slash_commands": [
+              "urlwrapped:hello",
+              "urlwrapped:greet"
+            ],
+            "agents": [
+              "urlwrapped:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlwrapped:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /wrapped.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/download"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlnoext@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-download"
+              }
+            ],
+            "slash_commands": [
+              "urlnoext:hello",
+              "urlnoext:greet"
+            ],
+            "agents": [
+              "urlnoext:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlnoext:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /download"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip?token=abc123#frag"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-ok"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urlplug:greet"
+            ],
+            "agents": [
+              "urlplug:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /ok.zip?token=abc123"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/moved.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-moved"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urlplug:greet"
+            ],
+            "agents": [
+              "urlplug:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /moved.zip",
+            "GET /ok.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip http://127.0.0.1:<port>/two.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-ok"
+              },
+              {
+                "source": "urltwo@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-two"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urltwo:hello",
+              "urlplug:greet",
+              "urltwo:greet"
+            ],
+            "agents": [
+              "urlplug:helper",
+              "urltwo:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /ok.zip",
+            "GET /two.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip",
+            "--plugin-url",
+            "http://127.0.0.1:<port>/two.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-ok"
+              },
+              {
+                "source": "urltwo@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-two"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urltwo:hello",
+              "urlplug:greet",
+              "urltwo:greet"
+            ],
+            "agents": [
+              "urlplug:helper",
+              "urltwo:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /ok.zip",
+            "GET /two.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip",
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-ok"
+              },
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-ok"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urlplug:greet"
+            ],
+            "agents": [
+              "urlplug:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /ok.zip",
+            "GET /ok.zip"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "url-order",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/twin.zip",
+            "--plugin-dir",
+            "twin-folder"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "twin@inline",
+                "path": "<run>\\ws\\twin-folder"
+              },
+              {
+                "source": "twin@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-twin"
+              }
+            ],
+            "slash_commands": [
+              "twin:hello",
+              "twin:greet"
+            ],
+            "agents": [
+              "twin:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:twin:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /twin.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/two.zip",
+            "--plugin-dir-no-mcp",
+            "many/beta",
+            "--plugin-dir",
+            "many/alpha"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "alpha@inline",
+                "path": "<run>\\ws\\many\\alpha"
+              },
+              {
+                "source": "beta@inline",
+                "path": "<run>\\ws\\many\\beta"
+              },
+              {
+                "source": "urltwo@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-2-url-2-two"
+              }
+            ],
+            "slash_commands": [
+              "alpha:hello",
+              "beta:hello",
+              "urltwo:hello",
+              "alpha:greet",
+              "beta:greet",
+              "urltwo:greet"
+            ],
+            "agents": [
+              "alpha:helper",
+              "beta:helper",
+              "urltwo:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:alpha:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /two.zip"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "url-http-errors",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/missing.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 404 Not Found from http://127.0.0.1:<port>/missing.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /missing.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/500.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 500 Internal Server Error from http://127.0.0.1:<port>/500.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /500.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/403.zip?token=abc123"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 403 Forbidden from http://127.0.0.1:<port>/403.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /403.zip?token=abc123"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/204.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 204 No Content from http://127.0.0.1:<port>/204.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /204.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://user:pw-word@127.0.0.1:<port>/missing.zip?token=abc123"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 404 Not Found from http://127.0.0.1:<port>/missing.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /missing.zip?token=abc123"
+          ],
+          "requestHeaders": [
+            [
+              "Accept-Encoding",
+              "gzip, deflate, br, zstd"
+            ],
+            [
+              "Authorization",
+              "Basic dXNlcjpwdy13b3Jk"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "Bun/1.5.0"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Host",
+              "127.0.0.1:<port>"
+            ]
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/loop.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: TooManyRedirects: The response redirected too many times. For more information, pass 'verbose: true' in the second argument to fetch()"
+              }
+            ]
+          },
+          "requests": [
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip",
+            "GET /loop.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:9/refused.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: ECONNREFUSED: Unable to connect. Is the computer able to access the url"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/500.zip",
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-1-url-1-ok"
+              }
+            ],
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 500 Internal Server Error from http://127.0.0.1:<port>/500.zip"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urlplug:greet"
+            ],
+            "agents": [
+              "urlplug:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /500.zip",
+            "GET /ok.zip"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "url-bad-files",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/notzip.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: invalid zip data: ERR_ZIP_INVALID_ARCHIVE"
+              }
+            ]
+          },
+          "requests": [
+            "GET /notzip.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/empty.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: invalid zip data: ERR_ZIP_INVALID_ARCHIVE"
+              }
+            ]
+          },
+          "requests": [
+            "GET /empty.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/badmanifest.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin url-0-badmanifest has a corrupt manifest file at <run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-badmanifest\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Expected '}'"
+              }
+            ]
+          },
+          "requests": [
+            "GET /badmanifest.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/huge.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Plugin archive too large (9999999999 bytes, max 268435456) from http://127.0.0.1:<port>/huge.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /huge.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/500.zip"
+          ],
+          "mode": "text",
+          "exitCode": 0,
+          "stderr": "",
+          "stdout": "ok\n",
+          "requests": [
+            "GET /500.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/500.zip",
+            "json"
+          ],
+          "mode": "text",
+          "exitCode": 0,
+          "stderr": "",
+          "stdout": "{\"duration_api_ms\":22,\"stop_reason\":\"end_turn\",\"session_id\":\"ed84a0c5-5b5a-4c1e-80cb-95ca27c69042\",\"total_cost_usd\":0.00014800000000000002,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":0},\"server_tool_use\":{\"web_search_requests\":0,\"web_fetch_requests\":0},\"service_tier\":\"standard\",\"cache_creation\":{\"ephemeral_1h_input_tokens\":0,\"ephemeral_5m_input_tokens\":0},\"inference_geo\":\"\",\"iterations\":[],\"speed\":\"standard\",\"fallback_credit\":null},\"modelUsage\":{\"claude-opus-5-6\":{\"inputTokens\":12,\"outputTokens\":5,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"webSearchRequests\":0,\"costUSD\":0.00014800000000000002,\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"thinkingTokens\":0,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":0,\"canonicalModel\":\"claude-opus-5-6\",\"provider\":\"firstParty\",\"costBasis\":\"list\"}},\"permission_denials\":[],\"terminal_reason\":\"completed\",\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"sdk_opt_in_required\",\"subagent_stats\":{\"spawned\":0,\"requested\":{\"background\":0,\"foreground\":0,\"unset\":0},\"started_in_background\":0,\"max_depth\":0,\"spawned_by_subagents\":0,\"completed\":0,\"failed\":0,\"killed\":{\"parent\":0,\"user\":0,\"system\":0},\"refused\":{\"depth_limit\":0,\"concurrency_limit\":0,\"budget\":0},\"by_type\":{}},\"safety_stops\":0,\"is_error\":false,\"num_turns\":1,\"subtype\":\"success\",\"api_error_status\":null,\"result\":\"ok\",\"ttft_ms\":67,\"type\":\"result\",\"duration_ms\":73,\"uuid\":\"fc819de8-e5e3-43a4-b0ac-c1516b4aa8b4\",\"ttft_stream_ms\":66,\"time_to_request_ms\":52,\"first_content_frame_ms\":66,\"queued_turn_count\":0,\"result_index\":0}\n",
+          "requests": [
+            "GET /500.zip"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "url-not-full",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "plugin.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Refused a --plugin-url that is not a full URL and did not download it. That plugin and any hooks it has are not loaded. A full URL has // after its scheme, as https://example.com/plugin.zip does. If you did not type this option, a shell pattern such as * probably matched a file or folder with that name: delete the file or folder, or write ./* instead."
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "https:plugin.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Refused a --plugin-url that is not a full URL and did not download it. That plugin and any hooks it has are not loaded. A full URL has // after its scheme, as https://example.com/plugin.zip does. If you did not type this option, a shell pattern such as * probably matched a file or folder with that name: delete the file or folder, or write ./* instead."
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "127.0.0.1:<port>/ok.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Refused a --plugin-url that is not a full URL and did not download it. That plugin and any hooks it has are not loaded. A full URL has // after its scheme, as https://example.com/plugin.zip does. If you did not type this option, a shell pattern such as * probably matched a file or folder with that name: delete the file or folder, or write ./* instead."
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "file:///<run>/ws/z/root.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "zroot@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-root"
+              }
+            ],
+            "slash_commands": [
+              "zroot:hello",
+              "zroot:greet"
+            ],
+            "agents": [
+              "zroot:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:zroot:probe-srv",
+                "failed"
+              ]
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "ftp://127.0.0.1:9/ok.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: protocol must be http:, https: or s3:"
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "z/root.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Refused a --plugin-url that is not a full URL and did not download it. That plugin and any hooks it has are not loaded. A full URL has // after its scheme, as https://example.com/plugin.zip does. If you did not type this option, a shell pattern such as * probably matched a file or folder with that name: delete the file or folder, or write ./* instead."
+              }
+            ]
+          }
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            ""
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {}
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: Invalid URL"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "url-again",
+      "launches": [
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/flaky.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "flaky@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-flaky"
+              }
+            ],
+            "slash_commands": [
+              "flaky:hello",
+              "flaky:greet"
+            ],
+            "agents": [
+              "flaky:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:flaky:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /flaky.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/flaky.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugin_errors": [
+              {
+                "plugin": "inline[0]",
+                "type": "generic-error",
+                "message": "Failed to load plugin: HTTP 500 Internal Server Error from http://127.0.0.1:<port>/flaky.zip"
+              }
+            ]
+          },
+          "requests": [
+            "GET /flaky.zip"
+          ]
+        },
+        {
+          "flags": [
+            "--plugin-url",
+            "http://127.0.0.1:<port>/ok.zip"
+          ],
+          "mode": "stream-json",
+          "exitCode": 0,
+          "stderr": "",
+          "init": {
+            "plugins": [
+              {
+                "source": "urlplug@inline",
+                "path": "<run>\\temp\\claude-plugin-session-<hex16>\\inline-0-url-0-ok"
+              }
+            ],
+            "slash_commands": [
+              "urlplug:hello",
+              "urlplug:greet"
+            ],
+            "agents": [
+              "urlplug:helper"
+            ],
+            "mcp_servers": [
+              [
+                "plugin:urlplug:probe-srv",
+                "failed"
+              ]
+            ]
+          },
+          "requests": [
+            "GET /ok.zip"
+          ]
+        }
+      ]
+    }
+  ]
+}

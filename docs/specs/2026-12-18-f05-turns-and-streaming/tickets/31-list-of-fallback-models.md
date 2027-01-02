@@ -40,9 +40,9 @@ Produces (exact, because 23 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour is recorded by the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, in text, json and stream-json and in the shell at 120x40, for a list of two Models: the main Model overloaded three times and the first fallback too; the main Model answered with 404 `not_found_error`, with 403 `permission_error` and with a 400 that is not sent again; every Model of the list refused; a list that holds the main Model, a Model twice, an empty element and `default`; the `fallbackModel` setting alone and beside the option; and a second Turn after the switch. Verify: manual: the new fixture tests/fixtures/print/fallback-model-list.json exists, names the reference build, and `make docs-check` accepts it.
+- [x] AC1 The behaviour of the reference is recorded: tests/fixtures/print/fallback-model-list.json holds each answer that moves a Turn on and each that does not, every Model refused, the forms of the list, the `fallbackModel` setting alone and beside the option, and the next Turn, in text, json and stream-json and in the shell at 120x40, from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
 - [ ] AC2 Given a list, when a Model of it is overloaded as 16 counts it, then the next request goes to the next Model of the list, each Model is asked as often as recorded, and the next Turn starts at the main Model again. Verify: a test at the executable seam compares the Model of every request.
-- [ ] AC3 Given a Model that is not found, denied or blocked, or an error that is not retried, then the Turn goes on with the next Model of the list as recorded, before any content only (ADR 0009). Without a fallback Model the Turn ends as today, and the one request without streaming after a 404 stays. Verify: a test at the executable seam for each answer, with and without a list.
+- [ ] AC3 Given a 404, a 403 that names the Model as the edge cases say, a 400 or a 422 that is not sent again, or the first 500, then the Turn goes on with the next Model of the list as recorded, before any content only (ADR 0009). Given a 401, a 413, a 429 or any other 403, then no fallback Model is asked (cases `401-stream`, `413-stream`, `429-stream`, `429-retry-stream` and `403`). Without a fallback Model the Turn ends as today, and the one request without streaming after a 404 stays. Verify: a test at the executable seam for each answer, with and without a list.
 - [ ] AC4 Given `fallbackModel` in the settings, then it applies as the option does, the option wins over it, and in an untrusted Workspace a project or local file's value is withheld with the notice of ADR 0006. `default` in the list names the Model that the user's settings make the default, and is passed over when there is none (ADR 0020). Verify: a print-mode test for each source.
 - [ ] AC5 Given a list with a Model of another Provider, a Combo or the public free lane as the main Model, then the run is refused before any request as today. Verify: the existing tests of these refusals stay green. The half of `print_fallback_refuses_a_different_recipient_or_an_unsupported_list_before_dispatch` that refuses a list changes its expectation.
 - [ ] AC6 Given the switch, then text output says nothing, `modelUsage` names each Model that answered, stream-json has the recorded record (f01/R34), and the shell draws the recorded row with the reason and the Models' IDs. Verify: the tests of AC2 and AC3 compare the formats, and a test at the interactive seam compares the rows.
@@ -56,6 +56,18 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 - Spaces around a comma do not belong to an ID.
 - An ID that holds a comma can be named in the setting's array only.
+- The list ends after three different Models, and the main Model takes one of the three places when the list names it. It is not asked a second time (cases `list-of-four`, `list-of-four-with-main-first` and `list-main-second`).
+- A list that leaves no other Model, as the main Model alone, `,` or an empty text, is no error: the run has no fallback Model. An empty option also takes the setting away (cases `list-main-only`, `list-empty` and `setting-and-empty-option`).
+- A `fallbackModel` that is a string, or that holds an element that is no string, has no effect and brings no message. The list of a local file replaces the user's and does not join it (cases `setting-string`, `setting-number-element` and `setting-user-and-local`).
+- A 403 moves the Turn on when its message holds `model:` (reason `permission_denied`) or the ID of the Model that was asked (reason `last_resort`), and not otherwise (the cases that begin with `403`).
+- With a fallback Model named, the first 500 moves the Turn on without a retry (reason `server_error`). Without one it is retried (cases `500-stream` and `none-500-stream`).
+- A 404 whose message does not hold `model:` is asked once more without streaming before the switch, and the notice quotes the answer. A 404 with it is asked once more on the last Model only (cases `404-plain-stream` and `all-404`).
+- The last Model has no switch after it, so its overloads follow 16 (cases `all-529` and `overloaded-last-is-opus`).
+- An overload that comes as an error event before any content counts as a 529. After content there is no switch (the cases that begin with `stream-`).
+- The next request of the same Turn stays with the Model that answered (case `turn-goes-on-after-tool`).
+- In the recording `default` is the build's own default Model, also where the user's settings name another. Ryuzi has no such Model, so AC4 follows ADR 0020 (case `list-default-with-model-setting`).
+- Auto mode passes over a Model of the list in which it does not run (cases `shell-overloaded-two` and `print-auto-mode-two`).
+- The notice ends with `· context window 1M → 200K tokens` when the next Model's window is smaller (case `404`).
 
 ## Scope
 

@@ -1,0 +1,256 @@
+{
+  "case": "interactive-turn-completion-row",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_02_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_02_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the default Model of the build is used (claude-opus-5-6); a request without tools, such as the one for a title, gets the reply 'ok' and is left out",
+    "the shell starts with --permission-mode default; the mock holds a reply for the time that the case names before it sends it",
+    "the permission cases reply with a Write call, and with FINAL_REPLY after the tool ran"
+  ],
+  "summary": [
+    "showTurnDuration unset or true: the row '✻ <past verb> for <time> · done <clock>' follows the reply, with an empty row before it. It stays in the detailed transcript.",
+    "showTurnDuration false: no completion row and no empty row for it, on the screen and in the detailed transcript. It is read from the user and the local settings, and from .claude.json where no settings file names it.",
+    "The time is whole seconds, and from a minute on '1m 5s'.",
+    "The time that a permission prompt or a question dialog is open is left out of the completion row and of the spinner's timer."
+  ],
+  "coverage": {
+    "recorded": ["showTurnDuration unset, true, false and a string", "a Turn with a permission prompt, answered with Yes and with Esc, and with a question dialog"],
+    "notRecorded": ["the setting in /config", "the setting in the project settings file and in --settings", "a Turn that waits for background agents"]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run",
+    "the welcome banner (rows 0 to 3), the notice rows that start with '▎' and the effort hint of row 35 are left out, except in string-false"
+  ],
+  "cases": [
+    {
+      "name": "unset",
+      "userSettings": {"theme": "auto"},
+      "replyHeldMs": 3000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [10, "✻ <verb> for 3s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+      "detailedTranscript": [
+        [6, "❯ Say hello."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● HELLO_REPLY"],
+        [11, "✻ <verb> for 3s · done <clock>"]
+      ]
+    },
+    {
+      "name": "set-true",
+      "userSettings": {"theme": "auto", "showTurnDuration": true},
+      "replyHeldMs": 3000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [10, "✻ <verb> for 3s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+      "detailedTranscript": [
+        [6, "❯ Say hello."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● HELLO_REPLY"],
+        [11, "✻ <verb> for 3s · done <clock>"]
+      ]
+    },
+    {
+      "name": "set-false",
+      "shows": "No completion row, on the screen and in the detailed transcript.",
+      "userSettings": {"theme": "auto", "showTurnDuration": false},
+      "replyHeldMs": 3000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+      "detailedTranscript": [[6, "❯ Say hello."], [8, "                                                                                               <clock> claude-opus-5-6"], [9, "● HELLO_REPLY"]]
+    },
+    {
+      "name": "long-unset",
+      "userSettings": {"theme": "auto"},
+      "replyHeldMs": 65000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [10, "✻ <verb> for 1m 5s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]],
+      "detailedTranscript": [
+        [6, "❯ Say hello."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● HELLO_REPLY"],
+        [11, "✻ <verb> for 1m 5s · done <clock>"]
+      ]
+    },
+    {
+      "name": "long-false",
+      "shows": "A long Turn has no row either.",
+      "userSettings": {"theme": "auto", "showTurnDuration": false},
+      "replyHeldMs": 65000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]],
+      "detailedTranscript": [[6, "❯ Say hello."], [8, "                                                                                               <clock> claude-opus-5-6"], [9, "● HELLO_REPLY"]]
+    },
+    {
+      "name": "local-false",
+      "shows": "The working folder's local settings turn the row off too.",
+      "userSettings": {"theme": "auto"},
+      "localSettings": {"showTurnDuration": false},
+      "replyHeldMs": 3000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+      "detailedTranscript": [[6, "❯ Say hello."], [8, "                                                                                               <clock> claude-opus-5-6"], [9, "● HELLO_REPLY"]]
+    },
+    {
+      "name": "global-config-false",
+      "shows": "The same key in .claude.json turns the row off when no settings file names it.",
+      "userSettings": {"theme": "auto"},
+      "globalConfig": {"showTurnDuration": false},
+      "replyHeldMs": 3000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+      "detailedTranscript": [[6, "❯ Say hello."], [8, "                                                                                               <clock> claude-opus-5-6"], [9, "● HELLO_REPLY"]]
+    },
+    {
+      "name": "settings-true-over-config-false",
+      "shows": "The settings file wins over .claude.json.",
+      "userSettings": {"theme": "auto", "showTurnDuration": true},
+      "globalConfig": {"showTurnDuration": false},
+      "replyHeldMs": 3000,
+      "screen": [[6, "❯ Say hello."], [8, "● HELLO_REPLY"], [10, "✻ <verb> for 3s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+      "detailedTranscript": [
+        [6, "❯ Say hello."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● HELLO_REPLY"],
+        [11, "✻ <verb> for 3s · done <clock>"]
+      ]
+    },
+    {
+      "name": "permission",
+      "shows": "The prompt is open 30 s. The row names 23 s: the 3 s before the prompt and the 20 s after it. 'dialog-late' is the screen while the prompt is open, 'answer' the first settled screen after the answer.",
+      "args": ["--permission-mode", "default"],
+      "userSettings": {"theme": "auto"},
+      "replyHeldMs": [3000, 20000],
+      "promptOpenMs": 30000,
+      "answerKey": "Enter",
+      "completionRowDurationPerRun": ["23s", "23s", "23s"],
+      "screens": {
+        "dialog-late": [
+          [6, "❯ Write it."],
+          [8, "● Write(out.txt)"],
+          [27, " Create file"],
+          [28, " out.txt"],
+          [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+          [31, "  1 WRITTEN"],
+          [32, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+          [34, " Do you want to create out.txt?"],
+          [36, "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)"],
+          [37, "   3. No"],
+          [39, " tab to amend · esc to cancel"]
+        ],
+        "answer": [
+          [6, "❯ Write it."],
+          [8, "● Write(out.txt)"],
+          [9, "  ⎿  Wrote 1 line to out.txt"],
+          [10, "      1 WRITTEN"],
+          [34, "✢ Improvising… (7s · ↓ 5 tokens)"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · esc to interrupt"]
+        ],
+        "end": [
+          [6, "❯ Write it."],
+          [8, "● Write(out.txt)"],
+          [9, "  ⎿  Wrote 1 line to out.txt"],
+          [10, "      1 WRITTEN"],
+          [12, "● FINAL_REPLY"],
+          [14, "✻ <verb> for 23s · done <clock>"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · ? for shortcuts"]
+        ]
+      }
+    },
+    {
+      "name": "permission-short-open",
+      "shows": "The prompt is open 5 s.",
+      "args": ["--permission-mode", "default"],
+      "userSettings": {"theme": "auto"},
+      "replyHeldMs": [3000, 3000],
+      "promptOpenMs": 5000,
+      "answerKey": "Enter",
+      "completionRowDurationPerRun": ["6s", "6s", "7s"],
+      "screens": {
+        "answer": [
+          [6, "❯ Write it."],
+          [8, "● Write(out.txt)"],
+          [9, "  ⎿  Wrote 1 line to out.txt"],
+          [10, "      1 WRITTEN"],
+          [34, "✽ Razzle-dazzling… (4s · ↓ 5 tokens)"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · esc to interrupt"]
+        ],
+        "end": [
+          [6, "❯ Write it."],
+          [8, "● Write(out.txt)"],
+          [9, "  ⎿  Wrote 1 line to out.txt"],
+          [10, "      1 WRITTEN"],
+          [12, "● FINAL_REPLY"],
+          [14, "✻ <verb> for 7s · done <clock>"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · ? for shortcuts"]
+        ]
+      }
+    },
+    {
+      "name": "permission-false",
+      "shows": "No completion row.",
+      "args": ["--permission-mode", "default"],
+      "userSettings": {"theme": "auto", "showTurnDuration": false},
+      "replyHeldMs": [3000, 3000],
+      "promptOpenMs": 30000,
+      "answerKey": "Enter",
+      "completionRowDurationPerRun": [null],
+      "screens": {
+        "end": [[6, "❯ Write it."], [8, "● Write(out.txt)"], [9, "  ⎿  Wrote 1 line to out.txt"], [10, "      1 WRITTEN"], [12, "● FINAL_REPLY"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]]
+      }
+    },
+    {
+      "name": "permission-denied",
+      "shows": "Esc rejects the call and ends the Turn: no completion row.",
+      "args": ["--permission-mode", "default"],
+      "userSettings": {"theme": "auto"},
+      "replyHeldMs": [3000, 3000],
+      "promptOpenMs": 30000,
+      "answerKey": "Escape",
+      "completionRowDurationPerRun": [null, null],
+      "screens": {"end": [[6, "❯ Write it."], [8, "● Write(out.txt)"], [9, "  ⎿  Rejected write to out.txt"], [10, "      1 WRITTEN"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]]}
+    },
+    {
+      "name": "question",
+      "shows": "An AskUserQuestion dialog that is open 20 s is left out of the time too.",
+      "args": ["--permission-mode", "default"],
+      "userSettings": {"theme": "auto"},
+      "replyHeldMs": [3000, 3000],
+      "promptOpenMs": 20000,
+      "answerKey": "Enter",
+      "completionRowDurationPerRun": ["6s"],
+      "screens": {
+        "answer": [[6, "❯ Ask me."], [8, "● Answered Claude's questions:"], [9, "  ⎿  · Which color? → Red"], [34, "✽ Generating… (4s · ↓ 5 tokens)"], [37, "❯"], [39, "  ⏸ manual mode on · esc to interrupt"]],
+        "end": [
+          [6, "❯ Ask me."],
+          [8, "● Answered Claude's questions:"],
+          [9, "  ⎿  · Which color? → Red"],
+          [11, "● FINAL_REPLY"],
+          [13, "✻ <verb> for 6s · done <clock>"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · ? for shortcuts"]
+        ]
+      }
+    },
+    {
+      "name": "string-false",
+      "shows": "A value that is not a boolean makes the whole settings file invalid: the shell starts with the settings error dialog.",
+      "userSettings": {"theme": "auto", "showTurnDuration": "false"},
+      "screen": [
+        [2, "  Settings Error"],
+        [4, "  <run>\\profile\\settings.json"],
+        [5, "  └ showTurnDuration: Expected boolean, but received string"],
+        [7, "  Use true or false without quotes. Example: \"includeCoAuthoredBy\": true"],
+        [9, "  Files with errors are skipped entirely, not just the invalid settings."],
+        [11, "  ❯ 1. Fix with Claude"],
+        [12, "    2. Exit and fix manually"],
+        [13, "    3. Continue without these settings"],
+        [15, "  enter to confirm · esc to cancel"]
+      ]
+    }
+  ]
+}

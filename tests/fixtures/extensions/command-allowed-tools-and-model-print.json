@@ -1,0 +1,4337 @@
+{
+  "case": "command-allowed-tools-and-model-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print mode with stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-hooks/driver/f10_20_cases.py",
+    "fixtureFile": "stock/cap-s1-hooks/driver/f10_20_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has a fresh folder <run> that is the home directory and holds ws (the trusted working folder), profile (CLAUDE_CONFIG_DIR), AppData, temp and out, with no .claude, CLAUDE.md, AGENTS.md or .git in any ancestor.",
+    "The environment is built from scratch: PATH holds system32, Windows, Wbem and WindowsPowerShell only; a random dummy key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL at a loopback mock; DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a port where nothing listens.",
+    "Git for Windows is at its default place; the comparator finds its bash there and runs shell commands and command hooks with it. The runs are made without a command sandbox.",
+    "The mock answers the requests of the target model with the case's scripted replies in order; every other request gets a text 'ok'.",
+    "Every run kept ended with no process left over and no connection to a host other than the loopback.",
+    "User settings are {\"disableAutoMode\":\"disable\"}, plus availableModels in one case. Each argv is complete.",
+    "A 'files' key that starts with ~/ is a file of the profile; every other key is a file of the working folder.",
+    "Where mockTargetModel is set, the mock sends the scripted replies to requests of that model; elsewhere to claude-opus-5-5."
+  ],
+  "summary": [
+    "A prompt that starts with /<name> and names a command or skill sends two user texts after the context reminders: the three command tags and the body. A skill's body opens with the base-directory line; a command's body does not.",
+    "Text after the name is trimmed at both ends and kept inside, line breaks too. Without a placeholder the body ends with a blank line and 'ARGUMENTS: <text>'. Without arguments there is no <command-args> line.",
+    "A leading space or text before the slash makes a plain prompt. An unknown name does not stop the run: the request holds a reminder that the command did not run, then the prompt as typed, and the result is the Model's answer with exit status 0.",
+    "A skill with user-invocable false is not run: no request, exit 0, and the result says that only Claude can invoke it. disable-model-invocation does not keep a person from running a skill.",
+    "allowed-tools grants rules for the turn of the command: comma list, space list, YAML list and a bare tool name all work. It does not win over a deny rule, an ask rule or --disallowedTools. It holds in dontAsk and plan mode and inside a sub-agent of the turn. After --continue the grant is gone.",
+    "model changes the model of every request of the turn and beats --model. haiku, sonnet, opus, best, sonnet[1m], a full id and inherit are taken. An unknown name is sent as written with a line on stderr. A model that availableModels leaves out is ignored. After --continue with --model the flag's model is back.",
+    "In an untrusted folder the allowed-tools of a project command still grant, and so does a rule of a settings.local.json that lies in no repository; a rule of the project settings.json is ignored with a notice on stderr. git is not on the PATH of these runs; additional-directories-git-tracked-local-print.json (settings) holds what happens to a local file that git tracks.",
+    "The same name: a skill beats a command of the project, and the user's command beats the project's."
+  ],
+  "coverage": {
+    "recorded": [
+      "allowed-tools and model front matter of a project command and of a project skill in print runs",
+      "the user texts of a slash prompt, arguments, unknown names, invocation switches and name collisions",
+      "the transcript entries of a command turn and the command_permissions entry"
+    ],
+    "notRecorded": [
+      "the placeholders $0, $1, named arguments and the variables of a body (ticket 58)",
+      "context: fork, effort and the other front-matter keys (tickets 21 and 22)",
+      "allowed-tools and model in the interactive shell",
+      "a second prompt as a turn of its own in one process: a second stdin line with --input-format stream-json joins the running turn (cases next-turn and next-turn-grant)"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling (D:\\…, D:/…, /d/…); <run…> is such a path cut off by a screen row or a length limit.",
+    "<projectKey> is the profile's folder name for the working folder.",
+    "<uuidN> and <agentIdN> name session, prompt and agent ids in the order of first appearance within a case.",
+    "<dummyKey> is the made-up key, <time> a timestamp, 127.0.0.1:<port> the mock's address, {python} the Python that runs the hook scripts.",
+    "A long text of the vendor is given as its length in characters and the SHA-256 of its UTF-8 bytes, with its first line where that line is short.",
+    "firstRequestUserContent leaves out the system-reminder texts of the context (environment, date, attribution), except the unknown-command reminder."
+  ],
+  "cases": [
+    {
+      "name": "plain-cmd",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "The C20 command body with alpha beta inside.\n"
+          }
+        ],
+        "transcriptEntries": [
+          {
+            "type": "user",
+            "isMeta": false,
+            "content": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>"
+          },
+          {
+            "type": "user",
+            "isMeta": true,
+            "content": [
+              {
+                "type": "text",
+                "text": "The C20 command body with alpha beta inside.\n"
+              }
+            ]
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "command_permissions",
+              "allowedTools": []
+            }
+          }
+        ],
+        "initSlashCommandsFirst": [
+          "c20-skill",
+          "c20-cmd"
+        ],
+        "initSkillsFirst": [
+          "c20-skill"
+        ]
+      }
+    },
+    {
+      "name": "plain-skill",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-skill alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-skill</command-message>\n<command-name>/c20-skill</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\c20-skill\n\nThe C20 skill body. Arguments: alpha beta\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-args",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n"
+          },
+          {
+            "type": "text",
+            "text": "The C20 command body with  inside.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-placeholder",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nA body with no placeholder.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "A body with no placeholder.\n\n\nARGUMENTS: alpha beta"
+          }
+        ]
+      }
+    },
+    {
+      "name": "multiline-args",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha\nbeta  gamma ",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha\nbeta  gamma</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "The C20 command body with alpha\nbeta  gamma inside.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "spaces-around",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "  /c20-cmd   alpha   beta  ",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "  /c20-cmd   alpha   beta  "
+          }
+        ]
+      }
+    },
+    {
+      "name": "mid-prompt",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "Please run /c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "Please run /c20-cmd alpha"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-nothing alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "kind": "unknown-command reminder (a system-reminder block before the attribution reminder)",
+            "length": 731,
+            "sha256": "a6734d5f9c559145a11343e6e7225a11a6deefc4824460c87c711ca1fec84c20",
+            "phrases": [
+              "but no command with that name is available in this session",
+              "so it did not run.",
+              "Slash commands available in this session: /c20-skill, /c20-cmd,",
+              "and 28 more.",
+              "Treat the message as a plain request",
+              "Do not say the command ran."
+            ]
+          },
+          {
+            "type": "text",
+            "text": "/c20-nothing alpha"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown-path",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/etc/hosts is a file",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "/etc/hosts is a file"
+          }
+        ]
+      }
+    },
+    {
+      "name": "stdin-prompt",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "stdin": "/c20-cmd from stdin\n"
+        }
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>from stdin</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "The C20 command body with from stdin inside.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text-output",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "stdout": "Done.\n",
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "The C20 command body with alpha inside.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown-text",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-nothing alpha",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "stdout": "Done.\n",
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "kind": "unknown-command reminder (a system-reminder block before the attribution reminder)",
+            "length": 731,
+            "sha256": "a6734d5f9c559145a11343e6e7225a11a6deefc4824460c87c711ca1fec84c20",
+            "phrases": [
+              "but no command with that name is available in this session",
+              "so it did not run.",
+              "Slash commands available in this session: /c20-skill, /c20-cmd,",
+              "and 28 more.",
+              "Treat the message as a plain request",
+              "Do not say the command ran."
+            ]
+          },
+          {
+            "type": "text",
+            "text": "/c20-nothing alpha"
+          }
+        ]
+      }
+    },
+    {
+      "name": "not-user-invocable",
+      "files": {
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: d\nuser-invocable: false\n---\nHidden body.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-skill a",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "This skill can only be invoked by Claude, not directly by users. Ask Claude to use the \"c20-skill\" skill for you.",
+            "num_turns": 0,
+            "permission_denials": []
+          }
+        ],
+        "stdoutAssistantContent": [
+          [
+            {
+              "type": "text",
+              "text": "This skill can only be invoked by Claude, not directly by users. Ask Claude to use the \"c20-skill\" skill for you."
+            }
+          ]
+        ],
+        "initSlashCommandsFirst": [
+          "compact",
+          "clear"
+        ],
+        "initSkillsFirst": [
+          "deep-research"
+        ]
+      }
+    },
+    {
+      "name": "model-invocation-disabled",
+      "files": {
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: d\ndisable-model-invocation: true\n---\nBody.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-skill a",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-skill</command-message>\n<command-name>/c20-skill</command-name>\n<command-args>a</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\c20-skill\n\nBody.\n\n\nARGUMENTS: a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "user-folder",
+      "files": {
+        "~/commands/c20-cmd.md": "---\ndescription: d\n---\nUser folder body $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd here",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>here</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "User folder body here.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-front-matter",
+      "files": {
+        ".claude/commands/c20-cmd.md": "Bare body $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd here",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>here</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Bare body here.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-none",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              },
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs a…"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' needs a…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-one",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' needs ap…"
+          }
+        ],
+        "transcriptEntries": [
+          {
+            "type": "user",
+            "isMeta": false,
+            "content": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>"
+          },
+          {
+            "type": "user",
+            "isMeta": true,
+            "content": [
+              {
+                "type": "text",
+                "text": "Run the steps for alpha beta.\n"
+              }
+            ]
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "command_permissions",
+              "allowedTools": [
+                "Bash(mkdir *)"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-comma",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *), Bash(touch *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-yaml-list",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: \n  - Bash(mkdir *)\n  - Bash(touch *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-bare-bash",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-space-list",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *) Bash(touch *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-write",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Write\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Write",
+          "input": {
+            "file_path": "w.txt",
+            "content": "x\n"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_w1",
+            "is_error": false,
+            "text": "File created successfully at: w.txt (file state is current in your context — no need to Read it back…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "write-without",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Write",
+          "input": {
+            "file_path": "w.txt",
+            "content": "x\n"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Write",
+                "tool_input": {
+                  "file_path": "<run>\\ws\\w.txt",
+                  "content": "x\n"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_w1",
+            "is_error": true,
+            "text": "Claude requested permissions to write to <run…>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-vs-deny",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              },
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "Permission to use Bash with command mkdir probe-a has been denied."
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' need…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-vs-ask",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              },
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "Claude requested permissions to use Bash, but you haven't granted it yet."
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' needs…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-vs-disallowed-flag",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--disallowedTools",
+        "Bash(mkdir *)"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              },
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "Permission to use Bash with command mkdir probe-a has been denied."
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\pr…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-unknown-tool",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: NoSuchTool, Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b'…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-dontask",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "dontAsk"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: …"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-plan",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "plan"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha beta.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' needs a…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "allowed-not-inline",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Agent",
+          "input": {
+            "description": "Make a folder",
+            "prompt": "Make probe-a.",
+            "run_in_background": false
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "SUB"
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_a1",
+            "is_error": false,
+            "text": "  <tools-used-before-summary>Bash</tools-used-before-summary>\n  \n[Subagent hand-back] The text below…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "skill-allowed",
+      "files": {
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: d\nallowed-tools: Bash(mkdir *)\n---\nBody.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-skill a",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-skill</command-message>\n<command-name>/c20-skill</command-name>\n<command-args>a</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\c20-skill\n\nBody.\n\n\nARGUMENTS: a"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' needs …"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-haiku",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: haiku\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-haiku-5-5",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-haiku-5-5",
+          "claude-haiku-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs ap…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-sonnet",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: sonnet\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-5-6",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs a…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-opus",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: opus\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-haiku-4-5-20251001"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-haiku-4-5-20251001",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ok",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-full-id",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: claude-sonnet-4-5\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-4-5",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-4-5",
+          "claude-sonnet-4-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs …"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-inherit",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: inherit\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs …"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-unknown",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: no-such-model\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "no-such-model"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ok",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "stderr": "[claude-code:unrecognized_model] {\"model\":\"no-such-model\",\"query_source\":\"sdk\"}\n",
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-best",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: best\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-opus-5-6",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-6",
+          "claude-opus-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs app…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-sonnet-1m",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: sonnet[1m]\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-5-6",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' need…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model-no-flag",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: sonnet\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-5-6",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs …"
+          }
+        ]
+      }
+    },
+    {
+      "name": "skill-model",
+      "files": {
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: d\nmodel: sonnet\n---\nBody.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-skill a",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ok",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-skill</command-message>\n<command-name>/c20-skill</command-name>\n<command-args>a</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\c20-skill\n\nBody.\n\n\nARGUMENTS: a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "skill-model-rounds",
+      "files": {
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: d\nmodel: sonnet\n---\nBody.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-skill a",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-5-6",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-skill</command-message>\n<command-name>/c20-skill</command-name>\n<command-args>a</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\c20-skill\n\nBody.\n\n\nARGUMENTS: a"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' n…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "plan-allow-rule",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "plan"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' need…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "plan-none",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "plan"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              },
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs appr…"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' needs appr…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "subagent-none",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Agent",
+          "input": {
+            "description": "Make a folder",
+            "prompt": "Make probe-a.",
+            "run_in_background": false
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "SUB"
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe-a' needs …"
+          },
+          {
+            "toolUseId": "toolu_a1",
+            "is_error": false,
+            "text": "  <tools-used-before-summary>Bash</tools-used-before-summary>\n  \n[Subagent hand-back] The text below…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "next-turn",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\nmodel: sonnet\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "stdin": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"/c20-cmd one\"}}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"And again.\"}}\n"
+        }
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "ONE"
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-5-6",
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-6"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ONE",
+            "num_turns": 2,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>one</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for one.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ],
+        "lastMessagePerRequest": [
+          [
+            "<command-message>c20-cmd</command-message>\n<command-name>/c2",
+            "Run the steps for one.\n"
+          ],
+          [
+            "(Bash completed with no output)",
+            "The user sent a new message while you were working:\nAnd agai"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "next-turn-grant",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "stdin": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"/c20-cmd one\"}}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"And again.\"}}\n"
+        }
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "ONE"
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ONE",
+            "num_turns": 2,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>one</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for one.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ],
+        "lastMessagePerRequest": [
+          [
+            "<command-message>c20-cmd</command-message>\n<command-name>/c2",
+            "Run the steps for one.\n"
+          ],
+          [
+            "(Bash completed with no output)",
+            "The user sent a new message while you were working:\nAnd agai"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "model-allowlist",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nmodel: haiku\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "availableModels": [
+          "opus",
+          "sonnet"
+        ]
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd go",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>go</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for go.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resume-after",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\nmodel: sonnet\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "/c20-cmd one",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "And again.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ]
+        }
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "ONE"
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "mockTargetModel": "claude-sonnet-5-6",
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "requestModels": [
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-6",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ONE",
+            "num_turns": 2,
+            "permission_denials": []
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ok",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>one</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for one.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          }
+        ],
+        "lastMessagePerRequest": [
+          [
+            "<command-message>c20-cmd</command-message>\n<command-name>/c2",
+            "Run the steps for one.\n"
+          ],
+          [
+            "(Bash completed with no output)"
+          ],
+          [
+            "And again."
+          ]
+        ]
+      }
+    },
+    {
+      "name": "resume-after-same-model",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n"
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "/c20-cmd one",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "And again.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ]
+        }
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "ONE"
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "ONE",
+            "num_turns": 2,
+            "permission_denials": []
+          },
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "TWO",
+            "num_turns": 2,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>one</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for one.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\probe…"
+          }
+        ],
+        "lastMessagePerRequest": [
+          [
+            "<command-message>c20-cmd</command-message>\n<command-name>/c2",
+            "Run the steps for one.\n"
+          ],
+          [
+            "(Bash completed with no output)"
+          ],
+          [
+            "And again."
+          ],
+          [
+            "mkdir in '<run…>"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "inner-spaces",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nThe C20 command body with $ARGUMENTS inside.\n",
+        ".claude/skills/c20-skill/SKILL.md": "---\nname: c20-skill\ndescription: C20 skill\n---\nThe C20 skill body. Arguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd   alpha   beta  ",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha   beta</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "The C20 command body with alpha   beta inside.\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "nested-folder",
+      "files": {
+        ".claude/commands/sub/c20-deep.md": "Deep body $ARGUMENTS.\n"
+      },
+      "argv": [
+        "-p",
+        "/sub:c20-deep x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>sub:c20-deep</command-message>\n<command-name>/sub:c20-deep</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Deep body x.\n"
+          }
+        ],
+        "initSlashCommandsFirst": [
+          "sub:c20-deep",
+          "compact"
+        ],
+        "initSkillsFirst": [
+          "deep-research"
+        ]
+      }
+    },
+    {
+      "name": "skill-and-command-same-name",
+      "files": {
+        ".claude/commands/c20-both.md": "From the command.\n",
+        ".claude/skills/c20-both/SKILL.md": "---\nname: c20-both\ndescription: d\n---\nFrom the skill.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-both x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-both</command-message>\n<command-name>/c20-both</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\c20-both\n\nFrom the skill.\n\n\nARGUMENTS: x"
+          }
+        ]
+      }
+    },
+    {
+      "name": "user-and-project-same-name",
+      "files": {
+        ".claude/commands/c20-cmd.md": "From the project.\n",
+        "~/commands/c20-cmd.md": "From the user.\n"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 1,
+            "permission_denials": []
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "From the user.\n\n\nARGUMENTS: x"
+          }
+        ]
+      }
+    },
+    {
+      "name": "untrusted-allowed",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\nallowed-tools: Bash(mkdir *)\n---\nRun the steps for $ARGUMENTS.\n",
+        "~/.claude.json": "{}"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b' ne…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "untrusted-allow-rule",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n",
+        "~/.claude.json": "{}"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": false,
+            "text": "(Bash completed with no output)"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\probe-b'…"
+          }
+        ]
+      }
+    },
+    {
+      "name": "untrusted-project-allow-rule",
+      "files": {
+        ".claude/commands/c20-cmd.md": "---\ndescription: C20 command\n---\nRun the steps for $ARGUMENTS.\n",
+        "~/.claude.json": "{}",
+        ".claude/settings.json": "{\"permissions\": {\"allow\": [\"Bash(mkdir *)\"]}}"
+      },
+      "argv": [
+        "-p",
+        "/c20-cmd alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "mkdir probe-a",
+            "description": "Run it"
+          }
+        },
+        {
+          "toolUse": "Bash",
+          "input": {
+            "command": "touch probe-b",
+            "description": "Run it"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "requestModels": [
+          "claude-opus-5-5",
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "result": [
+          {
+            "subtype": "success",
+            "is_error": false,
+            "result": "Done.",
+            "num_turns": 3,
+            "permission_denials": [
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "mkdir probe-a",
+                  "description": "Run it"
+                }
+              },
+              {
+                "tool_name": "Bash",
+                "tool_input": {
+                  "command": "touch probe-b",
+                  "description": "Run it"
+                }
+              }
+            ]
+          }
+        ],
+        "stderr": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects[\"<run>/ws\"].hasTrustDialogAccepted: true in <run>\\profile\\.claude.json.\n",
+        "firstRequestRoles": [
+          "user",
+          "system"
+        ],
+        "firstRequestUserContent": [
+          {
+            "type": "text",
+            "text": "<command-message>c20-cmd</command-message>\n<command-name>/c20-cmd</command-name>\n<command-args>alpha</command-args>\n"
+          },
+          {
+            "type": "text",
+            "text": "Run the steps for alpha.\n"
+          }
+        ],
+        "toolResults": [
+          {
+            "toolUseId": "toolu_c1",
+            "is_error": true,
+            "text": "mkdir in '<run>\\ws\\…"
+          },
+          {
+            "toolUseId": "toolu_c2",
+            "is_error": true,
+            "text": "touch in '<run>\\ws\\…"
+          }
+        ]
+      }
+    }
+  ]
+}

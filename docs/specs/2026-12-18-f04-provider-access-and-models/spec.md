@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:2633a822f0325e3c3414f0a860ce29a4ada4a0a74c1fd21889b5b826d08e232a"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:bc32a254a3e3beb7fec95a854e6af8ee10368f0cd15f249535b8dfecbc43695b"
 language: id
 published: []
 tickets: ""
@@ -74,9 +74,9 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R32** | Print mode with no configured Model reports how to configure one before any request. | chunk-ht86dyvc.js: ".option("--model <model>","Model for the current session"; research/register.md, the multi-provider rows | in; Deviates: ADR 0020 |
 | **R33** | The picker's effort row: Left and Right step the level and clamp at both ends, and `s` keeps the changed effort for this Session. | chunk-7efwbsvy.js: "Et=At?"Switch model?":"Change effort level?""; research/register.md, the effort keys in the picker rows | in |
 | **R34** | `/effort` opens the Effort panel without an argument and sets a level with one; Ultracode is offered as the build allows. | chunk-apeq4vjx.js: "type:"local-jsx",name:"effort",description:"Set the model's effort level"" | in; Deviates: ADR 0061 |
-| **R35** | `--effort` and the effort variable set the level of the Session, warn about an unknown level, and leave effort out for a Model without it. | chunk-ht86dyvc.js: "new wi("--effort <level>"" | in |
+| **R35** | `--effort` and the effort variable set the level of the Session and leave effort out for a Model without it; the option warns about an unknown level and the variable ignores one. | chunk-ht86dyvc.js: "new wi("--effort <level>"" | in |
 | **R36** | A saved effort is kept per Model in the settings and comes back at the next launch. | chunk-w5hzhzjk.js: "effortLevel:()=>B(["low"" | in |
-| **R37** | `maxEffortLevel` clamps every effort above it, from any source, without a notice. | chunk-w5hzhzjk.js: "maxEffortLevel:()=>B(tl).optional().catch(void 0).describe("Maximum effort level." | in |
+| **R37** | `maxEffortLevel` clamps every effort above it, from any source, without a notice at the start or with a request; an `/effort` level above the cap says so. | chunk-w5hzhzjk.js: "maxEffortLevel:()=>B(tl).optional().catch(void 0).describe("Maximum effort level." | in |
 | **R38** | Thinking is turned on, off or adaptive, and its token budget set, by `--thinking`, `--max-thinking-tokens`, the `alwaysThinkingEnabled` setting and the thinking variables, which also choose whether interleaved thinking and `ultrathink` apply. | chunk-ht86dyvc.js: "new wi("--thinking <mode>","Thinking mode: enabled (equivalent to adaptive)" | in |
 | **R39** | `/fast`, `--fast-mode` and the fast-mode settings turn fast mode on or off, per Session or saved. | chunk-apeq4vjx.js: "type:"local-jsx",name:"fast",get description(){return" | in |
 | **R40** | `--betas`, the beta variables and the custom header variable add headers to the Provider's requests. | chunk-ht86dyvc.js: ".option("--betas <betas...>","Beta headers to include in API requests" | in |

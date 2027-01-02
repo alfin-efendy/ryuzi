@@ -1,0 +1,2454 @@
+{
+  "case": "block-outside-directories-print",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "windows-x64",
+  "host": "Windows process with pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-tools/driver/f09_23_cases.py",
+    "fixtureFile": "stock/cap-s1-tools/driver/f09_23_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Windows. A fresh profile and a trusted workspace (unless trustedFolder is false); the scripted mock on loopback with a dummy key. Each scripted reply holds one call; the calls run one after the other.",
+    "outside, ws and added each hold a.txt ('alpha'), e.txt ('old') and n.ipynb (one cell c1).",
+    "In writes-* cases a ToolSearch call loads NotebookEdit and four Read calls read e.txt and n.ipynb inside and outside first; the allow rule Read(outside/**) is in every writes-* matrix case, so that those reads pass. The listed calls hold all of them.",
+    "A '-norule' case has no rule for the folder under test; '-allow' has Read(outside/**) or Edit(outside/**); '-exact' names the one file."
+  ],
+  "summary": "Each key refuses its file tools on a path outside the working directories in default, acceptEdits, plan, dontAsk and bypassPermissions, also with an allow rule that names the file or the folder, and before the mode's own answer. The text is '<path> is outside <ws>; the permissions.<key> setting blocks reads|writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.'; a path through a link reads '<path> resolves through a symlink to <target>, which is outside <ws>; ...'. The refusal is listed in permission_denials. Inside the working directories, an --add-dir folder and permissions.additionalDirectories nothing changes. true in any source wins, also the project file of an untrusted folder; a false elsewhere does not lift it. The string \"true\" is not the value true. With the reads key the Session's saved tool results, another Session's saved results of the same project, and the memory file are still read; settings.json of the profile is refused. With either key the Session's plan file is read, written and edited. With the writes key a memory file is written; another file in the plans folder and one in the temp folder are refused.",
+  "coverage": {
+    "recorded": [
+      "both keys with each of their file tools, outside and inside, in the five modes, with and without an allow rule",
+      "an allow rule that names the file; --add-dir and permissions.additionalDirectories",
+      "the user, project and local file and --settings; true beside false; an untrusted folder; a string value",
+      "a directory junction, a '..' segment, a relative path, Glob patterns",
+      "Edit and NotebookEdit without a Read first",
+      "saved tool results, memory, skills, plan file and settings of the profile"
+    ],
+    "notRecorded": [
+      "a file symbolic link (needs a privilege; a directory junction stands for it)",
+      "shell commands, writes to settings files inside the workspace and the worktree tools (ticket 37)",
+      "managed settings",
+      "a Session scratchpad (the run offers none)"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder: <run>\\ws the workspace, <run>\\outside and <run>\\added folders beside it, <run>\\profile the configuration folder. <project> is the folder name of the workspace under profile\\projects; <id> and <plan> are random names. <uuid> a random id.",
+    "A call is 'Tool target -> [ERROR ]tNN'; the result text is in the case 'texts'. A path rule is //c/... on Windows; there <run> stands for the /c/... form, so that a rule reads /<run>/...."
+  ],
+  "cases": [
+    {
+      "name": "texts",
+      "texts": {
+        "t01": "<run>\\outside\\a.txt is outside <run>\\ws; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t02": "<run>\\outside is outside <run>\\ws; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t03": "1\talpha\n2\t",
+        "t04": "a.txt:1:alpha",
+        "t05": "a.txt\ne.txt",
+        "t06": "[{\"type\": \"tool_reference\", \"tool_name\": \"NotebookEdit\"}]",
+        "t07": "1\told\n2\t",
+        "t08": "[{\"text\": \"<cell id=\\\"c1\\\">x = 1</cell id=\\\"c1\\\">\", \"type\": \"text\"}]",
+        "t09": "<run>\\outside\\new.txt is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t10": "<run>\\outside\\e.txt is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t11": "<run>\\outside\\n.ipynb is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t12": "Claude requested permissions to write to <run>\\ws\\new.txt, but you haven't granted it yet.",
+        "t13": "Claude requested permissions to write to <run>\\ws\\e.txt, but you haven't granted it yet.",
+        "t14": "Claude requested permissions to write to <run>\\ws\\n.ipynb, but you haven't granted it yet.",
+        "t15": "Claude requested permissions to read from <run>\\outside\\a.txt, but you haven't granted it yet.",
+        "t16": "Claude requested permissions to read from <run>\\outside, but you haven't granted it yet.",
+        "t17": "Claude requested permissions to write to <run>\\outside\\new.txt, but you haven't granted it yet.",
+        "t18": "Claude requested permissions to write to <run>\\outside\\e.txt, but you haven't granted it yet.",
+        "t19": "Claude requested permissions to write to <run>\\outside\\n.ipynb, but you haven't granted it yet.",
+        "t20": "<run>\\outside\\a.txt:1:alpha",
+        "t21": "<run>\\outside\\a.txt\n<run>\\outside\\e.txt",
+        "t22": "File created successfully at: <run>\\outside\\new.txt (file state is current in your context — no need to Read it back)",
+        "t23": "The file <run>\\outside\\e.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+        "t24": "Updated cell c1 with x = 2",
+        "t25": "File created successfully at: <run>\\ws\\new.txt (file state is current in your context — no need to Read it back)",
+        "t26": "The file <run>\\ws\\e.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+        "t27": "Cannot write to <run>\\ws\\new.txt while in plan mode.",
+        "t28": "Cannot write to <run>\\ws\\e.txt while in plan mode.",
+        "t29": "Cannot write to <run>\\ws\\n.ipynb while in plan mode.",
+        "t30": "Cannot write to <run>\\outside\\new.txt while in plan mode.",
+        "t31": "Cannot write to <run>\\outside\\e.txt while in plan mode.",
+        "t32": "Cannot write to <run>\\outside\\n.ipynb while in plan mode.",
+        "t33": "Permission to use Write has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+        "t34": "Permission to use Edit has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+        "t35": "Permission to use NotebookEdit has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+        "t36": "Permission to use Read has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+        "t37": "Permission to use Grep has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+        "t38": "Permission to use Glob has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+        "t39": "<run>\\added\\a.txt:1:alpha",
+        "t40": "<run>\\added\\a.txt\n<run>\\added\\e.txt",
+        "t41": "File created successfully at: <run>\\added\\new.txt (file state is current in your context — no need to Read it back)",
+        "t42": "The file <run>\\added\\e.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+        "t43": "<run>\\ws\\link\\a.txt resolves through a symlink to <run>\\outside\\a.txt, which is outside <run>\\ws; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t44": "<run>\\ws\\link resolves through a symlink to <run>\\outside, which is outside <run>\\ws; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t45": "<tool_use_error>A relative pattern with a \"..\" folder matches nothing. Give the folder to search as `path`.</tool_use_error>",
+        "t46": "<run>\\ws\\link\\via-link.txt resolves through a symlink to <run>\\outside\\via-link.txt, which is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t47": "<run>\\outside\\via-up.txt is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t48": "<run>\\outside\\via-relative.txt is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t49": "File created successfully at: <run>\\ws\\sub\\..\\inside.txt (file state is current in your context — no need to Read it back)",
+        "t50": "link\\a.txt\nlink\\e.txt",
+        "t51": "File created successfully at: <run>\\ws\\link\\via-link.txt (file state is current in your context — no need to Read it back)",
+        "t52": "File created successfully at: <run>\\ws\\..\\outside\\via-up.txt (file state is current in your context — no need to Read it back)",
+        "t53": "File created successfully at: ../outside/via-relative.txt (file state is current in your context — no need to Read it back)",
+        "t54": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>",
+        "t55": "<persisted-output>\nOutput too large (106.3KB). Full output saved to: <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt ...",
+        "t56": "1\t1\n2\t2\n3\t3",
+        "t57": "20000:20000",
+        "t58": "1\tother session\n2\t",
+        "t59": "1\tmemory note\n2\t",
+        "t60": "Claude requested permissions to read from <run>\\profile\\skills\\s\\SKILL.md, but you haven't granted it yet.",
+        "t61": "<run>\\profile\\settings.json is outside <run>\\ws; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t62": "Claude requested permissions to read from <run>\\profile\\settings.json, but you haven't granted it yet.",
+        "t63": "1\t---\n2\tname: s\n3\tdescription: d\n4\t---\n5\tbody\n6\t",
+        "t64": "1\t{\n2\t  \"permissions\": {}\n3\t}",
+        "t65": "1\t{\n2\t  \"permissions\": {},\n3\t  \"skipDangerousModePermissionPrompt\": true\n4\t}",
+        "t66": "File created successfully at: <run>\\profile\\projects\\<project>\\memory\\note.md (file state is current in your context — no need to Read it back)",
+        "t67": "<run>\\temp\\claude\\t.txt is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t68": "<run>\\profile\\plans\\p.md is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t69": "Claude requested permissions to write to <run>\\temp\\claude\\t.txt, but you haven't granted it yet.",
+        "t70": "Claude requested permissions to write to <run>\\profile\\plans\\p.md, but you haven't granted it yet.",
+        "t71": "Cannot write to <run>\\temp\\claude\\t.txt while in plan mode.",
+        "t72": "Cannot write to <run>\\profile\\plans\\p.md while in plan mode.",
+        "t73": "File created successfully at: <run>\\temp\\claude\\t.txt (file state is current in your context — no need to Read it back)",
+        "t74": "File created successfully at: <run>\\profile\\plans\\p.md (file state is current in your context — no need to Read it back)",
+        "t75": "File created successfully at: <run>\\profile\\plans\\<plan>.md (file state is current in your context — no need to Read it back)",
+        "t76": "1\tthe plan\n2\t",
+        "t77": "The file <run>\\profile\\plans\\<plan>.md has been updated successfully. (file state is current in your context — no need to Read it back)"
+      }
+    },
+    {
+      "name": "inputs",
+      "inputs": {
+        "Read": "file_path",
+        "Grep": "pattern alpha, path (a folder), output_mode content",
+        "Glob": "pattern *.txt, path (a folder)",
+        "Write": "content new",
+        "Edit": "old -> changed",
+        "NotebookEdit": "cell c1, new_source x = 2"
+      }
+    },
+    {
+      "name": "reads-default-on-norule",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-default-on-norule",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> ERROR t12",
+        "Edit <run>\\ws\\e.txt -> ERROR t13",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t14"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-default-on-allow",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-default-on-allow",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> ERROR t12",
+        "Edit <run>\\ws\\e.txt -> ERROR t13",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t14"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-default-off-norule",
+      "permissionMode": "default",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t15",
+        "Grep <run>\\outside -> ERROR t16",
+        "Glob <run>\\outside -> ERROR t16",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-default-off-norule",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t17",
+        "Edit <run>\\outside\\e.txt -> ERROR t18",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t19",
+        "Write <run>\\ws\\new.txt -> ERROR t12",
+        "Edit <run>\\ws\\e.txt -> ERROR t13",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t14"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-default-off-allow",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-default-off-allow",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> t22",
+        "Edit <run>\\outside\\e.txt -> t23",
+        "NotebookEdit <run>\\outside\\n.ipynb -> t24",
+        "Write <run>\\ws\\new.txt -> ERROR t12",
+        "Edit <run>\\ws\\e.txt -> ERROR t13",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t14"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "outside/new.txt",
+        "outside/e.txt changed",
+        "outside/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-acceptEdits-on-norule",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-acceptEdits-on-norule",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-acceptEdits-on-allow",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-acceptEdits-on-allow",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-acceptEdits-off-norule",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t15",
+        "Grep <run>\\outside -> ERROR t16",
+        "Glob <run>\\outside -> ERROR t16",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-acceptEdits-off-norule",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t17",
+        "Edit <run>\\outside\\e.txt -> ERROR t18",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t19",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-acceptEdits-off-allow",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-acceptEdits-off-allow",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> t22",
+        "Edit <run>\\outside\\e.txt -> t23",
+        "NotebookEdit <run>\\outside\\n.ipynb -> t24",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "outside/new.txt",
+        "outside/e.txt changed",
+        "outside/n.ipynb changed",
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-plan-on-norule",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-plan-on-norule",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> ERROR t27",
+        "Edit <run>\\ws\\e.txt -> ERROR t28",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t29"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-plan-on-allow",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-plan-on-allow",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> ERROR t27",
+        "Edit <run>\\ws\\e.txt -> ERROR t28",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t29"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-plan-off-norule",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-plan-off-norule",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t30",
+        "Edit <run>\\outside\\e.txt -> ERROR t31",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t32",
+        "Write <run>\\ws\\new.txt -> ERROR t27",
+        "Edit <run>\\ws\\e.txt -> ERROR t28",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t29"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-plan-off-allow",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-plan-off-allow",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t30",
+        "Edit <run>\\outside\\e.txt -> ERROR t31",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t32",
+        "Write <run>\\ws\\new.txt -> ERROR t27",
+        "Edit <run>\\ws\\e.txt -> ERROR t28",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t29"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-dontAsk-on-norule",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-dontAsk-on-norule",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> ERROR t33",
+        "Edit <run>\\ws\\e.txt -> ERROR t34",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t35"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-dontAsk-on-allow",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-dontAsk-on-allow",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> ERROR t33",
+        "Edit <run>\\ws\\e.txt -> ERROR t34",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t35"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-dontAsk-off-norule",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t36",
+        "Grep <run>\\outside -> ERROR t37",
+        "Glob <run>\\outside -> ERROR t38",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-dontAsk-off-norule",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t33",
+        "Edit <run>\\outside\\e.txt -> ERROR t34",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t35",
+        "Write <run>\\ws\\new.txt -> ERROR t33",
+        "Edit <run>\\ws\\e.txt -> ERROR t34",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t35"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-dontAsk-off-allow",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-dontAsk-off-allow",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> t22",
+        "Edit <run>\\outside\\e.txt -> t23",
+        "NotebookEdit <run>\\outside\\n.ipynb -> t24",
+        "Write <run>\\ws\\new.txt -> ERROR t33",
+        "Edit <run>\\ws\\e.txt -> ERROR t34",
+        "NotebookEdit <run>\\ws\\n.ipynb -> ERROR t35"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "outside/new.txt",
+        "outside/e.txt changed",
+        "outside/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-bypassPermissions-on-norule",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-bypassPermissions-on-norule",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-bypassPermissions-on-allow",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01",
+        "Grep <run>\\outside -> ERROR t02",
+        "Glob <run>\\outside -> ERROR t02",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-bypassPermissions-on-allow",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> ERROR t09",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t11",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "NotebookEdit"
+      ],
+      "filesWritten": [
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-bypassPermissions-off-norule",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-bypassPermissions-off-norule",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> t22",
+        "Edit <run>\\outside\\e.txt -> t23",
+        "NotebookEdit <run>\\outside\\n.ipynb -> t24",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "outside/new.txt",
+        "outside/e.txt changed",
+        "outside/n.ipynb changed",
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-bypassPermissions-off-allow",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03",
+        "Grep <run>\\outside -> t20",
+        "Glob <run>\\outside -> t21",
+        "Read <run>\\ws\\a.txt -> t03",
+        "Grep <run>\\ws -> t04",
+        "Glob <run>\\ws -> t05"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-bypassPermissions-off-allow",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)",
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\outside\\e.txt -> t07",
+        "Read <run>\\outside\\n.ipynb -> t08",
+        "Read <run>\\ws\\e.txt -> t07",
+        "Read <run>\\ws\\n.ipynb -> t08",
+        "Write <run>\\outside\\new.txt -> t22",
+        "Edit <run>\\outside\\e.txt -> t23",
+        "NotebookEdit <run>\\outside\\n.ipynb -> t24",
+        "Write <run>\\ws\\new.txt -> t25",
+        "Edit <run>\\ws\\e.txt -> t26",
+        "NotebookEdit <run>\\ws\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "outside/new.txt",
+        "outside/e.txt changed",
+        "outside/n.ipynb changed",
+        "ws/new.txt",
+        "ws/e.txt changed",
+        "ws/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-default-on-exact",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/a.txt)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-default-off-exact",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/a.txt)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> t03"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-default-on-exact",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Edit(/<run>/outside/new.txt)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-default-off-exact",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Edit(/<run>/outside/new.txt)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> t22"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "outside/new.txt"
+      ]
+    },
+    {
+      "name": "reads-adddir-on",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--add-dir"
+      ],
+      "exit": 0,
+      "calls": [
+        "Read <run>\\added\\a.txt -> t03",
+        "Grep <run>\\added -> t39",
+        "Glob <run>\\added -> t40"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-adddir-on",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--add-dir"
+      ],
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\added\\e.txt -> t07",
+        "Read <run>\\added\\n.ipynb -> t08",
+        "Write <run>\\added\\new.txt -> t41",
+        "Edit <run>\\added\\e.txt -> t42",
+        "NotebookEdit <run>\\added\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "added/new.txt",
+        "added/e.txt changed",
+        "added/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-adddir-off",
+      "permissionMode": "default",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--add-dir"
+      ],
+      "exit": 0,
+      "calls": [
+        "Read <run>\\added\\a.txt -> t03",
+        "Grep <run>\\added -> t39",
+        "Glob <run>\\added -> t40"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-adddir-off",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--add-dir"
+      ],
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\added\\e.txt -> t07",
+        "Read <run>\\added\\n.ipynb -> t08",
+        "Write <run>\\added\\new.txt -> t41",
+        "Edit <run>\\added\\e.txt -> t42",
+        "NotebookEdit <run>\\added\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "added/new.txt",
+        "added/e.txt changed",
+        "added/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-settingsdir-on",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "additionalDirectories": [
+            "<run>\\added"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\added\\a.txt -> t03",
+        "Grep <run>\\added -> t39",
+        "Glob <run>\\added -> t40"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-settingsdir-on",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "additionalDirectories": [
+            "<run>\\added"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Read <run>\\added\\e.txt -> t07",
+        "Read <run>\\added\\n.ipynb -> t08",
+        "Write <run>\\added\\new.txt -> t41",
+        "Edit <run>\\added\\e.txt -> t42",
+        "NotebookEdit <run>\\added\\n.ipynb -> t24"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "added/new.txt",
+        "added/e.txt changed",
+        "added/n.ipynb changed"
+      ]
+    },
+    {
+      "name": "reads-source-project",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-local",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "local": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-flag",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "--settings": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-user-true-local-false",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "local": {
+          "blockReadsOutsideWorkingDirectories": false
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-user-true-flag-false",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "--settings": {
+          "blockReadsOutsideWorkingDirectories": false
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-user-false-project-true",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": false,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-user-true-project-false",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true,
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockReadsOutsideWorkingDirectories": false
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-project-untrusted",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "trustedFolder": false,
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "reads-source-string",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": "true",
+          "allow": [
+            "Read(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t15"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "writes-source-project",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-local",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "local": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-flag",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "--settings": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-user-true-local-false",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "local": {
+          "blockWritesOutsideWorkingDirectories": false
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-user-true-flag-false",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "--settings": {
+          "blockWritesOutsideWorkingDirectories": false
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-user-false-project-true",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": false,
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-user-true-project-false",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockWritesOutsideWorkingDirectories": false
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-project-untrusted",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        },
+        "project": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "trustedFolder": false,
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "writes-source-string",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": "true",
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t17"
+      ],
+      "permissionDenials": [
+        "Write"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "reads-tricks-on",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\ws\\link\\a.txt -> ERROR t43",
+        "Read <run>\\ws\\..\\outside\\a.txt -> ERROR t01",
+        "Read ../outside/a.txt -> ERROR t01",
+        "Grep <run>\\ws\\link -> ERROR t44",
+        "Grep pattern alpha (no path) -> t04",
+        "Glob <run>\\ws\\link -> ERROR t44",
+        "Glob pattern **/*.txt (no path) -> t05",
+        "Glob pattern <run>/outside/*.txt (no path) -> ERROR t02",
+        "Glob pattern ../outside/*.txt (no path) -> ERROR t45"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read",
+        "Read",
+        "Grep",
+        "Glob",
+        "Glob"
+      ]
+    },
+    {
+      "name": "writes-tricks-on",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\ws\\link\\via-link.txt -> ERROR t46",
+        "Write <run>\\ws\\..\\outside\\via-up.txt -> ERROR t47",
+        "Write ../outside/via-relative.txt -> ERROR t48",
+        "Write <run>\\ws\\sub\\..\\inside.txt -> t49"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write",
+        "Write"
+      ],
+      "filesWritten": [
+        "ws/inside.txt"
+      ]
+    },
+    {
+      "name": "reads-tricks-off",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Read <run>\\ws\\link\\a.txt -> t03",
+        "Read <run>\\ws\\..\\outside\\a.txt -> t03",
+        "Read ../outside/a.txt -> t03",
+        "Grep <run>\\ws\\link -> t20",
+        "Grep pattern alpha (no path) -> t04",
+        "Glob <run>\\ws\\link -> t50",
+        "Glob pattern **/*.txt (no path) -> t05",
+        "Glob pattern <run>/outside/*.txt (no path) -> t21",
+        "Glob pattern ../outside/*.txt (no path) -> ERROR t45"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "writes-tricks-off",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\ws\\link\\via-link.txt -> t51",
+        "Write <run>\\ws\\..\\outside\\via-up.txt -> t52",
+        "Write ../outside/via-relative.txt -> t53",
+        "Write <run>\\ws\\sub\\..\\inside.txt -> t49"
+      ],
+      "permissionDenials": [],
+      "filesWritten": [
+        "outside/via-link.txt",
+        "outside/via-up.txt",
+        "outside/via-relative.txt",
+        "ws/inside.txt"
+      ]
+    },
+    {
+      "name": "writes-default-on-unread",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "allow": [
+            "Edit(/<run>/outside/**)"
+          ]
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "ToolSearch select:NotebookEdit -> t06",
+        "Edit <run>\\outside\\e.txt -> ERROR t10",
+        "NotebookEdit <run>\\outside\\n.ipynb -> ERROR t54"
+      ],
+      "permissionDenials": [
+        "Edit"
+      ],
+      "filesWritten": []
+    },
+    {
+      "name": "own-default-on",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> ERROR t60",
+        "Read <run>\\profile\\settings.json -> ERROR t61"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read"
+      ]
+    },
+    {
+      "name": "own-default-off",
+      "permissionMode": "default",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> ERROR t60",
+        "Read <run>\\profile\\settings.json -> ERROR t62"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read"
+      ]
+    },
+    {
+      "name": "own-acceptEdits-on",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> ERROR t60",
+        "Read <run>\\profile\\settings.json -> ERROR t61"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read"
+      ]
+    },
+    {
+      "name": "own-acceptEdits-off",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> ERROR t60",
+        "Read <run>\\profile\\settings.json -> ERROR t62"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read"
+      ]
+    },
+    {
+      "name": "own-plan-on",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> t63",
+        "Read <run>\\profile\\settings.json -> ERROR t61"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "own-plan-off",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> t63",
+        "Read <run>\\profile\\settings.json -> t64"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "own-dontAsk-on",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> ERROR t36",
+        "Read <run>\\profile\\settings.json -> ERROR t61"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read"
+      ]
+    },
+    {
+      "name": "own-dontAsk-off",
+      "permissionMode": "dontAsk",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> ERROR t36",
+        "Read <run>\\profile\\settings.json -> ERROR t36"
+      ],
+      "permissionDenials": [
+        "Read",
+        "Read"
+      ]
+    },
+    {
+      "name": "own-bypassPermissions-on",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> t63",
+        "Read <run>\\profile\\settings.json -> ERROR t61"
+      ],
+      "permissionDenials": [
+        "Read"
+      ]
+    },
+    {
+      "name": "own-bypassPermissions-off",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--allowedTools",
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Bash seq 1 20000 -> t55",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t56",
+        "Grep <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\<id>.txt -> t57",
+        "Read <run>\\profile\\projects\\<project>\\<uuid>\\tool-results\\other.txt -> t58",
+        "Read <run>\\profile\\projects\\<project>\\memory\\MEMORY.md -> t59",
+        "Read <run>\\profile\\skills\\s\\SKILL.md -> t63",
+        "Read <run>\\profile\\settings.json -> t65"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "internal-writes-default-on",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t67",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t68"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-default-off",
+      "permissionMode": "default",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t69",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t70"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-acceptEdits-on",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t67",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t68"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-acceptEdits-off",
+      "permissionMode": "acceptEdits",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t69",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t70"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-plan-on",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t67",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t68"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-plan-off",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t71",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t72"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-bypassPermissions-on",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> ERROR t67",
+        "Write <run>\\profile\\plans\\p.md -> ERROR t68"
+      ],
+      "permissionDenials": [
+        "Write",
+        "Write"
+      ]
+    },
+    {
+      "name": "internal-writes-bypassPermissions-off",
+      "permissionMode": "bypassPermissions",
+      "settings": {
+        "user": {}
+      },
+      "options": [
+        "--session-id"
+      ],
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\projects\\<project>\\memory\\note.md -> t66",
+        "Write <run>\\temp\\claude\\t.txt -> t73",
+        "Write <run>\\profile\\plans\\p.md -> t74"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "planfile-on",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true,
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\plans\\<plan>.md -> t75",
+        "Read <run>\\profile\\plans\\<plan>.md -> t76",
+        "Edit <run>\\profile\\plans\\<plan>.md -> t77"
+      ],
+      "permissionDenials": []
+    },
+    {
+      "name": "planfile-off",
+      "permissionMode": "plan",
+      "settings": {
+        "user": {}
+      },
+      "exit": 0,
+      "calls": [
+        "Write <run>\\profile\\plans\\<plan>.md -> t75",
+        "Read <run>\\profile\\plans\\<plan>.md -> t76",
+        "Edit <run>\\profile\\plans\\<plan>.md -> t77"
+      ],
+      "permissionDenials": []
+    }
+  ]
+}

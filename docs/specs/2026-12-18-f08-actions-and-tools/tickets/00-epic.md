@@ -3,10 +3,10 @@ id: f08-actions-and-tools/00
 type: epic
 title: "Cut the open work of F08 Actions and tools into tickets"
 status: in-progress
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:2eba0793346eb36bdff4f8eb885a59115a212ea0aa4d900fe0db6888120a5652"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:0e17989b1fc84d4c858b38c2e24dfb0ddf6bd9a36c76645254075da28e678ff0"
 spec: docs/specs/2026-12-18-f08-actions-and-tools/spec.md
-spec_digest: "sha256:08c87784f219423f05dc58e5833285007ad7aab2c5aa918839c14d4c59ee4381"
+spec_digest: "sha256:3ec508feaf698f711428f4af0afe03196b78e01c9229fafbd0fe19999ec27bc8"
 method: flow
 tracker: local
 tracker_container: ""
@@ -80,8 +80,6 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 | 2 | 08 AskUserQuestion matches its recordings and its timeout | story | 32 | M | low | review |
 | 2 | 41 The sandbox commands, tool input and settings answer that there is no sandbox | story | 38 | M | medium | review |
 | 2 | 42 Managed settings can require a sandbox or leave a platform out | story | 38 | S | medium | review |
-| 2 | 44 A REPL script has the helpers of the reference and can go on in the background | story | 23 | M | medium | review |
-| 2 | 45 The shell asks once before REPL mode comes on, and shows what a script does | story | 23 | M | medium | review |
 
 2 waves; at most 37 tickets to build at the same time.
 
@@ -141,7 +139,7 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 | R50 | 21 |
 | R51 | 21 |
 | R52 | 22 |
-| R53 | 23, 44, 45 |
+| R53 | 23 |
 | R54 | 24 |
 | R57 | 25 |
 | R58 | 29 |
@@ -158,9 +156,9 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 - The real sandbox waits until after the first release (product-parity/D52), so 19, 20 and 39 are cancelled and 25 holds their rows. 38, 41, 42 and 43 build what Ryuzi says and does without one, and 38 goes first, because today a setting that requires a sandbox passes in silence. 41 and 42 wait for 38, whose reason they print. 42 stays draft until f09-settings-and-policy/26 reads managed settings.
 - The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 26, 27 and 28 are risk high: 26 lets commands run that ask today, and 27 and 28 close removals and edits that run today without a question. 27 and 28 are worth building first. 26, 27, 28 and 29 change the same decision of a Bash command, so each keeps the recordings of the others green.
-- 02, 03, 04, 10, 11, 12, 13, 14, 15, 17, 22, 29 to 33, 35 to 38, 40 to 45 are risk medium: each changes a decision, a launch path or a request that other tickets also touch.
+- 02, 03, 04, 10, 11, 12, 13, 14, 15, 17, 22, 29 to 33, 35 to 38, 40 to 43 are risk medium: each changes a decision, a launch path or a request that other tickets also touch.
 - 08 waits for 32, because its countdown is drawn in the dialog that 32 brings.
-- 23 begins with a probe of 2.1.358 (ADR 0107). When the reference does not turn REPL mode on, 23 ends there and cancels 44 and 45. When it does, the rest of 23 needs the `--settings` source of f09-settings-and-policy/03, so that ticket goes first. 23 is risk high: its scripts make calls that nobody typed, and each must be decided on its own.
+- 23 was the probe of 2.1.358 that ADR 0107 asks for. The reference did not turn REPL mode on, so 23 is done without a build, and 44 and 45 are cancelled.
 - 01 recorded R1, R8, R12, R13, R16, R29 and R40 as delivered before the plan. 2.1.358 or the source opened them again, and the ledger names the ticket of each.
 - 25 stays draft: R9 is deferred to the further platforms phase, R32 to the server and web-app phase, whose first item is auto mode (product-parity/D21), R43 and R49 to the server and web-app phase, and R47, R48, R57 and R61 to after the first release.
 - 21 builds ReportFindings only. It still covers R50, because f01-cli-and-print/09, a ticket of another spec, delivered the StructuredOutput tool.

@@ -4,8 +4,8 @@ spec_id: f08-actions-and-tools
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:08c87784f219423f05dc58e5833285007ad7aab2c5aa918839c14d4c59ee4381"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:3ec508feaf698f711428f4af0afe03196b78e01c9229fafbd0fe19999ec27bc8"
 language: id
 published: []
 tickets: ""
@@ -59,7 +59,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R17** | Once a language server has connected, the LSP tool answers definition, reference, symbol and hover operations. | chunk-706v46py.js: "searchHint:"code intelligence (definitions, references, symbols, hover)"" | in |
 | **R18** | The WebFetch tool fetches `url`, answers `prompt` about the page from `offset`, follows the recorded redirect, size and cache limits and the WebFetch variables, and checks the domain before the request. | chunk-apeq4vjx.js: "searchHint:"fetch and extract content from a URL""; research/register.md, the WebFetch rows | in; Deviates: ADR 0042 |
 | **R19** | The WebSearch tool searches the web for `query` within `allowed_domains` and `blocked_domains` and returns its sources, following the web search variables. | chunk-706v46py.js: "searchHint:"search the web for current information""; research/register.md, the WebSearch rows | in; Deviates: ADR 0057, ADR 0053 |
-| **R20** | The AskUserQuestion tool shows one to four questions with options and an Other input, returns the answers with the call's id, and follows `askUserQuestionTimeout` and the question variables. Text typed on any option is the answer in the user's own words, Escape moves it to the composer, and the other calls of the reply do not run. The preview format variable is f02/R65's. | chunk-8a0csnnw.js: "searchHint:"prompt the user with a multiple-choice question""; research/register.md, the AskUserQuestion rows; changelog 2.1.339: "type on any option to answer in your own words"; changelog 2.1.345: "other actions that it had planned in the same reply no longer run" | in |
+| **R20** | The AskUserQuestion tool shows one to four questions with options and a `Type something else` row, returns the answers with the call's id, and follows `askUserQuestionTimeout` and the question variables. Text typed on any option is the answer in the user's own words, or the note of an option chosen after it. Escape moves it to the composer. The calls that stand after the question in the same reply do not run. An option with `preview` is refused. The preview format variable is f02/R65's. | chunk-8a0csnnw.js: "searchHint:"prompt the user with a multiple-choice question""; research/register.md, the AskUserQuestion rows; changelog 2.1.339: "type on any option to answer in your own words"; changelog 2.1.345: "other actions that it had planned in the same reply no longer run" | in |
 | **R21** | The TodoWrite tool replaces the Session's checklist of `todos` and shows it, offered in place of the task tools when `CLAUDE_CODE_ENABLE_TASKS` is false, where `CLAUDE_CODE_ENABLE_TODO_TOOLS`, the Model and `todoFeatureEnabled` allow. | chunk-706v46py.js: "searchHint:"manage the session task checklist"" | in |
 | **R22** | Deferred tools are offered by name and loaded through the ToolSearch tool (`select:` lookups and keyword searches, `max_results`), following the tool search variables. | chunk-mhtjeqr1.js: "Reserved placeholder that keeps deferred tool loading active; never call this tool." | in; Deviates: ADR 0058 |
 | **R23** | `--tools` sets which built-in tools a Session offers. | chunk-ht86dyvc.js: ".option("--tools <tools...>"" | in |

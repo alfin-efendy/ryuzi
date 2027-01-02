@@ -1,0 +1,3634 @@
+{
+  "case": "agent-resume-restart",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "windows",
+  "host": "Windows 11",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-agents/driver/f12_102_cases.py",
+    "fixtureFile": "stock/cap-s1-agents/driver/f12_102_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline: a loopback mock Provider that answers by marker, a dead proxy, fresh home, profile and folders per run; PATH holds Windows system folders only (the Bash tool found Git Bash by itself). NO_COLOR is set; prompt suggestions are off. Nothing but 127.0.0.1 was contacted. /fork started the background service; its processes were ended by PID after the run.",
+    "Model claude-opus-5-5 given by --model. note.txt holds NOTE_CONTENT_102. Local settings allow Read and Bash(sleep:*).",
+    "The mock's replies are in the case file. The sub-agent: general-purpose, name alpha, run_in_background true. Where it ends it reads note.txt and reports ALPHA_REPORT_1. Where it is stopped, its Bash call `sleep 45` runs at the stop.",
+    "The send prompt P_SEND makes the Model load SendMessage by ToolSearch, send to `alpha` (toolu_sm_p_send) and then to the agent ID (toolu_sm2_p_send).",
+    "ConPTY 120x40, fullscreen renderer; user settings theme auto and disableAutoMode disable (manual mode).",
+    "One run of each case (x-same and ctrlc-print-resume were run again and gave the same answers)."
+  ],
+  "summary": "A sub-agent that ended, that Ctrl+C stopped or that TaskStop stopped is resumed by a message in the same Session and after an exit and --resume in the shell, by name or by agent ID. A sub-agent that x or the stop chord stopped is never resumed: not in the same Session, not after --resume, not after /branch. `-p --resume` refuses a sub-agent that Ctrl+C stopped in the shell; the shell's --resume resumes it. After /branch the name is not known (`No agent named 'alpha' is reachable.`); the agent ID works as far as the kind of stop allows it. After --resume --fork-session and in the session /fork starts, the agent ID gives `No transcript found for agent ID`. The Ctrl+C resume puts a note before the message that says the person stopped the agents and that the agent has now been resumed; the history before it still holds the person's rejection. The TaskStop resume's history holds `[Tool call not completed: your task was stopped. ...` and no words of a person's refusal.",
+  "coverage": {
+    "recorded": [
+      "Ended, Ctrl+C, stop chord, x and TaskStop, each with a message in the same Session, after --resume and after /branch.",
+      "Ctrl+C, chord and x with `-p --resume`.",
+      "--resume --fork-session (ended, Ctrl+C) and /fork (ended).",
+      "The stop's screen, the send's screen, the sub-agent's requests and the transcript files."
+    ],
+    "notRecorded": [
+      "A resume after the plan's usage limit: the wait needs a claude.ai subscription, and no account is used.",
+      "/tasks as a way to stop.",
+      "Styles and colours.",
+      "A sub-agent in a worktree and a one-shot type."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder.",
+    "<agentId>, <agentId2> are agent IDs and <agentId:7> the first seven characters of one.",
+    "<session> is the fixed Session ID of the first launch; other UUIDs are <uuid>, <uuid2>.",
+    "<ref> is SendMessage's pin ref, <clock> a time of day, <ms> a duration.",
+    "A text over 600 characters is given as its length, SHA-256 and first words.",
+    "System messages of a request and the transcript records of the kinds api-request* and attachment are left out.",
+    "Of a meta file only agentType, model, stoppedByUser, sweptByStop, finished and isFork are kept.",
+    "A screen is its last 14 rows that are not blank or a ruler."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "cases": [
+    {
+      "name": "ended-same",
+      "about": "the sub-agent ended, then a message in the same Session",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 0s",
+              "● NOTED",
+              "✻ Churned for 1s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ],
+            "sent": [
+              "  ⎿  Resuming agent alpha",
+              "  ⎿  Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is",
+              "     running to the background just now, so the message waits for that round unless something moves sooner. If it",
+              "     finishes first, it is resumed with the message and notifies again, so wait for that notification before",
+              "     resending.",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 10s",
+              "● NOTED",
+              "● Agent \"Worker Alpha\" finished · 11s",
+              "● NOTED",
+              "✻ Cooked for 4s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ended-resume",
+      "about": "the sub-agent ended, then exit, --resume and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 1s",
+              "● NOTED",
+              "✻ Cooked for 1s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "  ⎿  Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is",
+              "     running to the background just now, so the message waits for that round unless something moves sooner. If it",
+              "     finishes first, it is resumed with the message and notifies again, so wait for that notification before",
+              "     resending.",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 3s",
+              "● NOTED",
+              "✻ Cogitated for 4s · done <clock>",
+              "● Agent \"Worker Alpha\" finished · 4s",
+              "● NOTED",
+              "✻ Cogitated for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ended-branch",
+      "about": "the sub-agent ended, then /branch and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "type /branch",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 1s",
+              "● NOTED",
+              "✻ Brewed for 1s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ],
+            "branch": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Crunched for 0s · done <clock>",
+              "● Agent \"Worker Alpha\" finished · 1s",
+              "● NOTED",
+              "✻ Brewed for 1s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ],
+            "sent": [
+              "✻ Brewed for 1s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯ P_SEND go on.",
+              "  ⎿  Not sent — no agent named 'alpha' is reachable.",
+              "  ⎿  Resuming agent afd48bb",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 14s",
+              "● NOTED",
+              "✻ Worked for 3s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent afd48bb",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm2_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrlc-same",
+      "about": "Ctrl+C at an idle prompt (one press), then a message in the same Session",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 7s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "  ⎿  Resuming agent alpha",
+              "  ⎿  Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is",
+              "     running to the background just now, so the message waits for that round unless something moves sooner. If it",
+              "     finishes first, it is resumed with the message and notifies again, so wait for that notification before",
+              "     resending.",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 17s",
+              "● NOTED",
+              "● Agent \"Worker Alpha\" finished · 18s",
+              "● NOTED",
+              "✻ Sautéed for 18s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+                  "isError": true
+                },
+                {
+                  "text": "[Request interrupted by user for tool use]\n"
+                },
+                {
+                  "text": "<system-reminder>\nThe user stopped the background agents, including you. You have now been resumed, so a line above that tells you to stop and wait no longer holds. A tool call that was running then may have run in part or in full, so check before you repeat it. Background commands and agents that you started may have ended, and their reports may be lost.\n</system-reminder>\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Task \"Worker Alpha\" was stopped by the user"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta), user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrlc-resume",
+      "about": "Ctrl+C at an idle prompt (one press), then exit, --resume and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 7s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "  ⎿  Resuming agent alpha",
+              "  ⎿  Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is",
+              "     running to the background just now, so the message waits for that round unless something moves sooner. If it",
+              "     finishes first, it is resumed with the message and notifies again, so wait for that notification before",
+              "     resending.",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 3s",
+              "● NOTED",
+              "● Agent \"Worker Alpha\" finished · 4s",
+              "● NOTED",
+              "✻ Worked for 4s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+                  "isError": true
+                },
+                {
+                  "text": "[Request interrupted by user for tool use]\n"
+                },
+                {
+                  "text": "<system-reminder>\nThe user stopped the background agents, including you. You have now been resumed, so a line above that tells you to stop and wait no longer holds. A tool call that was running then may have run in part or in full, so check before you repeat it. Background commands and agents that you started may have ended, and their reports may be lost.\n</system-reminder>\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "status": "stopped",
+          "summary": "Background agent \"Worker Alpha\" was stopped"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta), user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrlc-branch",
+      "about": "Ctrl+C at an idle prompt (one press), then /branch and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "type /branch",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 7s · ↓ 17 tokens"
+            ],
+            "branch": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Cogitated for 0s · done <clock>",
+              "∷ Background agents stopped",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ general-purpose  Worker Alpha                                                           stopped · 7s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯ P_SEND go on.",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "  ⎿  Not sent — no agent named 'alpha' is reachable.",
+              "  ⎿  Resuming agent a0223be",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 20s",
+              "● NOTED",
+              "✻ Cooked for 21s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent a0223be",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+                  "isError": true
+                },
+                {
+                  "text": "[Request interrupted by user for tool use]\n"
+                },
+                {
+                  "text": "<system-reminder>\nThe user stopped the background agents, including you. You have now been resumed, so a line above that tells you to stop and wait no longer holds. A tool call that was running then may have run in part or in full, so check before you repeat it. Background commands and agents that you started may have ended, and their reports may be lost.\n</system-reminder>\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Task \"Worker Alpha\" was stopped by the user"
+        },
+        {
+          "tool-use-id": "toolu_sm2_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta), user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "chord-same",
+      "about": "the stop chord Ctrl+X Ctrl+K, pressed twice (the first press asks), then a message in the same Session",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+X Ctrl+K",
+            "key Ctrl+X Ctrl+K",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "chord-1": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "                                                                         ctrl+x ctrl+k again to stop background agents",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                               9s · ↓ 17 tokens"
+            ],
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Sautéed for 10s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                    stopped · 10s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Sautéed for 10s · done <clock>",
+              "❯ P_SEND go on.",
+              "  ⎿  Agent \"alpha\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if",
+              "     the user explicitly asks.",
+              "  ⎿  Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent",
+              "     for it if the user explicitly asks.",
+              "● SENT_DONE",
+              "✻ Baked for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                    stopped · 10s · ↓ 17 tokens"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"alpha\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Task \"Worker Alpha\" was stopped by the user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "chord-resume",
+      "about": "the stop chord Ctrl+X Ctrl+K, pressed twice (the first press asks), then exit, --resume and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+X Ctrl+K",
+            "key Ctrl+X Ctrl+K",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "chord-1": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "                                                                         ctrl+x ctrl+k again to stop background agents",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                               9s · ↓ 17 tokens"
+            ],
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Baked for 10s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                    stopped · 10s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "✻ Cogitated for 0s · done <clock>",
+              "∷ Background agents stopped",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Baked for 10s · done <clock>",
+              "❯ P_SEND go on.",
+              "  ⎿  Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent",
+              "     if the user explicitly asks.",
+              "  ⎿  Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent",
+              "     if the user explicitly asks.",
+              "● SENT_DONE",
+              "✻ Crunched for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Task \"Worker Alpha\" was stopped by the user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "chord-branch",
+      "about": "the stop chord Ctrl+X Ctrl+K, pressed twice (the first press asks), then /branch and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+X Ctrl+K",
+            "key Ctrl+X Ctrl+K",
+            "type /branch",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "chord-1": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "                                                                         ctrl+x ctrl+k again to stop background agents",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                               9s · ↓ 17 tokens"
+            ],
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Crunched for 10s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                    stopped · 10s · ↓ 17 tokens"
+            ],
+            "branch": [
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Brewed for 0s · done <clock>",
+              "∷ Background agents stopped",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Crunched for 10s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ general-purpose  Worker Alpha                                                          stopped · 10s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "✻ Crunched for 10s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯ P_SEND go on.",
+              "  ⎿  Not sent — no agent named 'alpha' is reachable.",
+              "  ⎿  Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent",
+              "     for it if the user explicitly asks.",
+              "● SENT_DONE",
+              "✻ Worked for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ general-purpose  Worker Alpha                                                          stopped · 10s · ↓ 17 tokens"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Task \"Worker Alpha\" was stopped by the user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "x-same",
+      "about": "x on the sub-agent's row (Down, Down, x, Escape), then a message in the same Session",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Down",
+            "key Down",
+            "key x",
+            "key Escape",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Churned for 13s · done <clock>",
+              "❯",
+              "  enter to view · x to clear",
+              "  ● main",
+              "❯ ◯ alpha  Worker Alpha                                                                    stopped · 12s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Churned for 13s · done <clock>",
+              "❯ P_SEND go on.",
+              "  ⎿  Agent \"alpha\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if",
+              "     the user explicitly asks.",
+              "  ⎿  Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent",
+              "     for it if the user explicitly asks.",
+              "● SENT_DONE",
+              "✻ Crunched for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                    stopped · 12s · ↓ 17 tokens"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"alpha\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "x-resume",
+      "about": "x on the sub-agent's row (Down, Down, x, Escape), then exit, --resume and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Down",
+            "key Down",
+            "key x",
+            "key Escape",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Churned for 13s · done <clock>",
+              "❯",
+              "  enter to view · x to clear",
+              "  ● main",
+              "❯ ◯ alpha  Worker Alpha                                                                    stopped · 13s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "● LAUNCHED_DONE",
+              "✻ Baked for 0s · done <clock>",
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Churned for 13s · done <clock>",
+              "❯ P_SEND go on.",
+              "  ⎿  Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent",
+              "     if the user explicitly asks.",
+              "  ⎿  Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent",
+              "     if the user explicitly asks.",
+              "● SENT_DONE",
+              "✻ Baked for 1s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "x-branch",
+      "about": "x on the sub-agent's row (Down, Down, x, Escape), then /branch and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Down",
+            "key Down",
+            "key x",
+            "key Escape",
+            "type /branch",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Baked for 13s · done <clock>",
+              "❯",
+              "  enter to view · x to clear",
+              "  ● main",
+              "❯ ◯ alpha  Worker Alpha                                                                    stopped · 12s · ↓ 17 tokens"
+            ],
+            "branch": [
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Crunched for 0s · done <clock>",
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Baked for 13s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ general-purpose  Worker Alpha                                                          stopped · 12s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "✻ Baked for 13s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯ P_SEND go on.",
+              "  ⎿  Not sent — no agent named 'alpha' is reachable.",
+              "  ⎿  Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent",
+              "     for it if the user explicitly asks.",
+              "● SENT_DONE",
+              "✻ Sautéed for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ general-purpose  Worker Alpha                                                          stopped · 12s · ↓ 17 tokens"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "taskstop-same",
+      "about": "TaskStop while the sub-agent's Bash call ran, then a message in the same Session",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_STOP start a worker and stop it.",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_STOP start a worker and stop it.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● Stop Task",
+              "  ⎿  Worker Alpha · stopped",
+              "● STOPPED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by Claude",
+              "● NOTED",
+              "✻ Sautéed for 4s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 4s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "  ⎿  Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is",
+              "     running to the background just now, so the message waits for that round unless something moves sooner. If it",
+              "     finishes first, it is resumed with the message and notifies again, so wait for that notification before",
+              "     resending.",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 12s",
+              "● NOTED",
+              "✻ Baked for 3s · done <clock>",
+              "● Agent \"Worker Alpha\" finished · 14s",
+              "● NOTED",
+              "✻ Cooked for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_stop_p_stop",
+          "result": {
+            "message": "Successfully stopped task: <agentId> (Worker Alpha)",
+            "task_id": "<agentId>",
+            "task_type": "local_agent",
+            "command": "Worker Alpha"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "[Tool call not completed: your task was stopped. The call may have run in part or in full. Run it again only if a later message tells you to continue.]",
+                  "isError": true
+                },
+                {
+                  "text": "[This turn ended before it finished.]\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_stop",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "taskstop-resume",
+      "about": "TaskStop while the sub-agent's Bash call ran, then exit, --resume and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_STOP start a worker and stop it.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_STOP start a worker and stop it.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● Stop Task",
+              "  ⎿  Worker Alpha · stopped",
+              "● STOPPED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by Claude",
+              "● NOTED",
+              "✻ Crunched for 4s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 4s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "  ⎿  Resuming agent alpha",
+              "  ⎿  Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is",
+              "     running to the background just now, so the message waits for that round unless something moves sooner. If it",
+              "     finishes first, it is resumed with the message and notifies again, so wait for that notification before",
+              "     resending.",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 3s",
+              "● NOTED",
+              "● Agent \"Worker Alpha\" finished · 4s",
+              "● NOTED",
+              "✻ Crunched for 4s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_stop_p_stop",
+          "result": {
+            "message": "Successfully stopped task: <agentId> (Worker Alpha)",
+            "task_id": "<agentId>",
+            "task_type": "local_agent",
+            "command": "Worker Alpha"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "[Tool call not completed: your task was stopped. The call may have run in part or in full. Run it again only if a later message tells you to continue.]",
+                  "isError": true
+                },
+                {
+                  "text": "[This turn ended before it finished.]\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_stop",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "taskstop-branch",
+      "about": "TaskStop while the sub-agent's Bash call ran, then /branch and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_STOP start a worker and stop it.",
+            "type /branch",
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_STOP start a worker and stop it.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● Stop Task",
+              "  ⎿  Worker Alpha · stopped",
+              "● STOPPED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by Claude",
+              "● NOTED",
+              "✻ Baked for 4s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 4s · ↓ 17 tokens"
+            ],
+            "branch": [
+              "● Stop Task",
+              "  ⎿  Worker Alpha · stopped",
+              "● STOPPED_DONE",
+              "✻ Churned for 4s · done <clock>",
+              "● Agent \"Worker Alpha\" was stopped by Claude",
+              "● NOTED",
+              "✻ Baked for 4s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ general-purpose  Worker Alpha                                                           stopped · 4s · ↓ 17 tokens"
+            ],
+            "sent": [
+              "✻ Baked for 4s · done <clock>",
+              "❯ /branch",
+              "  ⎿  Branched session. You're now in the new one (<uuid>). Back to the original: /resume",
+              "     <session>, or claude -r <session> in a new terminal.",
+              "❯ P_SEND go on.",
+              "  ⎿  Not sent — no agent named 'alpha' is reachable.",
+              "  ⎿  Resuming agent a40b33d",
+              "● SENT_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 17s",
+              "● NOTED",
+              "✻ Crunched for 3s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_stop_p_stop",
+          "result": {
+            "message": "Successfully stopped task: <agentId> (Worker Alpha)",
+            "task_id": "<agentId>",
+            "task_type": "local_agent",
+            "command": "Worker Alpha"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent <agentId:7>",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "[Tool call not completed: your task was stopped. The call may have run in part or in full. Run it again only if a later message tells you to continue.]",
+                  "isError": true
+                },
+                {
+                  "text": "[This turn ended before it finished.]\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_stop",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+        },
+        {
+          "tool-use-id": "toolu_sm2_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<newSession>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrlc-print-resume",
+      "about": "Ctrl+C at an idle prompt (one press), then exit, `-p --resume` and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 7s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<session>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "stopped",
+              "summary": "Background agent \"Worker Alpha\" was stopped",
+              "toolUseId": null
+            },
+            {
+              "result": ""
+            },
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "status": "stopped",
+          "summary": "Background agent \"Worker Alpha\" was stopped"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "chord-print-resume",
+      "about": "the stop chord Ctrl+X Ctrl+K, pressed twice (the first press asks), then exit, `-p --resume` and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+X Ctrl+K",
+            "key Ctrl+X Ctrl+K",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "chord-1": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "                                                                         ctrl+x ctrl+k again to stop background agents",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                               9s · ↓ 17 tokens"
+            ],
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "● Task \"Worker Alpha\" was stopped by the user",
+              "● NOTED",
+              "✻ Cogitated for 10s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                    stopped · 10s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<session>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Task \"Worker Alpha\" was stopped by the user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "x-print-resume",
+      "about": "x on the sub-agent's row (Down, Down, x, Escape), then exit, `-p --resume` and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Down",
+            "key Down",
+            "key x",
+            "key Escape",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" was stopped by user",
+              "● NOTED",
+              "✻ Brewed for 13s · done <clock>",
+              "❯",
+              "  enter to view · x to clear",
+              "  ● main",
+              "❯ ◯ alpha  Worker Alpha                                                                    stopped · 12s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<session>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent <agentId> was stopped and won't be resumed. Treat its work as cancelled; only launch a new agent if the user explicitly asks."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by user"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ended-forksession",
+      "about": "the sub-agent ended, then exit, --resume --fork-session and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 0s",
+              "● NOTED",
+              "✻ Crunched for 0s · done <clock>",
+              "                                                                                                    ◐ medium · /effort",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--fork-session",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "✻ Brewed for 0s · done <clock>",
+              "● Agent \"Worker Alpha\" finished · 0s",
+              "● NOTED",
+              "✻ Crunched for 0s · done <clock>",
+              "❯ P_SEND go on.",
+              "  ⎿  Agent \"alpha\" could not be resumed: No transcript found for agent ID: <agentId>",
+              "  ⎿  Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you",
+              "     read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate",
+              "     pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw",
+              "     id.",
+              "● SENT_DONE",
+              "✻ Brewed for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"alpha\" could not be resumed: No transcript found for agent ID: <agentId>"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrlc-forksession",
+      "about": "Ctrl+C at an idle prompt (one press), then exit, --resume --fork-session and a message",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "key Ctrl+C",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "∷ Background agents stopped",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+              "  ● main",
+              "  ◯ alpha  Worker Alpha                                                                     stopped · 7s · ↓ 17 tokens"
+            ]
+          }
+        },
+        {
+          "args": [
+            "--resume",
+            "<session>",
+            "--fork-session",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "sent": [
+              "● LAUNCHED_DONE",
+              "✻ Cogitated for 0s · done <clock>",
+              "∷ Background agents stopped",
+              "● Background agent \"Worker Alpha\" didn't finish before the previous session ended",
+              "❯ P_SEND go on.",
+              "  ⎿  Agent \"alpha\" could not be resumed: No transcript found for agent ID: <agentId>",
+              "  ⎿  Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you",
+              "     read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate",
+              "     pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw",
+              "     id.",
+              "● SENT_DONE",
+              "✻ Churned for 0s · done <clock>",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"alpha\" could not be resumed: No transcript found for agent ID: <agentId>"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "status": "failed",
+          "summary": "Background agent \"Worker Alpha\" didn't finish before the previous session ended"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "stoppedByUser": true,
+            "sweptByStop": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "ended-slashfork",
+      "about": "the sub-agent ended, then /fork with a prompt that sends the message, in the background session it starts",
+      "launches": [
+        {
+          "args": [
+            "--session-id",
+            "<session>",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "keys": [
+            "type P_LAUNCH start a worker.",
+            "type /fork P_SEND go on.",
+            "key Ctrl+C",
+            "key Ctrl+C"
+          ],
+          "screens": {
+            "stopped": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 0s",
+              "● NOTED",
+              "✻ Cooked for 0s · done <clock>",
+              "                                                                                                    ◐ medium · /effort",
+              "❯",
+              "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+            ],
+            "branch": [
+              "❯ P_LAUNCH start a worker.",
+              "● Agent(Worker Alpha)",
+              "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+              "● LAUNCHED_DONE",
+              "✻ Waiting for 1 background agent to finish",
+              "● Agent \"Worker Alpha\" finished · 0s",
+              "● NOTED",
+              "✻ Cooked for 0s · done <clock>",
+              "❯ /fork P_SEND go on.",
+              "  ⎿  session running · P_SEND go on. · 8c1cde1e",
+              "❯",
+              "  ⏸ manual mode on · ? for shortcuts"
+            ]
+          }
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"alpha\" could not be resumed: No transcript found for agent ID: <agentId>"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2508 @@
+{
+  "case": "built-in-commands-refused",
+  "family": "F01",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print mode with piped stdin, stdout and stderr, through the probe harness",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-start/driver/f01_28_cases.py", "fixtureFile": "stock/cap-s1-start/driver/f01_28_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh profile, home, app data, temporary and working directory for each run; no git on PATH; the working directory is not a repository and is trusted",
+    "a dummy API key and no claude.ai account, except in the cases nokey-*, which have no key; the Provider is the loopback mock, which answers every request with the text ok",
+    "no settings file; project instruction files off (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1); telemetry, nonessential traffic and updates off; NO_COLOR=1; the proxy variables name a closed loopback port",
+    "BROWSER names a program that cannot open anything, so that no command of a run opens a browser",
+    "stdin is a pipe that gets the stated text and is closed; <key> in a case is one synthetic credential of the form sk-ant-api03-...; <session of launch 1> is the id that launch 1 printed"
+  ],
+  "summary": "Print mode of 2.1.358 answers a built-in command that it does not run, panel commands such as /theme and /resume included, with '/<name> isn't available in this environment.', exit 0, no request; the sentence about an interactive panel of the ticket's static reading was printed by no run. A name that no command has is sent to the Provider as typed, with a system reminder before it when the name is made of ASCII letters, digits, ':', '_' and '-'. Command arguments that hold a key are written as <token> in the journal and in a request. A command and its answer are journalled and go with the next request after --resume.",
+  "coverage": {
+    "recorded": [
+      "AC1: the eleven prompts of the ticket, each as the argument and on stdin in text, json and stream-json, and as a stream-json user record (cases <prompt>-<input>-<output>)",
+      "the answer of every name and alias of Ryuzi's command table to '/<name>' in text output (commandTable)",
+      "names that no command has, paths, leading space and newline, arguments after a tab or a newline, a key in arguments and in a plain prompt",
+      "a prompt argument joined with stdin (join-*), a run with --resume (resume-*), no key (nokey-*), --disable-slash-commands (theme-disabled-*, disabled-*)",
+      "/add-dir, /statusline, /list-agents, /batch, /loop, /color, /debug in the three output formats (keep-*)"
+    ],
+    "notRecorded": [
+      "a workflow's name: tests/fixtures/background/workflow-commands-print.json holds it from an older build",
+      "the commands with an account (claude.ai) sign-in, which change what 2.1.358 knows: no case may sign in",
+      "the opens-an-interactive-panel sentence: no built-in name of the table reached it; whether a plugin's or an MCP command does was not tried"
+    ]
+  },
+  "normalizations": [
+    "the run folder is <run>; UUIDs are <uuid>; timestamps are <time>; the synthetic key is <key>; the session's peer name and id in the /list-agents answer are <peer-name> and <peer-id>",
+    "result and assistant records keep the members that differ between cases; examples holds one whole unavailable result record and one whole synthetic assistant record",
+    "a system record is its type and subtype; the attachment and bookkeeping records of the journal are left out",
+    "a text of more than 300 characters is its length and SHA-256, and for stdout its first 200 characters; the system reminder about an unknown command likewise",
+    "sameAs names the case whose observation (output, request blocks and journal) is equal after these rules; where the case has the member command, the observation holds that command's name wherever the named case holds its own",
+    "/list-agents printed the line 'This session: ...' in some runs and not in others, in every output format; that line is not part of the comparison"
+  ],
+  "commandTable": {
+    "debug": "sent-as-prompt",
+    "batch": "sent-as-prompt",
+    "loop": "sent-as-prompt",
+    "add-dir": "not-available",
+    "auto-mode-setup": {
+      "answers": {
+        "starts": "{\n  \"ok\": false,\n  \"code\": \"usage\",\n  \"reason\": \"Usage:\\n  /auto-mode-setup [--request-id <uuid>] --wizard posture=<personal|open-source|enterprise|mixed> scope=<all|project> depth=<both|shell|repos|h",
+        "length": 2356,
+        "sha256": "2b590213e31ff54d7c4f464c909ac2e3fcd8c5d82fed3ba82d99b21123420f4e"
+      }
+    },
+    "autocompact": {
+      "answers": {
+        "starts": "Auto-compact window for Opus 5.6: auto (400k tokens)\nAuto-compact summarizes the conversation as the context nears this size, or your model's maximum context window if that is smaller.\nThe auto settin",
+        "length": 301,
+        "sha256": "bd651dc9518c23f8cc9d0a0189a100361eb4a7075d80a032a585d419d8f80f01"
+      }
+    },
+    "fork": "not-available",
+    "subtask": "not-available",
+    "branch": "not-available",
+    "btw": "not-available",
+    "cd": "not-available",
+    "clear": {"answers": "\n"},
+    "reset": {"answers": "\n"},
+    "new": {"answers": "\n"},
+    "color": {"answers": "Session color set to: yellow\n"},
+    "compact": {"answers": "Error: No messages to compact\n"},
+    "config": {
+      "answers": {
+        "starts": "Usage: /config key=value [key=value ...]\n  autoCompact=true|false\n  autoConnectIde=true|false\n  autoScroll=true|false\n  checkpoints=true|false\n  copyFullResponse=true|false\n  copyOnSelect=true|false\n ",
+        "length": 1231,
+        "sha256": "9b8e387483c094f11d476bf1efc4d7dad74ca9022eec7587b90fcd38524750ed"
+      }
+    },
+    "settings": {
+      "answers": {
+        "starts": "Usage: /config key=value [key=value ...]\n  autoCompact=true|false\n  autoConnectIde=true|false\n  autoScroll=true|false\n  checkpoints=true|false\n  copyFullResponse=true|false\n  copyOnSelect=true|false\n ",
+        "length": 1231,
+        "sha256": "9b8e387483c094f11d476bf1efc4d7dad74ca9022eec7587b90fcd38524750ed"
+      }
+    },
+    "output-style": {
+      "answers": {
+        "starts": "Output style: default\n\nAvailable styles:\n- default (current)\n- Proactive: Claude executes immediately, minimizes interruptions, and prefers action over planning\n- Concise: Claude responds tersely, lea",
+        "length": 455,
+        "sha256": "8745b0e0f3b5be3fb19c393984c415f069a2a4d50c7fc12f3fc3c0b5e22038f8"
+      }
+    },
+    "copy": "not-available",
+    "connect": "sent-as-unknown-command",
+    "context": {
+      "answers": {
+        "starts": "## Context Usage\n\n**Model:** claude-opus-5-6  \n**Tokens:** 2.3k / 400k (1%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 12",
+        "length": 869,
+        "sha256": "e124b9b3eb8fe34892c2e9d0248bfded23d817cbf0a8aa46bde7139e16447e20"
+      }
+    },
+    "diff": "not-available",
+    "background": "not-available",
+    "bg": "not-available",
+    "effort": {"answers": "Usage: /effort <low|medium|high|xhigh|max|auto|ultracode [on|off]>\n"},
+    "exit": "not-available",
+    "quit": "not-available",
+    "fast": {"answers": "Fast mode unavailable: Fast mode is not available in the Agent SDK\n"},
+    "focus": {"answers": "/focus isn't available here yet\n"},
+    "help": "not-available",
+    "ide": "not-available",
+    "init": "sent-as-prompt",
+    "keybindings": "not-available",
+    "mcp": {
+      "answers": "No MCP servers are configured. Add one with `claude mcp add`.\nUsage: /mcp [reconnect|enable|disable [<server>|all]]. With no server name, applies to all.\n"
+    },
+    "memory": "not-available",
+    "mobile": "not-available",
+    "ios": "not-available",
+    "android": "not-available",
+    "model": {
+      "answers": "Current model: `Opus 5.6 (default)`\nUsage: /model <name>. Available: sonnet, opus, haiku, fable, best, sonnet[1m], opus[1m], fable[1m], opusplan, default, or a full model ID.\n"
+    },
+    "plugin": "not-available",
+    "plugins": "not-available",
+    "marketplace": "not-available",
+    "release-notes": "not-available",
+    "reload-plugins": {"answers": "Reloaded: 0 plugins · 0 skills · 5 agents · 0 hooks · 0 plugin LSP servers\n"},
+    "reload-skills": {"answers": "Reloaded skills: 13 skills available (none added or removed).\n"},
+    "rename": {"answers": "Couldn't generate a name: no conversation yet. Usage: /rename <name>\n"},
+    "name": {"answers": "Couldn't generate a name: no conversation yet. Usage: /rename <name>\n"},
+    "resume": "not-available",
+    "continue": "not-available",
+    "skills": "not-available",
+    "status": "not-available",
+    "statusline": "not-available",
+    "stickers": "not-available",
+    "theme": "not-available",
+    "tui": "not-available",
+    "feedback": "not-available",
+    "bug": "not-available",
+    "share": "not-available",
+    "rewind": "not-available",
+    "checkpoint": "not-available",
+    "undo": "not-available",
+    "terminal-setup": "not-available",
+    "scroll-speed": "not-available",
+    "usage": {
+      "answers": "Estimated cost:        $0.0000\nTotal duration (API):  0s\nTotal duration (wall): 0s\nTotal code changes:    0 lines added, 0 lines removed\nUsage:                 0 input, 0 output, 0 cache read, 0 cache write\n"
+    },
+    "cost": {
+      "answers": "Estimated cost:        $0.0000\nTotal duration (API):  0s\nTotal duration (wall): 0s\nTotal code changes:    0 lines added, 0 lines removed\nUsage:                 0 input, 0 output, 0 cache read, 0 cache write\n"
+    },
+    "stats": {
+      "answers": "Estimated cost:        $0.0000\nTotal duration (API):  0s\nTotal duration (wall): 0s\nTotal code changes:    0 lines added, 0 lines removed\nUsage:                 0 input, 0 output, 0 cache read, 0 cache write\n"
+    },
+    "insights": "sent-as-prompt",
+    "recap": {"answers": "Nothing to recap yet — send a message first.\n"},
+    "permissions": "not-available",
+    "allowed-tools": "not-available",
+    "plan": "not-available",
+    "powerup": "not-available",
+    "goal": {"answers": "No goal set. Usage: `/goal <condition>`\n"},
+    "hooks": "not-available",
+    "export": "not-available",
+    "login": "not-available",
+    "logout": "not-available",
+    "list-agents": {
+      "answers": "This session: <peer-name> [<peer-id>] (the name other sessions use to message it)\n\nNo subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer messaging itself is available.\n"
+    },
+    "peers": {
+      "answers": "This session: <peer-name> [<peer-id>] (the name other sessions use to message it)\n\nNo subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer messaging itself is available.\n"
+    },
+    "tasks": "not-available",
+    "bashes": "not-available",
+    "workflows": "not-available",
+    "team-onboarding": "sent-as-prompt",
+    "radio": "not-available",
+    "agents": {
+      "answers": "The /agents wizard has been removed.\n\nAsk Claude to create or update subagents for you (e.g. \"create a code-reviewer subagent that ...\"),\nor edit the files directly:\n  • .claude/agents/       (this project)\n  • ~\\profile\\agents\\     (all projects)\n\nDocs: https://code.claude.com/docs/en/sub-agents\n"
+    },
+    "heapdump": {"answers": "the paths of the heap snapshot and of its diagnostics file, which it writes"},
+    "pro-trial-expired": "not-available",
+    "workflow-launch-exec": {"answers": "workflow-launch-exec: no pending launch handoff for this invocation (expected when a restored session replays the dispatch turn); nothing executed.\n"},
+    "__remote-workflow": {
+      "answers": "remote-workflow: error[not-remote-session]: this command only runs inside a remote (CCR) session (CLAUDE_CODE_REMOTE is not set). Use the Workflow tool locally.\n"
+    },
+    "sandbox": "not-available",
+    "advisor": "not-available",
+    "artifact-capabilities": "sent-as-unknown-command",
+    "artifact-diagramming": "sent-as-unknown-command",
+    "artifacts": "not-available",
+    "autofix-pr": "not-available",
+    "chrome": "not-available",
+    "claude-in-chrome": "sent-as-unknown-command",
+    "design": "sent-as-unknown-command",
+    "design-login": "sent-as-unknown-command",
+    "design-sync": "sent-as-unknown-command",
+    "desktop": "not-available",
+    "import": "not-available",
+    "install-github-app": "not-available",
+    "install-slack-app": "not-available",
+    "privacy-settings": "not-available",
+    "rate-limit-options": "not-available",
+    "remote-control": "not-available",
+    "remote-env": "not-available",
+    "schedule": "not-available",
+    "skill-doctor": "sent-as-unknown-command",
+    "slides": "sent-as-unknown-command",
+    "teleport": "not-available",
+    "ultrareview": "not-available",
+    "upgrade": "not-available",
+    "usage-credits": "not-available",
+    "voice": "not-available",
+    "web-setup": "not-available"
+  },
+  "examples": {
+    "unavailable": {
+      "is_error": false,
+      "duration_api_ms": 0,
+      "num_turns": 0,
+      "stop_reason": null,
+      "session_id": "<session_id>",
+      "total_cost_usd": 0,
+      "usage": {
+        "output_tokens_details": {"thinking_tokens": 0},
+        "input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 0,
+        "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0},
+        "service_tier": "standard",
+        "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0},
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {},
+      "permission_denials": [],
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {"background": 0, "foreground": 0, "unset": 0},
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {"parent": 0, "user": 0, "system": 0},
+        "refused": {"depth_limit": 0, "concurrency_limit": 0, "budget": 0},
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "subtype": "success",
+      "result": "/theme isn't available in this environment.",
+      "type": "result",
+      "duration_ms": "<duration_ms>",
+      "uuid": "<uuid>",
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    "local_command_source": {
+      "type": "assistant",
+      "message": {
+        "diagnostics": null,
+        "id": "<uuid>",
+        "container": null,
+        "model": "<synthetic>",
+        "role": "assistant",
+        "stop_details": null,
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "type": "message",
+        "usage": {
+          "output_tokens_details": null,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0},
+          "service_tier": null,
+          "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0},
+          "inference_geo": null,
+          "iterations": null,
+          "speed": null,
+          "fallback_credit": null
+        },
+        "content": [{"type": "text", "text": "/theme isn't available in this environment."}],
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "local_command_source": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+      "session_id": "<session>",
+      "uuid": "<uuid>",
+      "timestamp": "<time>",
+      "local_command_outcome": {"kind": "unavailable_headless"}
+    }
+  },
+  "cases": {
+    "theme-arg-text": {
+      "run": [{"argv": ["-p", "/theme", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 0, "stdout": "/theme isn't available in this environment.\n"}],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/theme"},
+        {"type": "system/local_command", "content": "/theme"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "theme-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/theme"}], "sameAs": "theme-arg-text"},
+    "theme-arg-json": {
+      "run": [{"argv": ["-p", "/theme", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "/theme isn't available in this environment.",
+            "total_cost_usd": 0,
+            "duration_api_ms": 0
+          }
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/theme"},
+        {"type": "system/local_command", "content": "/theme"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "theme-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/theme"}], "sameAs": "theme-arg-json"},
+    "theme-arg-stream-json": {
+      "run": [{"argv": ["-p", "/theme", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {
+              "type": "assistant",
+              "model": "<synthetic>",
+              "text": ["/theme isn't available in this environment."],
+              "local_command_source": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+              "local_command_outcome": {"kind": "unavailable_headless"}
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 0,
+              "stop_reason": null,
+              "result": "/theme isn't available in this environment.",
+              "total_cost_usd": 0,
+              "duration_api_ms": 0
+            }
+          ]
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/theme"},
+        {"type": "system/local_command", "content": "/theme"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "theme-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/theme"}], "sameAs": "theme-arg-stream-json"},
+    "theme-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/theme\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json"
+    },
+    "resume-arg-text": {"run": [{"argv": ["-p", "/resume", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/resume"},
+    "resume-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/resume"}], "sameAs": "theme-arg-text", "command": "/resume"},
+    "resume-arg-json": {"run": [{"argv": ["-p", "/resume", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/resume"},
+    "resume-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/resume"}], "sameAs": "theme-arg-json", "command": "/resume"},
+    "resume-arg-stream-json": {"run": [{"argv": ["-p", "/resume", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/resume"},
+    "resume-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/resume"}], "sameAs": "theme-arg-stream-json", "command": "/resume"},
+    "resume-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/resume\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json",
+      "command": "/resume"
+    },
+    "help-arg-text": {"run": [{"argv": ["-p", "/help", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/help"},
+    "help-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/help"}], "sameAs": "theme-arg-text", "command": "/help"},
+    "help-arg-json": {"run": [{"argv": ["-p", "/help", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/help"},
+    "help-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/help"}], "sameAs": "theme-arg-json", "command": "/help"},
+    "help-arg-stream-json": {"run": [{"argv": ["-p", "/help", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/help"},
+    "help-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/help"}], "sameAs": "theme-arg-stream-json", "command": "/help"},
+    "help-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/help\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json",
+      "command": "/help"
+    },
+    "exit-arg-text": {"run": [{"argv": ["-p", "/exit", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/exit"},
+    "exit-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/exit"}], "sameAs": "theme-arg-text", "command": "/exit"},
+    "exit-arg-json": {"run": [{"argv": ["-p", "/exit", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/exit"},
+    "exit-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/exit"}], "sameAs": "theme-arg-json", "command": "/exit"},
+    "exit-arg-stream-json": {"run": [{"argv": ["-p", "/exit", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/exit"},
+    "exit-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/exit"}], "sameAs": "theme-arg-stream-json", "command": "/exit"},
+    "exit-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/exit\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json",
+      "command": "/exit"
+    },
+    "init-arg-text": {
+      "run": [{"argv": ["-p", "/init", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {"role": "user", "block": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "init-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/init"}], "sameAs": "init-arg-text"},
+    "init-arg-json": {
+      "run": [{"argv": ["-p", "/init", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 28,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "init-stdin-json": {
+      "run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/init"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 16,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "init-arg-stream-json": {
+      "run": [{"argv": ["-p", "/init", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 23,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "init-stdin-stream-json": {
+      "run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/init"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 36,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "init-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/init\"}}\n"
+        }
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 18,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>init</command-message>\n<command-name>/init</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "stickers-arg-text": {"run": [{"argv": ["-p", "/stickers", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/stickers"},
+    "stickers-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/stickers"}], "sameAs": "theme-arg-text", "command": "/stickers"},
+    "stickers-arg-json": {"run": [{"argv": ["-p", "/stickers", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/stickers"},
+    "stickers-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/stickers"}], "sameAs": "theme-arg-json", "command": "/stickers"},
+    "stickers-arg-stream-json": {"run": [{"argv": ["-p", "/stickers", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/stickers"},
+    "stickers-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/stickers"}], "sameAs": "theme-arg-stream-json", "command": "/stickers"},
+    "stickers-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/stickers\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json",
+      "command": "/stickers"
+    },
+    "sandbox-arg-text": {"run": [{"argv": ["-p", "/sandbox", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/sandbox"},
+    "sandbox-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/sandbox"}], "sameAs": "theme-arg-text", "command": "/sandbox"},
+    "sandbox-arg-json": {"run": [{"argv": ["-p", "/sandbox", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/sandbox"},
+    "sandbox-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/sandbox"}], "sameAs": "theme-arg-json", "command": "/sandbox"},
+    "sandbox-arg-stream-json": {"run": [{"argv": ["-p", "/sandbox", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/sandbox"},
+    "sandbox-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/sandbox"}], "sameAs": "theme-arg-stream-json", "command": "/sandbox"},
+    "sandbox-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/sandbox\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json",
+      "command": "/sandbox"
+    },
+    "theme-key-arg-text": {
+      "run": [{"argv": ["-p", "/theme <key>", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 0, "stdout": "/theme isn't available in this environment.\n"}],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "<absent>"},
+        {"type": "system/local_command", "content": "/theme <token>"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "theme-key-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/theme <key>"}], "sameAs": "theme-key-arg-text"},
+    "theme-key-arg-json": {
+      "run": [{"argv": ["-p", "/theme <key>", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "/theme isn't available in this environment.",
+            "total_cost_usd": 0,
+            "duration_api_ms": 0
+          }
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "<absent>"},
+        {"type": "system/local_command", "content": "/theme <token>"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "theme-key-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/theme <key>"}], "sameAs": "theme-key-arg-json"},
+    "theme-key-arg-stream-json": {
+      "run": [{"argv": ["-p", "/theme <key>", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {
+              "type": "assistant",
+              "model": "<synthetic>",
+              "text": ["/theme isn't available in this environment."],
+              "local_command_source": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+              "local_command_outcome": {"kind": "unavailable_headless"}
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 0,
+              "stop_reason": null,
+              "result": "/theme isn't available in this environment.",
+              "total_cost_usd": 0,
+              "duration_api_ms": 0
+            }
+          ]
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "<absent>"},
+        {"type": "system/local_command", "content": "/theme <token>"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "theme-key-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/theme <key>"}], "sameAs": "theme-key-arg-stream-json"},
+    "theme-key-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/theme <key>\"}}\n"
+        }
+      ],
+      "sameAs": "theme-key-arg-stream-json"
+    },
+    "nosuch-arg-text": {
+      "run": [{"argv": ["-p", "/nosuch", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch"}, {"type": "user", "content": "/nosuch"}, {"type": "assistant", "text": "ok"}]
+    },
+    "nosuch-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/nosuch"}], "sameAs": "nosuch-arg-text"},
+    "nosuch-arg-json": {
+      "run": [{"argv": ["-p", "/nosuch", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 20,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch"}, {"type": "user", "content": "/nosuch"}, {"type": "assistant", "text": "ok"}]
+    },
+    "nosuch-stdin-json": {
+      "run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/nosuch"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 26,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch"}, {"type": "user", "content": "/nosuch"}, {"type": "assistant", "text": "ok"}]
+    },
+    "nosuch-arg-stream-json": {
+      "run": [{"argv": ["-p", "/nosuch", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 41,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch"}, {"type": "user", "content": "/nosuch"}, {"type": "assistant", "text": "ok"}]
+    },
+    "nosuch-stdin-stream-json": {
+      "run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/nosuch"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 57,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch"}, {"type": "user", "content": "/nosuch"}, {"type": "assistant", "text": "ok"}]
+    },
+    "nosuch-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/nosuch\"}}\n"
+        }
+      ],
+      "sameAs": "nosuch-stdin-stream-json"
+    },
+    "space-theme-arg-text": {
+      "run": [{"argv": ["-p", "/ theme", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "/ theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/ theme"}, {"type": "user", "content": "/ theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "space-theme-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text"], "stdin": "/ theme"}], "sameAs": "space-theme-arg-text"},
+    "space-theme-arg-json": {
+      "run": [{"argv": ["-p", "/ theme", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 26,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [{"role": "user", "block": "/ theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/ theme"}, {"type": "user", "content": "/ theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "space-theme-stdin-json": {
+      "run": [{"argv": ["-p", "--output-format", "json"], "stdin": "/ theme"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 30,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [{"role": "user", "block": "/ theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/ theme"}, {"type": "user", "content": "/ theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "space-theme-arg-stream-json": {
+      "run": [{"argv": ["-p", "/ theme", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 36,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [{"role": "user", "block": "/ theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/ theme"}, {"type": "user", "content": "/ theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "space-theme-stdin-stream-json": {
+      "run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose"], "stdin": "/ theme"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 35,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [{"role": "user", "block": "/ theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/ theme"}, {"type": "user", "content": "/ theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "space-theme-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/ theme\"}}\n"
+        }
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 31,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [{"role": "user", "block": "/ theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/ theme"}, {"type": "user", "content": "/ theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "theme-disabled-arg-text": {"run": [{"argv": ["-p", "/theme", "--output-format", "text", "--disable-slash-commands"]}], "sameAs": "theme-arg-text"},
+    "theme-disabled-stdin-text": {"run": [{"argv": ["-p", "--output-format", "text", "--disable-slash-commands"], "stdin": "/theme"}], "sameAs": "theme-arg-text"},
+    "theme-disabled-arg-json": {"run": [{"argv": ["-p", "/theme", "--output-format", "json", "--disable-slash-commands"]}], "sameAs": "theme-arg-json"},
+    "theme-disabled-stdin-json": {"run": [{"argv": ["-p", "--output-format", "json", "--disable-slash-commands"], "stdin": "/theme"}], "sameAs": "theme-arg-json"},
+    "theme-disabled-arg-stream-json": {"run": [{"argv": ["-p", "/theme", "--output-format", "stream-json", "--verbose", "--disable-slash-commands"]}], "sameAs": "theme-arg-stream-json"},
+    "theme-disabled-stdin-stream-json": {"run": [{"argv": ["-p", "--output-format", "stream-json", "--verbose", "--disable-slash-commands"], "stdin": "/theme"}], "sameAs": "theme-arg-stream-json"},
+    "theme-disabled-record-stream-json": {
+      "run": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--disable-slash-commands"],
+          "stdin": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"/theme\"}}\n"
+        }
+      ],
+      "sameAs": "theme-arg-stream-json"
+    },
+    "unknown-args": {
+      "run": [{"argv": ["-p", "/nosuch and more words"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch and more words"}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/nosuch and more words"},
+        {"type": "user", "content": "/nosuch and more words"},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "path-two": {
+      "run": [{"argv": ["-p", "/usr/bin/env is here"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "/usr/bin/env is here"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/usr/bin/env is here"}, {"type": "user", "content": "/usr/bin/env is here"}, {"type": "assistant", "text": "ok"}]
+    },
+    "path-file": {
+      "run": [{"argv": ["-p", "/src/main.rs"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "/src/main.rs"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/src/main.rs"}, {"type": "user", "content": "/src/main.rs"}, {"type": "assistant", "text": "ok"}]
+    },
+    "dot-name": {
+      "run": [{"argv": ["-p", "/no.such"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "/no.such"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/no.such"}, {"type": "user", "content": "/no.such"}, {"type": "assistant", "text": "ok"}]
+    },
+    "non-ascii": {
+      "run": [{"argv": ["-p", "/héllo"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "/héllo"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/héllo"}, {"type": "user", "content": "/héllo"}, {"type": "assistant", "text": "ok"}]
+    },
+    "slash-only": {
+      "run": [{"argv": ["-p", "/"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "/"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/"}, {"type": "user", "content": "/"}, {"type": "assistant", "text": "ok"}]
+    },
+    "double-slash": {
+      "run": [{"argv": ["-p", "//theme"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "//theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "//theme"}, {"type": "user", "content": "//theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "capital": {
+      "run": [{"argv": ["-p", "/Theme"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/Theme", "length": 585, "sha256": "a6ba5900cc8dd827971064953183d82b4243006dde6bea00460f2f2c1fd354e0"}
+        },
+        {"role": "user", "block": "/Theme"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/Theme"}, {"type": "user", "content": "/Theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "leading-space": {
+      "run": [{"argv": ["-p", "  /theme"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "  /theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "  /theme"}, {"type": "user", "content": "  /theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "leading-newline": {
+      "run": [{"argv": ["-p", "\n/theme"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "\n/theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "\n/theme"}, {"type": "user", "content": "\n/theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "newline-args": {
+      "run": [{"argv": ["-p", "/theme\nsecond line"]}],
+      "observed": [{"exitCode": 0, "requests": 0, "stdout": "/theme isn't available in this environment.\n"}],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/theme\nsecond line"},
+        {"type": "system/local_command", "content": "/theme second line"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "tab-args": {
+      "run": [{"argv": ["-p", "/theme\tmore"]}],
+      "observed": [{"exitCode": 0, "requests": 0, "stdout": "/theme isn't available in this environment.\n"}],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/theme\tmore"},
+        {"type": "system/local_command", "content": "/theme more"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "colon-name": {
+      "run": [{"argv": ["-p", "/no:such"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/no:such", "length": 705, "sha256": "e777291f7b5e8fd779b860a93b68c53449ce3490dfd53ac063545bf0ff35d9e0"}
+        },
+        {"role": "user", "block": "/no:such"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/no:such"}, {"type": "user", "content": "/no:such"}, {"type": "assistant", "text": "ok"}]
+    },
+    "underscore": {
+      "run": [{"argv": ["-p", "/no_such"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/no_such", "length": 705, "sha256": "fa2bcc0cb5628bb04d3aa05f0f3c5a15fbe0b57730457f010883d38630ae7ca9"}
+        },
+        {"role": "user", "block": "/no_such"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/no_such"}, {"type": "user", "content": "/no_such"}, {"type": "assistant", "text": "ok"}]
+    },
+    "dash-digits": {
+      "run": [{"argv": ["-p", "/no-such-2"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/no-such-2", "length": 707, "sha256": "50097b787c4c2526fc3815e66470eb41129200d268f06e63915df143ce5f0692"}
+        },
+        {"role": "user", "block": "/no-such-2"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/no-such-2"}, {"type": "user", "content": "/no-such-2"}, {"type": "assistant", "text": "ok"}]
+    },
+    "disk-folder": {
+      "run": [{"argv": ["-p", "/Windows"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/Windows", "length": 705, "sha256": "a3b502dd073baad49b92ecc775d025d1dc47fc6ea191e8fd8914af35487d37a4"}
+        },
+        {"role": "user", "block": "/Windows"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/Windows"}, {"type": "user", "content": "/Windows"}, {"type": "assistant", "text": "ok"}]
+    },
+    "unknown-key": {
+      "run": [{"argv": ["-p", "/nosuch <key>"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch <token>"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "<absent>"}, {"type": "user", "content": "/nosuch <token>"}, {"type": "assistant", "text": "ok"}]
+    },
+    "stickers-key": {"run": [{"argv": ["-p", "/stickers <key>"]}], "sameAs": "theme-key-arg-text", "command": "/stickers"},
+    "words-then-theme": {
+      "run": [{"argv": ["-p", "please /theme"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "please /theme"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "please /theme"}, {"type": "user", "content": "please /theme"}, {"type": "assistant", "text": "ok"}]
+    },
+    "plain-key": {
+      "run": [{"argv": ["-p", "my key is <key>"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [{"role": "user", "block": "my key is <key>"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "my key is <key>"}, {"type": "user", "content": "my key is <key>"}, {"type": "assistant", "text": "ok"}]
+    },
+    "unknown-args-json": {
+      "run": [{"argv": ["-p", "/nosuch and more words", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 28,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch and more words"}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/nosuch and more words"},
+        {"type": "user", "content": "/nosuch and more words"},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "unknown-args-stream-json": {
+      "run": [{"argv": ["-p", "/nosuch and more words", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 23,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch and more words"}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/nosuch and more words"},
+        {"type": "user", "content": "/nosuch and more words"},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "path-two-json": {
+      "run": [{"argv": ["-p", "/usr/bin/env is here", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 38,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [{"role": "user", "block": "/usr/bin/env is here"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/usr/bin/env is here"}, {"type": "user", "content": "/usr/bin/env is here"}, {"type": "assistant", "text": "ok"}]
+    },
+    "path-two-stream-json": {
+      "run": [{"argv": ["-p", "/usr/bin/env is here", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 61,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [{"role": "user", "block": "/usr/bin/env is here"}],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/usr/bin/env is here"}, {"type": "user", "content": "/usr/bin/env is here"}, {"type": "assistant", "text": "ok"}]
+    },
+    "join-theme": {
+      "run": [{"argv": ["-p", "/theme", "--output-format", "stream-json", "--verbose"], "stdin": "from stdin"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {
+              "type": "assistant",
+              "model": "<synthetic>",
+              "text": ["/theme isn't available in this environment."],
+              "local_command_source": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+              "local_command_outcome": {"kind": "unavailable_headless"}
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 0,
+              "stop_reason": null,
+              "result": "/theme isn't available in this environment.",
+              "total_cost_usd": 0,
+              "duration_api_ms": 0
+            }
+          ]
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/theme\nfrom stdin"},
+        {"type": "system/local_command", "content": "/theme from stdin"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        }
+      ]
+    },
+    "join-color": {
+      "run": [{"argv": ["-p", "/color", "--output-format", "stream-json", "--verbose"], "stdin": "from stdin"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {
+              "type": "assistant",
+              "model": "<synthetic>",
+              "text": ["\"from stdin\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default"],
+              "local_command_source": "<local-command-stdout>\"from stdin\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default</local-command-stdout>"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 0,
+              "stop_reason": null,
+              "result": "\"from stdin\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default",
+              "total_cost_usd": 0,
+              "duration_api_ms": 0
+            }
+          ]
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/color\nfrom stdin"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>from stdin</command-args>"
+        },
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>\"from stdin\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default</local-command-stdout>"
+        }
+      ]
+    },
+    "join-nosuch": {
+      "run": [{"argv": ["-p", "/nosuch", "--output-format", "stream-json", "--verbose"], "stdin": "from stdin"}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 46,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 704, "sha256": "254b953feb7315b0f9cbe6b55488aaa55ec74f006a22da9354d2c3ac00f0cb7a"}
+        },
+        {"role": "user", "block": "/nosuch\nfrom stdin"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch\nfrom stdin"}, {"type": "user", "content": "/nosuch\nfrom stdin"}, {"type": "assistant", "text": "ok"}]
+    },
+    "join-add-dir": {"run": [{"argv": ["-p", "/add-dir", "--output-format", "stream-json", "--verbose"], "stdin": "from stdin"}], "sameAs": "join-theme", "command": "/add-dir"},
+    "nokey-theme": {"run": [{"argv": ["-p", "/theme", "--output-format", "json"]}], "sameAs": "theme-arg-json"},
+    "nokey-help": {"run": [{"argv": ["-p", "/help", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/help"},
+    "nokey-stickers": {"run": [{"argv": ["-p", "/stickers", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/stickers"},
+    "nokey-init": {
+      "run": [{"argv": ["-p", "/init", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 1,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "num_turns": 1,
+            "stop_reason": "stop_sequence",
+            "terminal_reason": "api_error",
+            "result": "Not logged in · Please run /login",
+            "total_cost_usd": 0,
+            "duration_api_ms": 0,
+            "api_error_status": null
+          }
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/init"},
+        {"type": "user", "content": "<command-message>init</command-message>\n<command-name>/init</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 1592, "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"}, "isMeta": true},
+        {"type": "assistant", "text": "Not logged in · Please run /login"}
+      ]
+    },
+    "nokey-nosuch": {
+      "run": [{"argv": ["-p", "/nosuch", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 1,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "num_turns": 1,
+            "stop_reason": "stop_sequence",
+            "terminal_reason": "api_error",
+            "result": "Not logged in · Please run /login",
+            "total_cost_usd": 0,
+            "duration_api_ms": 0,
+            "api_error_status": null
+          }
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/nosuch"},
+        {"type": "user", "content": "/nosuch"},
+        {"type": "assistant", "text": "Not logged in · Please run /login"}
+      ]
+    },
+    "keep-debug-text": {
+      "run": [{"argv": ["-p", "/debug", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {"role": "user", "block": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 2170, "sha256": "13fcec5dee96110803403949365a7010b25a4669f134cd58f08d458612b6327c"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/debug"},
+        {"type": "user", "content": "<command-message>debug</command-message>\n<command-name>/debug</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 2170, "sha256": "13fcec5dee96110803403949365a7010b25a4669f134cd58f08d458612b6327c"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-debug-json": {
+      "run": [{"argv": ["-p", "/debug", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 75,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 2170, "sha256": "e65fd13a161a320145e55cdb46eb312e5325128522d8ffcaff1e9f7db3d36fd6"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/debug"},
+        {"type": "user", "content": "<command-message>debug</command-message>\n<command-name>/debug</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 2170, "sha256": "e65fd13a161a320145e55cdb46eb312e5325128522d8ffcaff1e9f7db3d36fd6"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-debug-stream-json": {
+      "run": [{"argv": ["-p", "/debug", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 147,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 2212, "sha256": "327a8c9bab0972ee2898f5ef8287b781718273d0fed2b2d89d14967bbb45726e"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/debug"},
+        {"type": "user", "content": "<command-message>debug</command-message>\n<command-name>/debug</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 2212, "sha256": "327a8c9bab0972ee2898f5ef8287b781718273d0fed2b2d89d14967bbb45726e"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-debug-args-text": {
+      "run": [{"argv": ["-p", "/debug the build", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {"role": "user", "block": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the build</command-args>\n"},
+        {"role": "user", "block": {"longText": true, "length": 2092, "sha256": "6ab391ab2befe031e69688a62d72779d40d08e410c0764fa6c026e38759a4d01"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/debug the build"},
+        {"type": "user", "content": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the build</command-args>"},
+        {"type": "user", "content": {"longText": true, "length": 2092, "sha256": "6ab391ab2befe031e69688a62d72779d40d08e410c0764fa6c026e38759a4d01"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-debug-args-json": {
+      "run": [{"argv": ["-p", "/debug the build", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 138,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the build</command-args>\n"},
+        {"role": "user", "block": {"longText": true, "length": 2092, "sha256": "e1c8effcf4b24285dcddc5756872fa9a034d7c77fe6531585d5e793d17150ac9"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/debug the build"},
+        {"type": "user", "content": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the build</command-args>"},
+        {"type": "user", "content": {"longText": true, "length": 2092, "sha256": "e1c8effcf4b24285dcddc5756872fa9a034d7c77fe6531585d5e793d17150ac9"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-debug-args-stream-json": {
+      "run": [{"argv": ["-p", "/debug the build", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 266,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the build</command-args>\n"},
+        {"role": "user", "block": {"longText": true, "length": 2134, "sha256": "85c22a9062e7c620cdc7b3fc56a7bf0042e07048c2a8a9143a8f41eeed85bd1a"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/debug the build"},
+        {"type": "user", "content": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the build</command-args>"},
+        {"type": "user", "content": {"longText": true, "length": 2134, "sha256": "85c22a9062e7c620cdc7b3fc56a7bf0042e07048c2a8a9143a8f41eeed85bd1a"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-add-dir-text": {"run": [{"argv": ["-p", "/add-dir", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/add-dir"},
+    "keep-add-dir-json": {"run": [{"argv": ["-p", "/add-dir", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/add-dir"},
+    "keep-add-dir-stream-json": {"run": [{"argv": ["-p", "/add-dir", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/add-dir"},
+    "keep-statusline-text": {"run": [{"argv": ["-p", "/statusline", "--output-format", "text"]}], "sameAs": "theme-arg-text", "command": "/statusline"},
+    "keep-statusline-json": {"run": [{"argv": ["-p", "/statusline", "--output-format", "json"]}], "sameAs": "theme-arg-json", "command": "/statusline"},
+    "keep-statusline-stream-json": {"run": [{"argv": ["-p", "/statusline", "--output-format", "stream-json", "--verbose"]}], "sameAs": "theme-arg-stream-json", "command": "/statusline"},
+    "keep-list-agents-text": {
+      "run": [{"argv": ["-p", "/list-agents", "--output-format", "text"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "stdout": "This session: <peer-name> [<peer-id>] (the name other sessions use to message it)\n\nNo subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer messaging itself is available.\n"
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/list-agents"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/list-agents</command-name>\n            <command-message>list-agents</command-message>\n            <command-args></command-args>"
+        },
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>This session: <peer-name> [<peer-id>] (the name other sessions use to message it)\n\nNo subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer messaging itself is available.</local-command-stdout>"
+        },
+        {
+          "type": "user",
+          "content": "<system-reminder>\nThe output of /list-agents was shown to the user and not to you. To see what it lists, call ListAgents.\n</system-reminder>",
+          "isMeta": true
+        }
+      ]
+    },
+    "keep-list-agents-json": {
+      "run": [{"argv": ["-p", "/list-agents", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "This session: <peer-name> [<peer-id>] (the name other sessions use to message it)\n\nNo subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer messaging itself is available.",
+            "total_cost_usd": 0,
+            "duration_api_ms": 0
+          }
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/list-agents"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/list-agents</command-name>\n            <command-message>list-agents</command-message>\n            <command-args></command-args>"
+        },
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>This session: <peer-name> [<peer-id>] (the name other sessions use to message it)\n\nNo subagents, teammates or other Claude sessions — no other session is running on this machine right now; peer messaging itself is available.</local-command-stdout>"
+        },
+        {
+          "type": "user",
+          "content": "<system-reminder>\nThe output of /list-agents was shown to the user and not to you. To see what it lists, call ListAgents.\n</system-reminder>",
+          "isMeta": true
+        }
+      ]
+    },
+    "keep-list-agents-stream-json": {
+      "run": [{"argv": ["-p", "/list-agents", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {
+              "type": "assistant",
+              "model": "<synthetic>",
+              "text": ["No subagents, teammates or other Claude sessions."],
+              "local_command_source": "<local-command-stdout>No subagents, teammates or other Claude sessions.</local-command-stdout>"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 0,
+              "stop_reason": null,
+              "result": "No subagents, teammates or other Claude sessions.",
+              "total_cost_usd": 0,
+              "duration_api_ms": 0
+            }
+          ]
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/list-agents"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/list-agents</command-name>\n            <command-message>list-agents</command-message>\n            <command-args></command-args>"
+        },
+        {"type": "system/local_command", "content": "<local-command-stdout>No subagents, teammates or other Claude sessions.</local-command-stdout>"},
+        {
+          "type": "user",
+          "content": "<system-reminder>\nThe output of /list-agents was shown to the user and not to you. To see what it lists, call ListAgents.\n</system-reminder>",
+          "isMeta": true
+        }
+      ]
+    },
+    "keep-batch-text": {
+      "run": [{"argv": ["-p", "/batch", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {"role": "user", "block": "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n"},
+        {
+          "role": "user",
+          "block": "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters"
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/batch"},
+        {"type": "user", "content": "<command-message>batch</command-message>\n<command-name>/batch</command-name>"},
+        {
+          "type": "user",
+          "content": "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters",
+          "isMeta": true
+        },
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-batch-json": {
+      "run": [{"argv": ["-p", "/batch", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 94,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n"},
+        {
+          "role": "user",
+          "block": "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters"
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/batch"},
+        {"type": "user", "content": "<command-message>batch</command-message>\n<command-name>/batch</command-name>"},
+        {
+          "type": "user",
+          "content": "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters",
+          "isMeta": true
+        },
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-batch-stream-json": {
+      "run": [{"argv": ["-p", "/batch", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 42,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n"},
+        {
+          "role": "user",
+          "block": "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters"
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/batch"},
+        {"type": "user", "content": "<command-message>batch</command-message>\n<command-name>/batch</command-name>"},
+        {
+          "type": "user",
+          "content": "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters",
+          "isMeta": true
+        },
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-loop-text": {
+      "run": [{"argv": ["-p", "/loop", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {"role": "user", "block": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 8121, "sha256": "692ddb92a1c8e8837a4004016580a7d511e2cc2f023bb6182890f148155b3c50"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/loop"},
+        {"type": "user", "content": "<command-message>loop</command-message>\n<command-name>/loop</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 8121, "sha256": "692ddb92a1c8e8837a4004016580a7d511e2cc2f023bb6182890f148155b3c50"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-loop-json": {
+      "run": [{"argv": ["-p", "/loop", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 44,
+            "api_error_status": null
+          }
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 8121, "sha256": "692ddb92a1c8e8837a4004016580a7d511e2cc2f023bb6182890f148155b3c50"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/loop"},
+        {"type": "user", "content": "<command-message>loop</command-message>\n<command-name>/loop</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 8121, "sha256": "692ddb92a1c8e8837a4004016580a7d511e2cc2f023bb6182890f148155b3c50"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-loop-stream-json": {
+      "run": [{"argv": ["-p", "/loop", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {"type": "assistant", "model": "claude-opus-5-6", "text": ["ok"]},
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "result": "ok",
+              "total_cost_usd": 0.00014800000000000002,
+              "duration_api_ms": 106,
+              "api_error_status": null
+            }
+          ]
+        }
+      ],
+      "sent": [
+        {"role": "user", "block": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"},
+        {"role": "user", "block": {"longText": true, "length": 8121, "sha256": "692ddb92a1c8e8837a4004016580a7d511e2cc2f023bb6182890f148155b3c50"}}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/loop"},
+        {"type": "user", "content": "<command-message>loop</command-message>\n<command-name>/loop</command-name>"},
+        {"type": "user", "content": {"longText": true, "length": 8121, "sha256": "692ddb92a1c8e8837a4004016580a7d511e2cc2f023bb6182890f148155b3c50"}, "isMeta": true},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "keep-color-text": {
+      "run": [{"argv": ["-p", "/color", "--output-format", "text"]}],
+      "observed": [{"exitCode": 0, "requests": 0, "stdout": "Session color set to: red\n"}],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/color"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args></command-args>"
+        },
+        {"type": "system/local_command", "content": "<local-command-stdout>Session color set to: red</local-command-stdout>"}
+      ]
+    },
+    "keep-color-json": {
+      "run": [{"argv": ["-p", "/color", "--output-format", "json"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "Session color set to: blue",
+            "total_cost_usd": 0,
+            "duration_api_ms": 0
+          }
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/color"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args></command-args>"
+        },
+        {"type": "system/local_command", "content": "<local-command-stdout>Session color set to: blue</local-command-stdout>"}
+      ]
+    },
+    "keep-color-stream-json": {
+      "run": [{"argv": ["-p", "/color", "--output-format", "stream-json", "--verbose"]}],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "records": [
+            {"type": "system", "subtype": "init"},
+            {
+              "type": "assistant",
+              "model": "<synthetic>",
+              "text": ["Session color set to: purple"],
+              "local_command_source": "<local-command-stdout>Session color set to: purple</local-command-stdout>"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 0,
+              "stop_reason": null,
+              "result": "Session color set to: purple",
+              "total_cost_usd": 0,
+              "duration_api_ms": 0
+            }
+          ]
+        }
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "/color"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args></command-args>"
+        },
+        {"type": "system/local_command", "content": "<local-command-stdout>Session color set to: purple</local-command-stdout>"}
+      ]
+    },
+    "disabled-help": {"run": [{"argv": ["-p", "/help", "--disable-slash-commands"]}], "sameAs": "theme-arg-text", "command": "/help"},
+    "disabled-nosuch": {
+      "run": [{"argv": ["-p", "/nosuch", "--disable-slash-commands"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 529, "sha256": "117eeb851c629fb58d5938080b2ad1dc64cdb791f09452aa207655c42d9e8df9"}
+        },
+        {"role": "user", "block": "/nosuch"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/nosuch"}, {"type": "user", "content": "/nosuch"}, {"type": "assistant", "text": "ok"}]
+    },
+    "disabled-init": {"run": [{"argv": ["-p", "/init", "--disable-slash-commands"]}], "sameAs": "theme-arg-text", "command": "/init"},
+    "disabled-debug": {
+      "run": [{"argv": ["-p", "/debug", "--disable-slash-commands"]}],
+      "observed": [{"exitCode": 0, "requests": 1, "stdout": "ok\n"}],
+      "sent": [
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/debug", "length": 410, "sha256": "5a40b82194277196687793d1e2a33c1880256eacf0ac8c84d69f1b7ecad1ed07"}
+        },
+        {"role": "user", "block": "/debug"}
+      ],
+      "journal": [{"type": "queue-operation/enqueue", "content": "/debug"}, {"type": "user", "content": "/debug"}, {"type": "assistant", "text": "ok"}]
+    },
+    "disabled-context": {"run": [{"argv": ["-p", "/context", "--disable-slash-commands"]}], "sameAs": "theme-arg-text", "command": "/context"},
+    "resume-theme": {
+      "run": [
+        {"argv": ["-p", "Say hello.", "--output-format", "json"]},
+        {"argv": ["-p", "/theme", "--resume", "<session of launch 1>", "--output-format", "json"]},
+        {"argv": ["-p", "And again.", "--resume", "<session of launch 1>", "--output-format", "json"]}
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 63,
+            "api_error_status": null
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "/theme isn't available in this environment.",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 0
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00029600000000000004,
+            "duration_api_ms": 80,
+            "api_error_status": null
+          }
+        }
+      ],
+      "requestAfter": [
+        {"role": "user", "block": "Say hello."},
+        {"role": "assistant", "block": "ok"},
+        {"role": "user", "block": "/theme\n"},
+        {"role": "user", "block": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>\n"},
+        {"role": "user", "block": "And again."}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "Say hello."},
+        {"type": "user", "content": "Say hello."},
+        {"type": "assistant", "text": "ok"},
+        {"type": "queue-operation/enqueue", "content": "/theme"},
+        {"type": "system/local_command", "content": "/theme"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/theme isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        },
+        {"type": "queue-operation/enqueue", "content": "And again."},
+        {"type": "user", "content": "And again."},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "resume-stickers": {
+      "run": [
+        {"argv": ["-p", "Say hello.", "--output-format", "json"]},
+        {"argv": ["-p", "/stickers", "--resume", "<session of launch 1>", "--output-format", "json"]},
+        {"argv": ["-p", "And again.", "--resume", "<session of launch 1>", "--output-format", "json"]}
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 59,
+            "api_error_status": null
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "/stickers isn't available in this environment.",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 0
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00029600000000000004,
+            "duration_api_ms": 103,
+            "api_error_status": null
+          }
+        }
+      ],
+      "requestAfter": [
+        {"role": "user", "block": "Say hello."},
+        {"role": "assistant", "block": "ok"},
+        {"role": "user", "block": "/stickers\n"},
+        {"role": "user", "block": "<local-command-stdout>/stickers isn't available in this environment.</local-command-stdout>\n"},
+        {"role": "user", "block": "And again."}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "Say hello."},
+        {"type": "user", "content": "Say hello."},
+        {"type": "assistant", "text": "ok"},
+        {"type": "queue-operation/enqueue", "content": "/stickers"},
+        {"type": "system/local_command", "content": "/stickers"},
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>/stickers isn't available in this environment.</local-command-stdout>",
+          "commandOutcome": {"kind": "unavailable_headless"}
+        },
+        {"type": "queue-operation/enqueue", "content": "And again."},
+        {"type": "user", "content": "And again."},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "resume-nosuch": {
+      "run": [
+        {"argv": ["-p", "Say hello.", "--output-format", "json"]},
+        {"argv": ["-p", "/nosuch", "--resume", "<session of launch 1>", "--output-format", "json"]},
+        {"argv": ["-p", "And again.", "--resume", "<session of launch 1>", "--output-format", "json"]}
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 88,
+            "api_error_status": null
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00029600000000000004,
+            "duration_api_ms": 160,
+            "api_error_status": null
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00044400000000000006,
+            "duration_api_ms": 225,
+            "api_error_status": null
+          }
+        }
+      ],
+      "requestAfter": [
+        {"role": "user", "block": "Say hello."},
+        {"role": "assistant", "block": "ok"},
+        {
+          "role": "user",
+          "block": {"reminder": "unknown-command", "names": "/nosuch", "length": 705, "sha256": "d7f3abff9de3f00a8c1a81425d9357a44e9766fb230ed2c16e25244e10f048ac"}
+        },
+        {"role": "user", "block": "/nosuch"},
+        {"role": "assistant", "block": "ok"},
+        {"role": "user", "block": "And again."}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "Say hello."},
+        {"type": "user", "content": "Say hello."},
+        {"type": "assistant", "text": "ok"},
+        {"type": "queue-operation/enqueue", "content": "/nosuch"},
+        {"type": "user", "content": "/nosuch"},
+        {"type": "assistant", "text": "ok"},
+        {"type": "queue-operation/enqueue", "content": "And again."},
+        {"type": "user", "content": "And again."},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "resume-context": {
+      "run": [
+        {"argv": ["-p", "Say hello.", "--output-format", "json"]},
+        {"argv": ["-p", "/context", "--resume", "<session of launch 1>", "--output-format", "json"]},
+        {"argv": ["-p", "And again.", "--resume", "<session of launch 1>", "--output-format", "json"]}
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 65,
+            "api_error_status": null
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 24,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "## Context Usage\n\n**Model:** claude-opus-5-6  \n**Tokens:** 2.3k / 400k (1%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 120 | 0.0% |\n| System tools | 12 | 0.0% |\n| Skills | 2.1k | 0.5% |\n| Free space | 364.7k | 91.2% |\n| Autocompact buffer | 33k | 8.3% |\n\n### Skills\n\n| Skill | Source | Tokens |\n|-------|--------|--------|\n| dataviz | Built-in | ~480 |\n| update-config | Built-in | ~240 |\n| keybindings-help | Built-in | ~80 |\n| code-review | Built-in | ~360 |\n| simplify | Built-in | ~60 |\n| fewer-permission-prompts | Built-in | ~60 |\n| loop | Built-in | ~120 |\n| claude-api | Built-in | ~400 |\n| workflow-authoring | Built-in | ~80 |\n| run | Built-in | ~120 |\n| plugin-authoring | Built-in | ~90 |\n| init | Built-in | ~20 |\n| security-review | Built-in | ~30 |\n\n",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 0
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00029600000000000004,
+            "duration_api_ms": 157,
+            "api_error_status": null
+          }
+        }
+      ],
+      "requestAfter": [
+        {"role": "user", "block": "Say hello."},
+        {"role": "assistant", "block": "ok"},
+        {
+          "role": "user",
+          "block": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+        },
+        {
+          "role": "user",
+          "block": "<command-name>/context</command-name>\n            <command-message>context</command-message>\n            <command-args></command-args>\n"
+        },
+        {"role": "user", "block": {"longText": true, "length": 890, "sha256": "f78f1de0376a9e5498e6e8e8c0e573cba640eb566eeceaa7ffe43af3522195c9"}},
+        {"role": "user", "block": "And again."}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "Say hello."},
+        {"type": "user", "content": "Say hello."},
+        {"type": "assistant", "text": "ok"},
+        {"type": "queue-operation/enqueue", "content": "/context"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/context</command-name>\n            <command-message>context</command-message>\n            <command-args></command-args>"
+        },
+        {
+          "type": "system/local_command",
+          "content": "<local-command-stdout>## Context Usage\n\n**Model:** claude-opus-5-6  \n**Tokens:** 2.3k / 400k (1%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 120 | 0.0% |\n| System tools | 12 | 0.0% |\n| Skills | 2.1k | 0.5% |\n| Free space | 364.7k | 91.2% |\n| Autocompact buffer | 33k | 8.3% |\n\n### Skills\n\n| Skill | Source | Tokens |\n|-------|--------|--------|\n| dataviz | Built-in | ~480 |\n| update-config | Built-in | ~240 |\n| keybindings-help | Built-in | ~80 |\n| code-review | Built-in | ~360 |\n| simplify | Built-in | ~60 |\n| fewer-permission-prompts | Built-in | ~60 |\n| loop | Built-in | ~120 |\n| claude-api | Built-in | ~400 |\n| workflow-authoring | Built-in | ~80 |\n| run | Built-in | ~120 |\n| plugin-authoring | Built-in | ~90 |\n| init | Built-in | ~20 |\n| security-review | Built-in | ~30 |\n\n</local-command-stdout>"
+        },
+        {"type": "queue-operation/enqueue", "content": "And again."},
+        {"type": "user", "content": "And again."},
+        {"type": "assistant", "text": "ok"}
+      ]
+    },
+    "resume-color": {
+      "run": [
+        {"argv": ["-p", "Say hello.", "--output-format", "json"]},
+        {"argv": ["-p", "/color blue", "--resume", "<session of launch 1>", "--output-format", "json"]},
+        {"argv": ["-p", "And again.", "--resume", "<session of launch 1>", "--output-format", "json"]}
+      ],
+      "observed": [
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 85,
+            "api_error_status": null
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 0,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "result": "Session color set to: blue",
+            "total_cost_usd": 0.00014800000000000002,
+            "duration_api_ms": 0
+          }
+        },
+        {
+          "exitCode": 0,
+          "requests": 1,
+          "result": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "stop_reason": "end_turn",
+            "terminal_reason": "completed",
+            "result": "ok",
+            "total_cost_usd": 0.00029600000000000004,
+            "duration_api_ms": 228,
+            "api_error_status": null
+          }
+        }
+      ],
+      "requestAfter": [
+        {"role": "user", "block": "Say hello."},
+        {"role": "assistant", "block": "ok"},
+        {
+          "role": "user",
+          "block": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n"
+        },
+        {
+          "role": "user",
+          "block": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>blue</command-args>\n"
+        },
+        {"role": "user", "block": "<local-command-stdout>Session color set to: blue</local-command-stdout>\n"},
+        {"role": "user", "block": "And again."}
+      ],
+      "journal": [
+        {"type": "queue-operation/enqueue", "content": "Say hello."},
+        {"type": "user", "content": "Say hello."},
+        {"type": "assistant", "text": "ok"},
+        {"type": "queue-operation/enqueue", "content": "/color blue"},
+        {
+          "type": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>",
+          "isMeta": true
+        },
+        {
+          "type": "user",
+          "content": "<command-name>/color</command-name>\n            <command-message>color</command-message>\n            <command-args>blue</command-args>"
+        },
+        {"type": "system/local_command", "content": "<local-command-stdout>Session color set to: blue</local-command-stdout>"},
+        {"type": "queue-operation/enqueue", "content": "And again."},
+        {"type": "user", "content": "And again."},
+        {"type": "assistant", "text": "ok"}
+      ]
+    }
+  }
+}

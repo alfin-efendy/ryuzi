@@ -1,0 +1,1312 @@
+{
+  "case": "otel-variables-print",
+  "family": "F14",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f09/driver/f14_02_cases.py", "fixtureFile": "stock/cap-s1-f09/driver/f14_02_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "each run has a fresh root outside the account's home directory: HOME and USERPROFILE are <run>, the workspace is <run>\\ws, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, and AppData, TEMP and TMP are in <run>; no directory above <run> holds instruction files or a .git",
+    "the environment is built from scratch: PATH holds only the Windows system directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, a dummy ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL on a loopback port of the scripted mock Provider, HTTP_PROXY and HTTPS_PROXY on a loopback port where nothing listens",
+    "user settings are <run>\\profile\\settings.json, project settings <run>\\ws\\.claude\\settings.json, local settings <run>\\ws\\.claude\\settings.local.json",
+    "DISABLE_TELEMETRY=1 and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 are set in every case but run-b-no-baseline-switches",
+    "the collector is a Python HTTP server of the recording on 127.0.0.1 that answers 200; {C} in env is its address, {D} a second collector, {X} a port where nothing listens, {P} a free port",
+    "the workspace is trusted; local settings allow 'Bash(mkdir made-dir)', Write and Edit",
+    "the mock's scripted reply is scriptedReply; requests that follow the script get the text ok",
+    "OTLP bodies are decoded with the recording's own protobuf reader, and http/json bodies are brought to the same form; no raw capture is kept"
+  ],
+  "summary": "What each variable, and each settings file's env, changes in the export of run B of otel-export-print.json: whether the collector is reached, which paths and encodings, and which names, resource attributes and attribute keys differ.",
+  "coverage": {
+    "recorded": [
+      "the enable values and the two beta names",
+      "otlp, console, prometheus, none and an unknown exporter",
+      "endpoints and protocols, common and per signal",
+      "resource variables, the include switches, the trace sampler, the temporality preference",
+      "a collector that refuses the connection or answers 400, with and without CLAUDE_CODE_OTEL_DIAG_STDERR",
+      "env of user, project, local and --settings"
+    ],
+    "notRecorded": [
+      "grpc: no gRPC reader; the case shows connections only",
+      "managed settings",
+      "CLAUDE_CODE_DISABLE_OTEL_EVENT_SKIP and CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL changed nothing in a print run; their effect elsewhere was not run",
+      "intervals, timeouts, headers, certificates and proxies: ticket 05",
+      "interactive runs"
+    ]
+  },
+  "normalizations": [
+    "differsFromRunB compares names and attribute keys, not measured values; eventKeys are those of claude_code.user_prompt and spanKeys those of claude_code.interaction",
+    "<userId>, <sessionId>, <osVersion>, <hostName>, <hostId>, <port> replace values of the run or the machine",
+    "a diagnostic line is shortened to its prefix and the message member of its JSON object; the object also holds a stack trace",
+    "consoleObjects lists the objects that stdout holds after the reply, by their top-level members, neighbours of one kind counted"
+  ],
+  "localSettingsEnvOrFiles": {
+    "project-env-turns-on": "project env = run B's variables; process env has none of them",
+    "local-env-turns-on": "local env = run B's variables",
+    "user-env-turns-on": "user env = run B's variables",
+    "project-env-turns-off": "process env = run B; project env CLAUDE_CODE_ENABLE_TELEMETRY=0",
+    "project-env-turns-off-empty": "process env = run B; project env CLAUDE_CODE_ENABLE_TELEMETRY empty",
+    "local-env-turns-off": "process env = run B; local env CLAUDE_CODE_ENABLE_TELEMETRY=0",
+    "user-env-turns-off": "process env = run B; user env CLAUDE_CODE_ENABLE_TELEMETRY=0",
+    "project-env-exporter-none": "process env = run B; project env OTEL_METRICS_EXPORTER=none",
+    "project-env-exporters-only": "process env has the enable variable and the endpoint; project env names the metrics and logs exporters",
+    "project-env-redirects": "process env = run B; project env OTEL_EXPORTER_OTLP_ENDPOINT = {X}",
+    "user-env-redirects": "process env = run B; user env OTEL_EXPORTER_OTLP_ENDPOINT = {X}",
+    "project-env-off-over-user-on": "user env = run B; project env CLAUDE_CODE_ENABLE_TELEMETRY=0",
+    "project-env-none-over-user-on": "user env = run B; project env OTEL_METRICS_EXPORTER=none",
+    "local-env-none-over-user-on": "user env = run B; local env sets the three exporters to none",
+    "project-env-names-service": "process env = run B; project env OTEL_SERVICE_NAME=from-project and OTEL_RESOURCE_ATTRIBUTES=team=blue",
+    "user-env-names-service": "process env = run B; user env OTEL_SERVICE_NAME=from-user",
+    "metrics-repository-remote": "the workspace is a git repository whose origin is https://github.com/example-owner/example-repo.git",
+    "repository-remote-switch-off": "the same repository, without the switch",
+    "settings-source-env-turns-on": "--settings file env = run B's variables",
+    "settings-source-env-turns-off": "process env = run B; --settings file env CLAUDE_CODE_ENABLE_TELEMETRY=0",
+    "run-b-no-baseline-switches": "DISABLE_TELEMETRY and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC are unset"
+  },
+  "cases": [
+    {
+      "name": "run-b-no-baseline-switches",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {
+        "eventCounts": {
+          "claude_code.api_request": 3,
+          "claude_code.assistant_response": 1,
+          "claude_code.managed_settings_resolved": 1,
+          "claude_code.plugin_loaded": 7,
+          "claude_code.tool_decision": 2,
+          "claude_code.tool_result": 2,
+          "claude_code.user_prompt": 1
+        }
+      }
+    },
+    {
+      "name": "run-b-do-not-track",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "DO_NOT_TRACK": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "off-unset",
+      "env": {
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "enable-0",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "enable-false",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "false",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "enable-empty",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "enable-2",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "2",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "enable-true",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "TRUE",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "enable-yes",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "yes",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "enable-on",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "on",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "no-beta",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"],
+      "differsFromRunB": {"eventsInTrace": false}
+    },
+    {
+      "name": "beta-0",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"],
+      "differsFromRunB": {"eventsInTrace": false}
+    },
+    {
+      "name": "beta-other-name",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "ENABLE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "beta-first-name-0-other-1",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+        "ENABLE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"],
+      "differsFromRunB": {"eventsInTrace": false}
+    },
+    {
+      "name": "event-skip-disabled",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_DISABLE_OTEL_EVENT_SKIP": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "feedback-survey",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "enable-no-exporter",
+      "env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}"},
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "exporters-none",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "none",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "none",
+        "OTEL_TRACES_EXPORTER": "none",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "exporters-console",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "console",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "console",
+        "OTEL_TRACES_EXPORTER": "console",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": [],
+      "stdoutUtf8Starts": "Both steps are done.",
+      "consoleObjects": [
+        {
+          "members": [
+            "resource",
+            "instrumentationScope",
+            "traceId",
+            "parentSpanContext",
+            "traceState",
+            "name",
+            "id",
+            "kind",
+            "timestamp",
+            "duration",
+            "attributes",
+            "status",
+            "events",
+            "links"
+          ],
+          "count": 10
+        },
+        {
+          "members": ["resource", "instrumentationScope", "timestamp", "traceId", "spanId", "traceFlags", "severityText", "severityNumber", "body", "attributes"],
+          "count": 16
+        },
+        {"members": ["descriptor", "dataPointType", "dataPoints"], "count": 6}
+      ]
+    },
+    {
+      "name": "exporters-console-json-output",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "console",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "console",
+        "OTEL_TRACES_EXPORTER": "console",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": [],
+      "stdoutUtf8Starts": "{\"duration_api_m",
+      "consoleObjects": [],
+      "stdoutLines": 1
+    },
+    {
+      "name": "exporters-two",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp,console",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "stdoutUtf8Starts": "Both steps are done.",
+      "consoleObjects": [{"members": ["descriptor", "dataPointType", "dataPoints"], "count": 6}]
+    },
+    {
+      "name": "exporters-unknown",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "zipkin",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "exporters-unknown-logs",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "zipkin",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "exporters-unknown-traces",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "zipkin",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "logs-only",
+      "env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_LOGS_EXPORTER": "otlp", "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}"},
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs"],
+      "posts": ["/v1/logs application/x-protobuf"],
+      "differsFromRunB": {"eventsInTrace": false}
+    },
+    {
+      "name": "traces-only",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["traces"],
+      "posts": ["/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "prometheus",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "prometheus",
+        "OTEL_EXPORTER_PROMETHEUS_HOST": "127.0.0.1",
+        "OTEL_EXPORTER_PROMETHEUS_PORT": "{P}"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": [],
+      "scrape": {
+        "path": "/metrics",
+        "status": 200,
+        "contentType": "text/plain",
+        "bodyUtf8": "# HELP target_info Target metadata\n# TYPE target_info gauge\ntarget_info{host_arch=\"amd64\",os_type=\"windows\",os_version=\"<osVersion>\",service_name=\"claude-code\",service_version=\"2.1.358\"} 1\n# HELP claude_code_session_count_total Count of CLI sessions started\n# TYPE claude_code_session_count_total counter\nclaude_code_session_count_total{user_id=\"<userId>\",session_id=\"<sessionId>\",anthropic_provider=\"firstParty\",anthropic_custom_base_url=\"true\",terminal_type=\"non-interactive\",start_type=\"fresh\",otel_scope_name=\"com.anthropic.claude_code\",otel_scope_version=\"2.1.358\"} 1\n"
+      }
+    },
+    {
+      "name": "prometheus-default-port",
+      "env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_METRICS_EXPORTER": "prometheus", "OTEL_EXPORTER_PROMETHEUS_HOST": "127.0.0.1"},
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": [],
+      "scrape": {
+        "path": "/metrics",
+        "status": 200,
+        "contentType": "text/plain",
+        "bodyUtf8": "# HELP target_info Target metadata\n# TYPE target_info gauge\ntarget_info{host_arch=\"amd64\",os_type=\"windows\",os_version=\"<osVersion>\",service_name=\"claude-code\",service_version=\"2.1.358\"} 1\n# HELP claude_code_session_count_total Count of CLI sessions started\n# TYPE claude_code_session_count_total counter\nclaude_code_session_count_total{user_id=\"<userId>\",session_id=\"<sessionId>\",anthropic_provider=\"firstParty\",anthropic_custom_base_url=\"true\",terminal_type=\"non-interactive\",start_type=\"fresh\",otel_scope_name=\"com.anthropic.claude_code\",otel_scope_version=\"2.1.358\"} 1\n"
+      }
+    },
+    {
+      "name": "prometheus-logs-traces",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_LOGS_EXPORTER": "prometheus",
+        "OTEL_TRACES_EXPORTER": "prometheus",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "protocol-unset-no-endpoint",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "endpoint-with-path",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}/base/",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/base/v1/logs application/x-protobuf", "/base/v1/metrics application/x-protobuf", "/base/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "endpoint-per-signal",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "{C}/m/v1/metrics",
+        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "{C}/l-as-is",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "{C}/t/v1/traces"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["/l-as-is", "metrics", "traces"],
+      "posts": ["/l-as-is application/x-protobuf", "/m/v1/metrics application/x-protobuf", "/t/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "endpoint-per-signal-over-common",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "{D}/v1/metrics"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "secondCollector": {"connections": 1, "posts": ["/v1/metrics application/x-protobuf"]}
+    },
+    {
+      "name": "protocol-per-signal",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+        "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": "http/json",
+        "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/json", "/v1/metrics application/json", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "protocol-grpc",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc"
+      },
+      "exitCode": 0,
+      "collectorConnections": 3,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "protocol-unknown",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "zz"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "resource-attributes",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_RESOURCE_ATTRIBUTES": "team=red,service.name=from-attrs,x.y=a%20b,session.id=mine"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {
+        "resourceAddedOrChanged": {"team": ["string", "red"], "service.name": ["string", "from-attrs"], "x.y": ["string", "a b"], "session.id": ["string", "<sessionId>"]},
+        "metricKeysAdded": ["service.name", "team", "x.y"],
+        "eventKeysAdded": ["service.name", "team", "x.y"],
+        "spanKeysAdded": ["service.name", "team", "x.y"]
+      }
+    },
+    {
+      "name": "resource-attributes-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_RESOURCE_ATTRIBUTES": "team=red",
+        "OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES": "false"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {"resourceAddedOrChanged": {"team": ["string", "red"]}}
+    },
+    {
+      "name": "service-name",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_SERVICE_NAME": "my-agent",
+        "OTEL_RESOURCE_ATTRIBUTES": "service.name=from-attrs"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {
+        "resourceAddedOrChanged": {"service.name": ["string", "my-agent"]},
+        "metricKeysAdded": ["service.name"],
+        "eventKeysAdded": ["service.name"],
+        "spanKeysAdded": ["service.name"]
+      }
+    },
+    {
+      "name": "resource-include-host",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_RESOURCE_INCLUDE_HOST": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {"resourceAddedOrChanged": {"host.name": ["string", "<hostName>"], "host.id": ["string", "<hostId>"]}}
+    },
+    {
+      "name": "metrics-switches-flipped",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_METRICS_INCLUDE_SESSION_ID": "false",
+        "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false",
+        "OTEL_METRICS_INCLUDE_VERSION": "true",
+        "OTEL_METRICS_INCLUDE_ENTRYPOINT": "true",
+        "OTEL_METRICS_INCLUDE_REPOSITORY": "true"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {
+        "metricKeysAdded": ["app.entrypoint", "app.version"],
+        "metricKeysGone": ["session.id"],
+        "eventKeysAdded": ["app.entrypoint", "app.version"],
+        "eventKeysGone": ["session.id"],
+        "spanKeysAdded": ["app.entrypoint", "app.version"],
+        "spanKeysGone": ["session.id"]
+      }
+    },
+    {
+      "name": "metrics-repository",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_METRICS_INCLUDE_REPOSITORY": "true",
+        "OTEL_LOGS_EXPORTER": "otlp"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"],
+      "differsFromRunB": {
+        "metricNames": [
+          "claude_code.active_time.total",
+          "claude_code.code_edit_tool.decision",
+          "claude_code.commit.count",
+          "claude_code.cost.usage",
+          "claude_code.lines_of_code.count",
+          "claude_code.pull_request.count",
+          "claude_code.session.count",
+          "claude_code.token.usage"
+        ],
+        "eventCounts": {
+          "claude_code.api_request": 6,
+          "claude_code.assistant_response": 1,
+          "claude_code.managed_settings_resolved": 1,
+          "claude_code.plugin_loaded": 6,
+          "claude_code.tool_decision": 5,
+          "claude_code.tool_result": 5,
+          "claude_code.user_prompt": 1
+        },
+        "eventsInTrace": false
+      },
+      "script": "the script of events-commit-edit",
+      "instrumentPointKeys": {
+        "claude_code.session.count": ["anthropic.custom_base_url", "anthropic.provider", "session.id", "start_type", "terminal.type", "user.id"],
+        "claude_code.lines_of_code.count": ["anthropic.custom_base_url", "anthropic.provider", "canonical_model", "model", "session.id", "terminal.type", "type", "user.id"],
+        "claude_code.pull_request.count": ["anthropic.custom_base_url", "anthropic.provider", "session.id", "terminal.type", "user.id"],
+        "claude_code.commit.count": ["anthropic.custom_base_url", "anthropic.provider", "session.id", "terminal.type", "user.id"],
+        "claude_code.cost.usage": [
+          "anthropic.custom_base_url",
+          "anthropic.provider",
+          "canonical_model",
+          "effort",
+          "model",
+          "query_source",
+          "session.id",
+          "terminal.type",
+          "user.id"
+        ],
+        "claude_code.token.usage": [
+          "anthropic.custom_base_url",
+          "anthropic.provider",
+          "canonical_model",
+          "effort",
+          "model",
+          "query_source",
+          "session.id",
+          "terminal.type",
+          "type",
+          "user.id"
+        ],
+        "claude_code.code_edit_tool.decision": [
+          "anthropic.custom_base_url",
+          "anthropic.provider",
+          "canonical_model",
+          "decision",
+          "language",
+          "model",
+          "session.id",
+          "source",
+          "terminal.type",
+          "tool_name",
+          "user.id"
+        ],
+        "claude_code.active_time.total": ["anthropic.custom_base_url", "anthropic.provider", "session.id", "terminal.type", "type", "user.id"]
+      }
+    },
+    {
+      "name": "sampler-always-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_TRACES_SAMPLER": "always_off"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"]
+    },
+    {
+      "name": "sampler-ratio-0",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_TRACES_SAMPLER": "traceidratio",
+        "OTEL_TRACES_SAMPLER_ARG": "0"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"]
+    },
+    {
+      "name": "sampler-parentbased-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_TRACES_SAMPLER": "parentbased_always_off"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf"]
+    },
+    {
+      "name": "temporality-cumulative",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["metrics"],
+      "posts": ["/v1/metrics application/x-protobuf"],
+      "differsFromRunB": {"temporality": [2]}
+    },
+    {
+      "name": "refused-endpoint",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{X}"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "refused-endpoint-diag",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{X}",
+        "CLAUDE_CODE_OTEL_DIAG_STDERR": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": [],
+      "stderrLinesShortened": [
+        "[3P telemetry] OTEL diag error: connect ECONNREFUSED 127.0.0.1:<port>",
+        "[3P telemetry] OTEL diag error: PeriodicExportingMetricReader: metrics export failed (error Error: connect ECONNREFUSED 127.0.0.1:<port>)"
+      ]
+    },
+    {
+      "name": "collector-400-diag",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_OTEL_DIAG_STDERR": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "stderrLinesShortened": [
+        "[3P telemetry] OTEL diag error: Bad Request",
+        "[3P telemetry] OTEL diag error: PeriodicExportingMetricReader: metrics export failed (error OTLPExporterError: Bad Request)"
+      ]
+    },
+    {
+      "name": "diag-good",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_OTEL_DIAG_STDERR": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {"name": "project-env-turns-on", "env": {}, "exitCode": 0, "collectorConnections": 0, "signalsReceived": [], "posts": []},
+    {"name": "local-env-turns-on", "env": {}, "exitCode": 0, "collectorConnections": 0, "signalsReceived": [], "posts": []},
+    {
+      "name": "user-env-turns-on",
+      "env": {},
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "project-env-turns-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "project-env-exporters-only",
+      "env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}"},
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "project-env-redirects",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "protocol-set-no-endpoint",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/json", "/v1/metrics application/json", "/v1/traces application/json"]
+    },
+    {
+      "name": "protocol-unset-no-endpoint-diag",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_OTEL_DIAG_STDERR": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "protocol-unknown-diag",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "zz",
+        "CLAUDE_CODE_OTEL_DIAG_STDERR": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "exporters-unknown-diag",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "zipkin",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_OTEL_DIAG_STDERR": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "user-env-turns-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "local-env-turns-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "project-env-exporter-none",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "user-env-redirects",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "prometheus-with-otlp",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "prometheus,otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_PROMETHEUS_HOST": "127.0.0.1",
+        "OTEL_EXPORTER_PROMETHEUS_PORT": "{P}"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {
+        "metricKeysGone": ["decision", "language", "source", "tool_name"],
+        "metricNames": ["claude_code.active_time.total", "claude_code.cost.usage", "claude_code.session.count", "claude_code.token.usage"],
+        "eventCounts": {
+          "claude_code.api_request": 1,
+          "claude_code.assistant_response": 1,
+          "claude_code.managed_settings_resolved": 1,
+          "claude_code.plugin_loaded": 6,
+          "claude_code.retention_sweep": 1,
+          "claude_code.user_prompt": 1
+        },
+        "spanCounts": {"claude_code.interaction": 1, "claude_code.llm_request": 1}
+      },
+      "script": "one held text reply, so the events and metrics of tools are absent",
+      "scrape": {
+        "path": "/metrics",
+        "status": 200,
+        "contentType": "text/plain",
+        "bodyUtf8": "# HELP target_info Target metadata\n# TYPE target_info gauge\ntarget_info{host_arch=\"amd64\",os_type=\"windows\",os_version=\"<osVersion>\",service_name=\"claude-code\",service_version=\"2.1.358\"} 1\n# HELP claude_code_session_count_total Count of CLI sessions started\n# TYPE claude_code_session_count_total counter\nclaude_code_session_count_total{user_id=\"<userId>\",session_id=\"<sessionId>\",anthropic_provider=\"firstParty\",anthropic_custom_base_url=\"true\",terminal_type=\"non-interactive\",start_type=\"fresh\",otel_scope_name=\"com.anthropic.claude_code\",otel_scope_version=\"2.1.358\"} 1\n"
+      }
+    },
+    {
+      "name": "project-env-off-over-user-on",
+      "env": {},
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "project-env-names-service",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {
+        "resourceAddedOrChanged": {"team": ["string", "blue"], "service.name": ["string", "from-project"]},
+        "metricKeysAdded": ["team"],
+        "eventKeysAdded": ["team"],
+        "spanKeysAdded": ["team"]
+      }
+    },
+    {
+      "name": "user-env-names-service",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {"resourceAddedOrChanged": {"service.name": ["string", "from-user"]}}
+    },
+    {
+      "name": "settings-source-env-turns-on",
+      "env": {},
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "settings-source-env-turns-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 0,
+      "signalsReceived": [],
+      "posts": []
+    },
+    {
+      "name": "project-env-turns-off-empty",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {
+      "name": "project-env-none-over-user-on",
+      "env": {},
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/traces application/x-protobuf"]
+    },
+    {"name": "local-env-none-over-user-on", "env": {}, "exitCode": 0, "collectorConnections": 0, "signalsReceived": [], "posts": []},
+    {
+      "name": "metrics-repository-remote",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_METRICS_INCLUDE_REPOSITORY": "true"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"],
+      "differsFromRunB": {"metricKeysAdded": ["vcs.owner.name", "vcs.provider.name", "vcs.repository.name", "vcs.repository.url.full"]},
+      "repositoryAttributes": {
+        "vcs.repository.url.full": ["string", "https://github.com/example-owner/example-repo"],
+        "vcs.owner.name": ["string", "example-owner"],
+        "vcs.repository.name": ["string", "example-repo"],
+        "vcs.provider.name": ["string", "github"]
+      },
+      "eventsAndSpansCarryThem": false
+    },
+    {
+      "name": "repository-remote-switch-off",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "collectorConnections": 1,
+      "signalsReceived": ["logs", "metrics", "traces"],
+      "posts": ["/v1/logs application/x-protobuf", "/v1/metrics application/x-protobuf", "/v1/traces application/x-protobuf"]
+    }
+  ]
+}

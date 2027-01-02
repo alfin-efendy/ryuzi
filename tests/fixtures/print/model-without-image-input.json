@@ -1,0 +1,671 @@
+{
+  "case": "print-model-without-image-input",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print cases: none, the three standard streams are pipes; shell cases: conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-f05-a/driver/f05_32_cases.py", "fixtureFile": "stock/cap-f05-a/driver/f05_32_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the mock (f05_mock.py) gives the answer of 'refusesPictures' to each request of the named Models whose messages hold a picture, and a reply to every other one",
+    "the read picture is a PNG of 40x20 in the working folder; the pasted one is a PNG of 60x30",
+    "a pasted picture is an image block of a stream-json input line in print mode; in the shell it is the whole path of the PNG file, pasted as text into the terminal. No clipboard was read: the program's clipboard helper was the stand-in of tools/clipboard-stand-in, and it was never started",
+    "requests without tools are left out: the shell's request for a title and its check of a Model"
+  ],
+  "summary": [
+    "The recorded wordings fit one rule: the refusal counts when it has status 400 and its whole message is one word without spaces, quoted or not, and then 'does not support image input.' or 'does not support images.', in these small letters and with the full stop. The word may name another Model.",
+    "Three other messages also bring the request again without the picture, with another text and another notice: see wordings. Every other wording is an ordinary 400.",
+    "The request then goes again once, to the same Model and with no wait, with the text in the place of every picture. No fallback Model is asked.",
+    "The Session remembers the Model (the journal's replies carry imagesLeftOutFor): its later requests to it go without pictures from the start, also in a new process and after a change to another Model and back. Another Model gets the pictures.",
+    "The notice comes once for a Model in a Session, before the reply, and not for a compaction."
+  ],
+  "coverage": {
+    "recorded": ["print in text, json and stream-json, and the shell at 120x40, for a read and a pasted picture", "the next Turn, the next process, a change of the Model and back, /compact and the automatic compaction", "the same with --fallback-model", "which wordings and statuses count"],
+    "notRecorded": ["the whole text that stands for a picture: it is the vendor's prose, so its length, its SHA-256 and its first words are kept", "a picture in a sub-agent's conversation", "the colours of the notice row: NO_COLOR is set", "a refusal with a real account"]
+  },
+  "normalizations": [
+    "<run> is the run's folder; <session id>, <time> and <port> stand for ids, clock times and the mock's port",
+    "records keep neither uuid, session_id, written_at, timestamp, parent_tool_use_id nor request_id; the records init and status and the tool results are left out",
+    "a request's 'pictures' lists each place that holds a picture or the text that stands for one, in order: [place, what it holds]; 'message' is a block of a user message, 'toolResult' one of a tool result",
+    "msAfterPrevious is a measured time and differs from run to run",
+    "rows are the transcript from the first prompt to above the composer, without trailing spaces, the blank rows at the end and the effort hint; firstRow is the row of the screen, counted from 0"
+  ],
+  "replacementText": {
+    "characters": 322,
+    "sha256": "520bed4a423ab117daa5d63bf699d15a06f260d7a8cb1f2101b907d21cf4c2de",
+    "startsWith": "[Image removed: this model does not accept images",
+    "facts": ["another picture will show the same note", "the user is to be told that the Model cannot see it", "the file itself is not at fault", "a shell command can extract a file's text"],
+    "inAMessage": "between '<system-reminder>\\n' and '\\n</system-reminder>'",
+    "inAToolResult": "as it is, a text block in the picture's place"
+  },
+  "journal": {
+    "notice": {"type": "assistant", "isSidechain": false, "apiError": "media_removed", "apiErrorParams": {"media": "image", "media_reason": "unsupported_by_model"}, "error": "invalid_request", "isApiErrorMessage": true, "imagesLeftOutFor": "claude-opus-5-5", "message": {"model": "<synthetic>", "stop_reason": "tool_use", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+    "repliesThatNameTheModel": [{"imagesLeftOutFor": "claude-opus-5-5", "text": "OPUS-ONE"}, {"imagesLeftOutFor": "claude-opus-5-5", "text": "OPUS-TWO"}]
+  },
+  "wordings": [
+    {"message": "'some-other-model' does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the same Model, without the picture", "requestsToTheModel": 2, "notice": "API Error: This model can’t read images. Switch models to use them.", "replacementText": "as in replacementText"},
+    {"message": "'claude-opus-5-5' does not support image input", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "\"claude-opus-5-5\" does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the same Model, without the picture", "requestsToTheModel": 2, "notice": "API Error: This model can’t read images. Switch models to use them.", "replacementText": "as in replacementText"},
+    {"message": "`claude-opus-5-5` does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the same Model, without the picture", "requestsToTheModel": 2, "notice": "API Error: This model can’t read images. Switch models to use them.", "replacementText": "as in replacementText"},
+    {"message": "Model 'claude-opus-5-5' does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "'claude-opus-5-5' does not support image input. Use another model.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "'claude-opus-5-5' Does Not Support Image Input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "'claude-opus-5-5' does not support images.", "status": 400, "type": "invalid_request_error", "then": "the same Model, without the picture", "requestsToTheModel": 2, "notice": "API Error: This model can’t read images. Switch models to use them.", "replacementText": "as in replacementText"},
+    {"message": "'claude-opus-5-5' does not support PDF input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 1, "trigger": "last_resort"},
+    {"message": "Claude Opus 5.5 does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "'Claude Opus 5.5' does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "Error: claude-opus-5-5 does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "claude-opus-5-5 does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the same Model, without the picture", "requestsToTheModel": 2, "notice": "API Error: This model can’t read images. Switch models to use them.", "replacementText": "as in replacementText"},
+    {"message": "This model does not support image input", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "This model does not support image input.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "This model does not support images", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "Image input is not supported by this model", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "Invalid content type. image_url is only supported by certain models.", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"},
+    {"message": "No endpoints found that support image input", "status": 404, "type": "not_found_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 2, "trigger": "model_not_found"},
+    {
+      "message": "messages.0.content.0.image: this model does not support image input",
+      "status": 400,
+      "type": "invalid_request_error",
+      "then": "the same Model, without the picture",
+      "requestsToTheModel": 2,
+      "notice": "API Error: an image in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.",
+      "replacementText": "[Image removed: the API could not process this image (this model does not support image input). Do not retry reading it. If you need to inspect it, use a shell command instead.]"
+    },
+    {
+      "message": "capability_rejected: image_block",
+      "status": 400,
+      "type": "invalid_request_error",
+      "then": "the same Model, without the picture",
+      "requestsToTheModel": 2,
+      "notice": "API Error: an image in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.",
+      "replacementText": "[Image removed: the API could not process this image (capability_rejected: image_block). Do not retry reading it. If you need to inspect it, use a shell command instead.]"
+    },
+    {
+      "message": "Could not process image",
+      "status": 400,
+      "type": "invalid_request_error",
+      "then": "the same Model, without the picture",
+      "requestsToTheModel": 2,
+      "notice": "API Error: an image in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.",
+      "replacementText": "[Image removed: the API could not process this image (Could not process image). Do not retry reading it. If you need to inspect it, use a shell command instead.]"
+    },
+    {"message": "'claude-opus-5-5' does not support image input.", "status": 422, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 1, "trigger": "last_resort"},
+    {"message": "'claude-opus-5-5' does not support image input.", "status": 403, "type": "permission_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 1, "trigger": "last_resort"},
+    {"message": "'claude-opus-5-5' does not support image input.", "status": 404, "type": "not_found_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 2, "trigger": "model_not_found"},
+    {"message": "'claude-opus-5-5' does not support image input.", "status": 500, "type": "api_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 1, "trigger": "server_error"},
+    {"message": "Error", "status": 400, "type": "invalid_request_error", "then": "the fallback Model, with the picture", "requestsToTheModel": 4, "trigger": "last_resort"}
+  ],
+  "cases": [
+    {
+      "name": "read-text",
+      "shows": "Text output holds the reply only.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [{"argv": ["-p", "Read the picture.", "--model", "claude-opus-5-5", "--output-format", "text"], "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 121, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 7, "pictures": [["toolResult", "text"]]}], "exitCode": 0, "stderrUtf8": "", "stdoutUtf8": "AFTER-READ\n"}]
+    },
+    {
+      "name": "read-json",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "Read the picture.", "--model", "claude-opus-5-5", "--output-format", "json"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 124, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 7, "pictures": [["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "result": {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER-READ", "modelUsage": {"claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}
+        }
+      ]
+    },
+    {
+      "name": "read-stream",
+      "shows": "The notice is a record of its own before the reply.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "Read the picture.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 113, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 8, "pictures": [["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "AFTER-READ"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER-READ", "modelUsage": {"claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "read-fallback-stream",
+      "shows": "The fallback Model is not asked.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "Read the picture.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 124, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 5, "pictures": [["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "AFTER-READ"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "AFTER-READ", "modelUsage": {"claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pasted-stream",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "stdinPrompts": ["a picture, then: Look at this."],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 10, "pictures": [["message", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "PASTED-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "PASTED-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pasted-fallback-stream",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6"],
+          "stdinPrompts": ["a picture, then: Look at this."],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 17, "pictures": [["message", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "PASTED-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "PASTED-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "both-and-next-prompt",
+      "shows": "The picture of a later Read never goes out: one refusal, one notice. The second prompt was taken into the running Turn.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "stdinPrompts": ["a picture, then: Look, then read the other.", "Next prompt."],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 9, "pictures": [["message", "text"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 154, "pictures": [["message", "text"], ["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "FIRST-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "FIRST-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "resumed-and-back",
+      "shows": "Both pictures came in with a Model that takes them. The first request of the next process is refused once, the one after it goes without pictures from the start, and a Model that takes pictures gets them again.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-4-6"],
+          "stdinPrompts": ["a picture, then: Look, then read the other."],
+          "requests": [{"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 142, "pictures": [["message", "picture"], ["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        },
+        {
+          "argv": ["-p", "Second prompt.", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"], ["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 7, "pictures": [["message", "text"], ["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "OPUS-ONE"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "OPUS-ONE", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}, "claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+          ]
+        },
+        {
+          "argv": ["-p", "Third prompt.", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": [["message", "text"], ["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [{"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "OPUS-TWO"}]}}, {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "OPUS-TWO", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}, "claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}]
+        },
+        {
+          "argv": ["-p", "Fourth prompt.", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-4-6"],
+          "requests": [{"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": [["message", "picture"], ["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [{"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}}, {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 36, "outputTokens": 15}, "claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}]
+        }
+      ]
+    },
+    {
+      "name": "resumed-with-fallback",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-4-6"],
+          "stdinPrompts": ["a picture, then: Look, then read the other."],
+          "requests": [{"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 166, "pictures": [["message", "picture"], ["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        },
+        {
+          "argv": ["-p", "Second prompt.", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--fallback-model", "claude-haiku-4-5"],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"], ["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 8, "pictures": [["message", "text"], ["toolResult", "text"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error": "media_removed", "api_error_params": {"media": "image", "media_reason": "unsupported_by_model"}, "images_left_out_for": "claude-opus-5-5", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: This model can’t read images. Switch models to use them."}]}},
+            {"type": "assistant", "images_left_out_for": "claude-opus-5-5", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "OPUS-ONE"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "OPUS-ONE", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}, "claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "resumed-compact",
+      "shows": "/compact is refused once and sent again without pictures. Then the program sends a further summary request with the pictures, whose refusal it does not follow up. No notice.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-4-6"],
+          "stdinPrompts": ["a picture, then: Look, then read the other."],
+          "requests": [{"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 132, "pictures": [["message", "picture"], ["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        },
+        {
+          "argv": ["-p", "/compact", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"], ["toolResult", "picture"]], "compaction": true}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 12, "pictures": [["message", "text"], ["toolResult", "text"]], "compaction": true}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 28, "pictures": [["message", "picture"], ["toolResult", "picture"]], "compaction": true}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [{"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "manual"}}, {"type": "result", "subtype": "success", "is_error": false, "num_turns": 0, "result": "", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}, "claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}]
+        },
+        {
+          "argv": ["-p", "After it.", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [{"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "OPUS-TWO"}]}}, {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "OPUS-TWO", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}, "claude-opus-5-5": {"inputTokens": 24, "outputTokens": 10}}}]
+        }
+      ]
+    },
+    {
+      "name": "resumed-compact-with-fallback",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-4-6"],
+          "stdinPrompts": ["a picture, then: Look, then read the other."],
+          "requests": [{"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 117, "pictures": [["message", "picture"], ["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        },
+        {
+          "argv": ["-p", "/compact", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--fallback-model", "claude-haiku-4-5"],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"], ["toolResult", "picture"]], "compaction": true}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 8, "pictures": [["message", "text"], ["toolResult", "text"]], "compaction": true}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 23, "pictures": [["message", "picture"], ["toolResult", "picture"]], "compaction": true}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [{"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "manual"}}, {"type": "result", "subtype": "success", "is_error": false, "num_turns": 0, "result": "", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}, "claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}]
+        }
+      ]
+    },
+    {
+      "name": "resumed-automatic-compaction",
+      "shows": "The reply before reported 196000 input tokens of a window of 200K. The summary request is refused and sent again, and no notice is written.",
+      "refusesPictures": {"models": ["claude-sonnet-4-6"], "status": 400, "type": "invalid_request_error", "message": "'claude-sonnet-4-6' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-haiku-4-5"],
+          "stdinPrompts": ["a picture, then: Look, then read the other."],
+          "requests": [{"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": null, "pictures": [["message", "picture"]]}, {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 75, "pictures": [["message", "picture"], ["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-haiku-4-5", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "message": {"model": "claude-haiku-4-5", "content": [{"type": "text", "text": "HAIKU-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "HAIKU-REPLY", "modelUsage": {"claude-haiku-4-5": {"inputTokens": 196012, "outputTokens": 10}}}
+          ]
+        },
+        {
+          "argv": ["-p", "Second prompt.", "--resume", "<uuid>", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-4-6"],
+          "requests": [{"model": "claude-sonnet-4-6", "status": 400, "msAfterPrevious": null, "pictures": [["message", "picture"], ["toolResult", "picture"]], "compaction": true}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 6, "pictures": [["message", "text"], ["toolResult", "text"]], "compaction": true}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 27, "pictures": []}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto"}},
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-haiku-4-5": {"inputTokens": 196012, "outputTokens": 10}, "claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "refused-without-pictures-too",
+      "shows": "The request without pictures gets the same refusal: no third request, and no notice.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "Read the picture.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 109, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 6, "pictures": [["toolResult", "text"]]}],
+          "exitCode": 1,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "assistant", "error": "unknown", "is_api_error_message": true, "api_error_status": 400, "api_error_params": {"server_message": "'claude-opus-5-5' does not support image input."}, "api_error_type": "invalid_request_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 400 'claude-opus-5-5' does not support image input."}]}},
+            {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 400, "terminal_reason": "api_error", "num_turns": 2, "result": "API Error: 400 'claude-opus-5-5' does not support image input.", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "refused-without-pictures-too-fallback",
+      "shows": "The fallback Model then gets the pictures.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "Read the picture.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6"],
+          "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 112, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 5, "pictures": [["toolResult", "text"]]}, {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 9, "pictures": [["toolResult", "picture"]]}],
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": "toolu_f0532_1", "name": "Read", "input": {"file_path": "<run>\\ws\\read.png"}}]}},
+            {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (400 'claude-opus-5-5' does not support image input.) · context window 1M → 200K tokens"},
+            {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}, "claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no-picture-at-all",
+      "shows": "No picture in the request: the same words end the Turn at once.",
+      "refusesPictures": {"models": ["claude-opus-5-5"], "status": 400, "type": "invalid_request_error", "message": "'claude-opus-5-5' does not support image input."},
+      "launches": [
+        {
+          "argv": ["-p", "Say hello.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+          "requests": [{"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": null, "pictures": []}],
+          "exitCode": 1,
+          "stderrUtf8": "",
+          "records": [
+            {"type": "assistant", "error": "unknown", "is_api_error_message": true, "api_error_status": 400, "api_error_params": {"server_message": "'claude-opus-5-5' does not support image input."}, "api_error_type": "invalid_request_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 400 'claude-opus-5-5' does not support image input."}]}},
+            {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 400, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 'claude-opus-5-5' does not support image input.", "modelUsage": {}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "shell-read-pasted-next-compact",
+      "shows": "A Read, a pasted picture, a further prompt, /compact and a prompt. One refusal and one notice.",
+      "args": ["--model", "claude-opus-5-5"],
+      "requests": [
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 175, "pictures": [["toolResult", "picture"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 8, "pictures": [["toolResult", "text"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 5637, "pictures": [["toolResult", "text"], ["message", "text"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 3378, "pictures": [["toolResult", "text"], ["message", "text"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 3233, "pictures": [["toolResult", "text"], ["message", "text"]], "compaction": true},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 8021, "pictures": []}
+      ],
+      "screens": {
+        "read": {"firstRow": 10, "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "∷ API Error: This model can’t read images. Switch models to use them.", "", "● AFTER-READ", "", "✻ Cogitated for 0s · done <time>"]},
+        "look": {"firstRow": 10, "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "∷ API Error: This model can’t read images. Switch models to use them.", "", "● AFTER-READ", "", "✻ Cogitated for 0s · done <time>", "", "❯ Look at [Image #1]", "  ⎿  [Image #1]", "", "● PASTED-REPLY", "", "✻ Worked for 0s · done <time>"]},
+        "next": {"firstRow": 10, "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "∷ API Error: This model can’t read images. Switch models to use them.", "", "● AFTER-READ", "", "✻ Cogitated for 0s · done <time>", "", "❯ Look at [Image #1]", "  ⎿  [Image #1]", "", "● PASTED-REPLY", "", "✻ Worked for 0s · done <time>", "", "❯ Next prompt.", "", "● NEXT-REPLY", "", "✻ Churned for 0s · done <time>"]},
+        "compact": {"firstRow": 10, "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "∷ API Error: This model can’t read images. Switch models to use them.", "", "● AFTER-READ", "", "✻ Cogitated for 0s · done <time>", "", "❯ Look at [Image #1]", "  ⎿  [Image #1]", "", "● PASTED-REPLY", "", "✻ Worked for 0s · done <time>", "", "❯ Next prompt.", "", "● NEXT-REPLY", "", "✻ Churned for 0s · done <time>", "", "❯ /compact", "  ⎿  Compacted (ctrl+o to see full summary)"]},
+        "after": {
+          "firstRow": 4,
+          "rows": [
+            "❯ Read the picture.",
+            "",
+            "  Read 1 file",
+            "",
+            "∷ API Error: This model can’t read images. Switch models to use them.",
+            "",
+            "● AFTER-READ",
+            "",
+            "✻ Cogitated for 0s · done <time>",
+            "",
+            "❯ Look at [Image #1]",
+            "  ⎿  [Image #1]",
+            "",
+            "● PASTED-REPLY",
+            "",
+            "✻ Worked for 0s · done <time>",
+            "",
+            "❯ Next prompt.",
+            "",
+            "● NEXT-REPLY",
+            "",
+            "✻ Churned for 0s · done <time>",
+            "",
+            "❯ /compact",
+            "  ⎿  Compacted (ctrl+o to see full summary)",
+            "",
+            "❯ After it.",
+            "",
+            "● AFTER-COMPACT",
+            "",
+            "✻ Brewed for 0s · done <time>"
+          ]
+        }
+      }
+    },
+    {
+      "name": "shell-fallback",
+      "shows": "With a fallback Model: it is not asked.",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6"],
+      "requests": [{"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": null, "pictures": []}, {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 146, "pictures": [["toolResult", "picture"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 7, "pictures": [["toolResult", "text"]]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 5627, "pictures": [["toolResult", "text"], ["message", "text"]]}],
+      "screens": {"look": {"firstRow": 10, "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "∷ API Error: This model can’t read images. Switch models to use them.", "", "● AFTER-READ", "", "✻ Cooked for 0s · done <time>", "", "❯ Look at [Image #1]", "  ⎿  [Image #1]", "", "● PASTED-REPLY", "", "✻ Baked for 0s · done <time>"]}}
+    },
+    {
+      "name": "shell-model-change",
+      "shows": "Sonnet takes both pictures, /model selects Opus (a dialog asks first), then Sonnet, then Opus again. The second change to Opus brings neither a refusal nor a notice.",
+      "args": ["--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": []},
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 115, "pictures": [["toolResult", "picture"]]},
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 5556, "pictures": [["toolResult", "picture"], ["message", "picture"]]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 13022, "pictures": [["toolResult", "picture"], ["message", "picture"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 7, "pictures": [["toolResult", "text"], ["message", "text"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 3218, "pictures": [["toolResult", "text"], ["message", "text"]]},
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 12926, "pictures": [["toolResult", "picture"], ["message", "picture"]]},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 12831, "pictures": [["toolResult", "text"], ["message", "text"]]}
+      ],
+      "screens": {
+        "opus-1": {
+          "firstRow": 10,
+          "rows": [
+            "❯ Read the picture.",
+            "",
+            "  Read 1 file",
+            "",
+            "● AFTER-READ",
+            "",
+            "✻ Cogitated for 0s · done <time>",
+            "",
+            "❯ Look at [Image #1]",
+            "  ⎿  [Image #1]",
+            "",
+            "● PASTED-REPLY",
+            "",
+            "✻ Brewed for 0s · done <time>",
+            "",
+            "❯ /model claude-opus-5-5",
+            "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+            "",
+            "❯ Second prompt.",
+            "",
+            "∷ API Error: This model can’t read images. Switch models to use them.",
+            "",
+            "● OPUS-ONE",
+            "",
+            "✻ Sautéed for 0s · done <time>"
+          ]
+        },
+        "opus-2": {
+          "firstRow": 4,
+          "rows": [
+            "❯ Read the picture.",
+            "",
+            "  Read 1 file",
+            "",
+            "● AFTER-READ",
+            "",
+            "✻ Cogitated for 0s · done <time>",
+            "",
+            "❯ Look at [Image #1]",
+            "  ⎿  [Image #1]",
+            "",
+            "● PASTED-REPLY",
+            "",
+            "✻ Brewed for 0s · done <time>",
+            "",
+            "❯ /model claude-opus-5-5",
+            "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+            "",
+            "❯ Second prompt.",
+            "",
+            "∷ API Error: This model can’t read images. Switch models to use them.",
+            "",
+            "● OPUS-ONE",
+            "",
+            "✻ Sautéed for 0s · done <time>",
+            "",
+            "❯ Third prompt.",
+            "",
+            "● OPUS-TWO",
+            "",
+            "✻ Cogitated for 0s · done <time>"
+          ]
+        },
+        "sonnet": {
+          "firstRow": 3,
+          "rows": [
+            "❯ Look at [Image #1]",
+            "  ⎿  [Image #1]",
+            "",
+            "● PASTED-REPLY",
+            "",
+            "✻ Brewed for 0s · done <time>",
+            "",
+            "❯ /model claude-opus-5-5",
+            "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+            "",
+            "❯ Second prompt.",
+            "",
+            "∷ API Error: This model can’t read images. Switch models to use them.",
+            "",
+            "● OPUS-ONE",
+            "",
+            "✻ Sautéed for 0s · done <time>",
+            "",
+            "❯ Third prompt.",
+            "",
+            "● OPUS-TWO",
+            "",
+            "✻ Cogitated for 0s · done <time>",
+            "",
+            "❯ /model claude-sonnet-4-6",
+            "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions",
+            "",
+            "❯ Fourth prompt.",
+            "",
+            "● SONNET-BACK",
+            "",
+            "✻ Crunched for 0s · done <time>"
+          ]
+        },
+        "opus-3": {
+          "firstRow": 1,
+          "rows": [
+            "❯ /model claude-opus-5-5",
+            "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+            "",
+            "❯ Second prompt.",
+            "",
+            "∷ API Error: This model can’t read images. Switch models to use them.",
+            "",
+            "● OPUS-ONE",
+            "",
+            "✻ Sautéed for 0s · done <time>",
+            "",
+            "❯ Third prompt.",
+            "",
+            "● OPUS-TWO",
+            "",
+            "✻ Cogitated for 0s · done <time>",
+            "",
+            "❯ /model claude-sonnet-4-6",
+            "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions",
+            "",
+            "❯ Fourth prompt.",
+            "",
+            "● SONNET-BACK",
+            "",
+            "✻ Crunched for 0s · done <time>",
+            "",
+            "❯ /model claude-opus-5-5",
+            "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+            "",
+            "❯ Fifth prompt.",
+            "",
+            "● OPUS-THREE",
+            "",
+            "✻ Baked for 0s · done <time>"
+          ]
+        }
+      }
+    },
+    {
+      "name": "shell-compact-first",
+      "shows": "/compact is the first request of the Model that takes no pictures. The shell shows no notice.",
+      "args": ["--model", "claude-sonnet-4-6"],
+      "requests": [
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": null, "pictures": []},
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 110, "pictures": [["toolResult", "picture"]]},
+        {"model": "claude-sonnet-4-6", "status": 200, "msAfterPrevious": 5565, "pictures": [["toolResult", "picture"], ["message", "picture"]]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 13000, "pictures": [["toolResult", "picture"], ["message", "picture"]], "compaction": true},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 6, "pictures": [["toolResult", "text"], ["message", "text"]], "compaction": true},
+        {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 3231, "pictures": []}
+      ],
+      "screens": {
+        "compact": {"firstRow": 10, "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "● AFTER-READ", "", "✻ Cooked for 0s · done <time>", "", "❯ Look at [Image #1]", "  ⎿  [Image #1]", "", "● PASTED-REPLY", "", "✻ Brewed for 0s · done <time>", "", "❯ /model claude-opus-5-5", "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions", "", "❯ /compact", "  ⎿  Compacted (ctrl+o to see full summary)"]},
+        "after": {
+          "firstRow": 9,
+          "rows": ["❯ Read the picture.", "", "  Read 1 file", "", "● AFTER-READ", "", "✻ Cooked for 0s · done <time>", "", "❯ Look at [Image #1]", "  ⎿  [Image #1]", "", "● PASTED-REPLY", "", "✻ Brewed for 0s · done <time>", "", "❯ /model claude-opus-5-5", "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions", "", "❯ /compact", "  ⎿  Compacted (ctrl+o to see full summary)", "", "❯ After it.", "", "● OPUS-TWO", "", "✻ Cooked for 0s · done <time>"]
+        }
+      }
+    }
+  ]
+}

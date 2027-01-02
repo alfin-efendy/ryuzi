@@ -2,9 +2,9 @@
 id: f08-actions-and-tools/44
 type: story
 title: "A REPL script has the helpers of the reference and can go on in the background"
-status: ready-for-agent
+status: cancelled
 blocked_by: [23]
-covers: [R53]
+covers: []
 areas: [tools/repl-helpers]
 size: M
 risk: medium
@@ -19,9 +19,9 @@ pr: ""
 
 ## Outcome
 
-A script of REPL mode runs a shell command as `` $`git status` ``, reads and edits files with `file`, `edit` and `write`, and finds tools with `searchTools`. A script that takes long goes on while the Model works. Demo path: let the mock's reply run `` ({status: $`git status`, head: file('a.txt').slice(1, 3)}) `` and read the result.
+Cancelled on 2027-01-02: the probe of 23 showed that 2.1.358 does not turn REPL mode on in the harness (tests/fixtures/authorization/repl-mode-probe-print.json), and [ADR 0107](../../../adr/0107-turn-on-repl-mode-without-the-refusals-that-name-the-vendor.md) builds nothing in that case. 23 holds R53. The number 44 stays with this file. The rest of this file is the text before the cancellation.
 
-This ticket is built only when the probe of 23 shows that the reference turns REPL mode on ([ADR 0107](../../../adr/0107-turn-on-repl-mode-without-the-refusals-that-name-the-vendor.md)). Otherwise 23 cancels it.
+A script of REPL mode runs a shell command as `` $`git status` ``, reads and edits files with `file`, `edit` and `write`, and finds tools with `searchTools`. A script that takes long goes on while the Model works. Demo path: let the mock's reply run `` ({status: $`git status`, head: file('a.txt').slice(1, 3)}) `` and read the result.
 
 ## Why
 

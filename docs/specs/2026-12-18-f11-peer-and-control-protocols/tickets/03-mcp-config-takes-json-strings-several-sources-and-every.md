@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Ryuzi takes one file only and refuses JSON strings, several files and the entry fields it does not read (`timeout`, `alwaysLoad`, `oauth`, `headersHelper` and others). No fixture records these forms, so this ticket records them first. Spec: f11-peer-and-control-protocols R1.
+Ryuzi takes one file only and refuses JSON strings, several files and the entry fields it does not read (`timeout`, `alwaysLoad`, `oauth`, `headersHelper` and others). `tests/fixtures/protocols/mcp-config-forms-print.json` records these forms from 2.1.358. Spec: f11-peer-and-control-protocols R1.
 
 ## Interfaces
 
@@ -38,10 +38,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for these `--mcp-config` forms is recorded as fixtures beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder: (a) one file and one JSON string in the same option; (b) several values after one flag, the flag repeated, the `--mcp-config=<value>` form, and the flag with no value; (c) two sources that declare the same server name; (d) an entry that fails its schema, once alone and once beside a valid entry; (e) an entry with a field the schema does not name; (f) one entry for each field listed in Interfaces; (g) `${VAR}` and `${VAR:-default}` in a stdio entry's `command`, `args` and `env`; (h) a server name with a space or another character outside letters, digits, `_` and `-`, which Ryuzi refuses today (`name` in `invalid_config_options`). The servers are stdio probes of the harness on loopback. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [x] AC1 The behaviour of the reference is recorded: `tests/fixtures/protocols/mcp-config-forms-print.json` holds the forms (a) to (h) of the option (several sources, repeated names, failed entries, every entry field, `${VAR}` and server names), from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
 - [ ] AC2 Given `--mcp-config` with one file and one JSON string, when a print run starts, then both servers start and appear in `system/init`, as the recording of (a) shows. Verify: a test at AS5 with the controlled peer compares the fixture.
 - [ ] AC3 Given the forms of (b) and the two sources of (c), then the servers started, the winner for a repeated name and the refusal of a flag with no value equal the recording. Verify: a test at AS1 compares the fixtures.
-- [ ] AC4 Given an entry that fails the server schema, or a server name of (h), then stderr and the exit status equal the recording of (d), (e) and (h), and the diagnostic is written before any server process starts. The reference does this by static reading: a source that fails as a whole ends the run with `Error: Invalid MCP configuration: <path>: <message>`, and a failed entry of a valid source is skipped with `<n> MCP server(s) skipped due to invalid config:` (`chunk-8wnzpmd9.js`). Verify: a test at AS1 compares the fixtures, and for a run that ends with the error it checks that no peer log file exists.
+- [ ] AC4 Given a source that fails as a whole (no such file, a directory, text that is not JSON, or no `mcpServers` object), then the run ends with exit 1, and stderr holds `Error: Invalid MCP configuration:` and one line for each error of every source. No server process starts. Given an entry that fails the server schema, or a reserved name, then the entry is skipped and the run goes on. Print mode writes nothing on stderr for it, and `system/init` carries `mcp_server_errors` with `name`, `type` and `message`. Given any other server name of (h), such as `my server`, then the server starts. All texts equal the recording (cases `b-*`, `d-*` and `h-*`). Verify: a test at AS1 compares the fixture, and for a run that ends with the error it checks that no peer log file exists.
 - [ ] AC5 Given one entry for each field listed in Interfaces, then each is read and kept, and the run starts as the recording of (f) shows. Verify: a test at AS1 compares the fixture, and a unit test of the parsed configuration checks the kept values.
 - [ ] AC6 Given `${VAR}` and `${VAR:-default}` in a stdio entry, then they expand as the recording of (g) shows. Verify: a test at AS1 compares the fixture.
 - [ ] AC7 The tests that pin the refusals, `inline`, `several` and the forms `equals`, `repeated`, `missing` and `name` of `invalid_config_options` in `apps/cli/tests/common/mcp.rs`, are replaced by the cases above. Verify: the cases are gone or compare the recording, and `cargo test --test tool_loop mcp::` passes.
@@ -53,7 +53,13 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 ## Edge cases to pin
 
-- A value of the option that is empty or only spaces: the reference trims each value and drops the empty ones (`chunk-8wnzpmd9.js`). The recording of (b) includes it.
+- A value of the option that is empty or only spaces is dropped after trimming. When no value is left, the run starts with no server (cases `b-empty-value-alone`, `b-spaces-alone` and `b-equals-empty`).
+- The `--mcp-config=<value>` form takes one value only (case `b-equals-then-value`). A flag with no value at the end is `error: option '--mcp-config <configs...>' argument missing`. A flag followed by another flag takes that flag as a file path (case `b-no-value-before-flag`).
+- A repeated name takes the last entry and keeps the first place in `system/init`. A later entry that fails does not remove an earlier one (cases `c-*`).
+- The reserved names that are skipped are `workspace`, `claude-in-chrome`, `computer-use` and `__proto__` (case `h-reserved`).
+- A wrong value in `request_timeout_ms`, `displayName`, `role` or `orgMaxPermission` does not fail the entry (cases `f-all-fields` and `e-soft-values`).
+- A variable that is not set and has no default stays as written, in `command`, `args`, `env`, `url` and `headers` (cases `g-*`).
+- The interactive start shows no warning for a skipped entry, and `/mcp` does not list it (case `i-skipped`). A source that fails ends the start with the same text as print mode (case `i-fatal`).
 
 ## Scope
 

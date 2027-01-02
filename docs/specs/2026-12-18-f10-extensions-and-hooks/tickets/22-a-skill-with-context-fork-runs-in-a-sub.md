@@ -54,7 +54,7 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 ## Edge cases to pin
 
-- A forked skill's `model`, `effort` and `allowed-tools` count for its sub-agent and not for the conversation (21).
+- A forked skill's `model`, `effort` and `allowed-tools` count for its sub-agent and not for the conversation (21). In a folder that is not trusted, print mode withholds `allowed-tools` there too (20, ADR 0113).
 - A forked skill that a sub-agent calls counts against the depth limit of sub-agents (ADR 0066).
 
 ## Scope

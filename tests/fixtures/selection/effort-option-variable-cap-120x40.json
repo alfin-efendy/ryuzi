@@ -1,0 +1,1180 @@
+{
+  "case": "effort-option-variable-cap-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "loopback mock Provider and a loopback proxy that refuses every request",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f04/driver/f04_21_cases.py", "fixtureFile": "stock/cap-s1-f04/driver/f04_21_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "print runs (-p 'Say ok.' --output-format json) and interactive 120x40 fullscreen runs, fresh profile, home and workspace for each; --model claude-opus-5-5 unless model says otherwise",
+    "a dummy ANTHROPIC_API_KEY, the mock as ANTHROPIC_BASE_URL; DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and DISABLE_AUTOUPDATER are set; a proxy refuses every other request",
+    "interactive prompts are 'Prompt N.' answered 'ANSWER-N!'"
+  ],
+  "summary": [
+    "claude-opus-5-5 starts at medium; the level is in output_config.effort and in output_config.effort of a system message in messages",
+    "the variable wins over --effort and over a saved level; it takes the five levels in any case, auto, unset and a number; ultracode, an empty value and other words are ignored",
+    "with the variable auto, unset or a number the request has no effort, and the header indicator is absent for auto and unset; 50 shows ● high",
+    "--effort takes the five levels in any case and ultracode (sends xhigh); any other value warns on stderr and is ignored",
+    "a top-level effortLevel in user settings changes nothing; modelSettings.<model>.effortLevel applies",
+    "maxEffortLevel clamps --effort, the variable (auto, unset and a number included), a saved level, the default and /effort; the request carries the cap and no notice",
+    "modelSettings.<model>.maxEffortLevel replaces maxEffortLevel of the same file, higher or lower; across files the lowest value wins",
+    "CLAUDE_CODE_EXTRA_BODY with output_config.effort is not clamped",
+    "under a cap the panel shows only the levels up to it and the line 'Higher effort levels are capped by your settings or organization.'",
+    "/effort above the cap answers 'Effort 'high' exceeds the cap for claude-opus-5-5 set by your settings or organization; set to 'medium' instead (this session only): …'",
+    "with the variable set, /effort <level> answers 'CLAUDE_CODE_EFFORT_LEVEL=high overrides this session — clear it and low takes over' and saves low; /effort max answers 'Not applied: …'",
+    "after /effort changes the level, the next request holds a new system message with the new level and no content, after the prompt; earlier system messages keep their level",
+    "claude-sonnet-4-6 has no system message: only output_config.effort changes; claude-haiku-4-5 takes no effort, also with CLAUDE_CODE_ALWAYS_ENABLE_EFFORT",
+    "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT and CLAUDE_CODE_MAX_EFFORT_REMINDER changed nothing that was observed"
+  ],
+  "coverage": {
+    "recorded": [
+      "p-none",
+      "p-option-low",
+      "p-var-low",
+      "p-option-medium",
+      "p-var-medium",
+      "p-option-high",
+      "p-var-high",
+      "p-option-xhigh",
+      "p-var-xhigh",
+      "p-option-max",
+      "p-var-max",
+      "p-option-auto",
+      "p-var-auto",
+      "p-option-unset",
+      "p-var-unset",
+      "p-option-50",
+      "p-var-50",
+      "p-option-bogus",
+      "p-var-bogus",
+      "p-option-HIGH",
+      "p-var-HIGH",
+      "p-option-ultracode",
+      "p-var-ultracode",
+      "p-var-empty",
+      "p-var-low-option-high",
+      "p-var-auto-option-high",
+      "p-var-unset-option-high",
+      "p-var-bogus-option-high",
+      "p-saved-low",
+      "p-saved-model-high",
+      "p-var-xhigh-saved-low",
+      "p-var-auto-saved-low",
+      "p-cap-low-default",
+      "p-cap-low-option-xhigh",
+      "p-cap-low-saved-high",
+      "p-cap-low-top-saved-xhigh",
+      "p-cap-low-var-low",
+      "p-cap-low-var-high",
+      "p-cap-low-var-max",
+      "p-cap-low-var-auto",
+      "p-cap-low-var-unset",
+      "p-cap-low-var-50",
+      "p-cap-low-var-100",
+      "p-model-cap-low-option-xhigh",
+      "p-model-cap-low-var-max",
+      "p-cap-medium-default",
+      "p-cap-medium-option-xhigh",
+      "p-cap-medium-saved-high",
+      "p-cap-medium-top-saved-xhigh",
+      "p-cap-medium-var-low",
+      "p-cap-medium-var-high",
+      "p-cap-medium-var-max",
+      "p-cap-medium-var-auto",
+      "p-cap-medium-var-unset",
+      "p-cap-medium-var-50",
+      "p-cap-medium-var-100",
+      "p-model-cap-medium-option-xhigh",
+      "p-model-cap-medium-var-max",
+      "p-cap-low-model-cap-high-option-xhigh",
+      "p-cap-high-model-cap-low-option-xhigh",
+      "p-cap-high-user-low-project",
+      "p-cap-low-user-high-project",
+      "p-cap-low-local",
+      "p-model-cap-low-project-global-high-user",
+      "p-model-cap-high-user-global-low-project",
+      "p-cap-bogus-option-xhigh",
+      "p-cap-max-option-max",
+      "p-cap-high-option-low",
+      "p-extra-body-effort-over-cap",
+      "p-invented-none",
+      "p-invented-option-high",
+      "p-invented-var-high",
+      "p-invented-always",
+      "p-invented-always-option-high",
+      "p-invented-always-cap-low",
+      "p-haiku45-none",
+      "p-haiku45-option-high",
+      "p-haiku45-var-high",
+      "p-haiku45-always",
+      "p-haiku45-always-option-high",
+      "p-haiku45-always-cap-low",
+      "p-reminder-on-option-max",
+      "p-reminder-on-option-xhigh",
+      "p-reminder-on-option-low",
+      "p-reminder-off-option-max",
+      "p-reminder-off-option-xhigh",
+      "p-reminder-off-option-low",
+      "p-reminder-on-cap-low-option-max",
+      "t-none",
+      "t-option-low",
+      "t-option-max",
+      "t-option-bogus",
+      "t-option-high-then-set",
+      "t-var-high",
+      "t-var-auto",
+      "t-var-unset",
+      "t-var-50",
+      "t-var-low-option-high",
+      "t-var-high-saved-low",
+      "t-var-high-picker",
+      "t-cap-low-option-xhigh",
+      "t-cap-medium-option-xhigh",
+      "t-cap-low-default",
+      "t-cap-medium-var-max",
+      "t-cap-low-var-auto",
+      "t-cap-medium-var-unset",
+      "t-cap-low-var-50",
+      "t-cap-medium-saved-high",
+      "t-cap-medium-set",
+      "t-model-cap-low-set",
+      "t-cap-medium-picker",
+      "t-cap-medium-panel-keys",
+      "t-change-between-prompts",
+      "t-change-between-prompts-sonnet",
+      "t-always-invented",
+      "t-invented",
+      "t-reminder-on-max",
+      "t-var-high-set-max",
+      "t-var-high-set-low",
+      "t-var-high-set-high-same"
+    ],
+    "notRecorded": [
+      "an organization's cap and managed settings",
+      "a Model for which CLAUDE_CODE_ALWAYS_ENABLE_EFFORT or CLAUDE_CODE_MAX_EFFORT_REMINDER changes the request: none was found offline",
+      "/effort and the cap with ultracode",
+      "the classic renderer"
+    ]
+  },
+  "normalizations": [
+    "sent.effort is the request's output_config.effort, null when the request has none; messageEfforts lists output_config.effort of each system message in messages",
+    "in requestTexts a long text is its length and its first six words"
+  ],
+  "cases": [
+    {"name": "p-none", "model": "claude-opus-5-5", "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {"name": "p-option-low", "model": "claude-opus-5-5", "--effort": "low", "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}},
+    {"name": "p-var-low", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}},
+    {"name": "p-option-medium", "model": "claude-opus-5-5", "--effort": "medium", "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {"name": "p-var-medium", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "medium"}, "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {"name": "p-option-high", "model": "claude-opus-5-5", "--effort": "high", "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}},
+    {"name": "p-var-high", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}},
+    {"name": "p-option-xhigh", "model": "claude-opus-5-5", "--effort": "xhigh", "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}},
+    {"name": "p-var-xhigh", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "xhigh"}, "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}},
+    {"name": "p-option-max", "model": "claude-opus-5-5", "--effort": "max", "sent": {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]}},
+    {"name": "p-var-max", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"}, "sent": {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]}},
+    {
+      "name": "p-option-auto",
+      "model": "claude-opus-5-5",
+      "--effort": "auto",
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]},
+      "stderr": "Warning: Unknown --effort value 'auto' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max."
+    },
+    {"name": "p-var-auto", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"}, "sent": {"thinking": "adaptive", "messageEfforts": [null]}},
+    {
+      "name": "p-option-unset",
+      "model": "claude-opus-5-5",
+      "--effort": "unset",
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]},
+      "stderr": "Warning: Unknown --effort value 'unset' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max."
+    },
+    {"name": "p-var-unset", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "unset"}, "sent": {"thinking": "adaptive", "messageEfforts": [null]}},
+    {
+      "name": "p-option-50",
+      "model": "claude-opus-5-5",
+      "--effort": "50",
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]},
+      "stderr": "Warning: Unknown --effort value '50' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max."
+    },
+    {"name": "p-var-50", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "50"}, "sent": {"thinking": "adaptive", "messageEfforts": [null]}},
+    {
+      "name": "p-option-bogus",
+      "model": "claude-opus-5-5",
+      "--effort": "bogus",
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]},
+      "stderr": "Warning: Unknown --effort value 'bogus' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max."
+    },
+    {"name": "p-var-bogus", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "bogus"}, "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {"name": "p-option-HIGH", "model": "claude-opus-5-5", "--effort": "HIGH", "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}},
+    {"name": "p-var-HIGH", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "HIGH"}, "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}},
+    {"name": "p-option-ultracode", "model": "claude-opus-5-5", "--effort": "ultracode", "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}},
+    {"name": "p-var-ultracode", "model": "claude-opus-5-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "ultracode"}, "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {"name": "p-var-empty", "model": "claude-opus-5-5", "env": {}, "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {
+      "name": "p-var-low-option-high",
+      "model": "claude-opus-5-5",
+      "--effort": "high",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {"name": "p-var-auto-option-high", "model": "claude-opus-5-5", "--effort": "high", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"}, "sent": {"thinking": "adaptive", "messageEfforts": [null]}},
+    {"name": "p-var-unset-option-high", "model": "claude-opus-5-5", "--effort": "high", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "unset"}, "sent": {"thinking": "adaptive", "messageEfforts": [null]}},
+    {
+      "name": "p-var-bogus-option-high",
+      "model": "claude-opus-5-5",
+      "--effort": "high",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "bogus"},
+      "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}
+    },
+    {"name": "p-saved-low", "model": "claude-opus-5-5", "userSettings": {"effortLevel": "low"}, "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {
+      "name": "p-saved-model-high",
+      "model": "claude-opus-5-5",
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}},
+      "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}
+    },
+    {
+      "name": "p-var-xhigh-saved-low",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "xhigh"},
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}},
+      "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}
+    },
+    {
+      "name": "p-var-auto-saved-low",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"},
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}},
+      "sent": {"thinking": "adaptive", "messageEfforts": [null]}
+    },
+    {"name": "p-cap-low-default", "model": "claude-opus-5-5", "userSettings": {"maxEffortLevel": "low"}, "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}},
+    {
+      "name": "p-cap-low-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-saved-high",
+      "model": "claude-opus-5-5",
+      "userSettings": {"maxEffortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-top-saved-xhigh",
+      "model": "claude-opus-5-5",
+      "userSettings": {"maxEffortLevel": "low", "effortLevel": "xhigh"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-low",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-high",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-max",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-auto",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-unset",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "unset"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-50",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "50"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-var-100",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "100"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-model-cap-low-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low"}}},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-model-cap-low-var-max",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"},
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low"}}},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {"name": "p-cap-medium-default", "model": "claude-opus-5-5", "userSettings": {"maxEffortLevel": "medium"}, "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}},
+    {
+      "name": "p-cap-medium-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-saved-high",
+      "model": "claude-opus-5-5",
+      "userSettings": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-top-saved-xhigh",
+      "model": "claude-opus-5-5",
+      "userSettings": {"maxEffortLevel": "medium", "effortLevel": "xhigh"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-var-low",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-medium-var-high",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-var-max",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-var-auto",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-var-unset",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "unset"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-var-50",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "50"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-medium-var-100",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "100"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-model-cap-medium-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "medium"}}},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-model-cap-medium-var-max",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"},
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "medium"}}},
+      "sent": {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}
+    },
+    {
+      "name": "p-cap-low-model-cap-high-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "low", "modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}},
+      "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}
+    },
+    {
+      "name": "p-cap-high-model-cap-low-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "high", "modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low"}}},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-high-user-low-project",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "high"},
+      ".claude/settings.json": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-user-high-project",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "low"},
+      ".claude/settings.json": {"maxEffortLevel": "high"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-low-local",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      ".claude/settings.local.json": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-model-cap-low-project-global-high-user",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "high"},
+      ".claude/settings.json": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low"}}},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-model-cap-high-user-global-low-project",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}},
+      ".claude/settings.json": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-cap-bogus-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "userSettings": {"maxEffortLevel": "bogus"},
+      "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}
+    },
+    {
+      "name": "p-cap-max-option-max",
+      "model": "claude-opus-5-5",
+      "--effort": "max",
+      "userSettings": {"maxEffortLevel": "max"},
+      "sent": {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]}
+    },
+    {
+      "name": "p-cap-high-option-low",
+      "model": "claude-opus-5-5",
+      "--effort": "low",
+      "userSettings": {"maxEffortLevel": "high"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-extra-body-effort-over-cap",
+      "model": "claude-opus-5-5",
+      "env": {"CLAUDE_CODE_EXTRA_BODY": "{\"output_config\": {\"effort\": \"max\"}}"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "max", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {"name": "p-invented-none", "model": "claude-invented-1", "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}},
+    {"name": "p-invented-option-high", "model": "claude-invented-1", "--effort": "high", "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}},
+    {"name": "p-invented-var-high", "model": "claude-invented-1", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}},
+    {"name": "p-invented-always", "model": "claude-invented-1", "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"}, "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}},
+    {
+      "name": "p-invented-always-option-high",
+      "model": "claude-invented-1",
+      "--effort": "high",
+      "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"},
+      "sent": {"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}
+    },
+    {
+      "name": "p-invented-always-cap-low",
+      "model": "claude-invented-1",
+      "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": [null]}
+    },
+    {"name": "p-haiku45-none", "model": "claude-haiku-4-5", "sent": {"thinking": "enabled"}},
+    {"name": "p-haiku45-option-high", "model": "claude-haiku-4-5", "--effort": "high", "sent": {"thinking": "enabled"}},
+    {"name": "p-haiku45-var-high", "model": "claude-haiku-4-5", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, "sent": {"thinking": "enabled"}},
+    {"name": "p-haiku45-always", "model": "claude-haiku-4-5", "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"}, "sent": {"thinking": "enabled"}},
+    {"name": "p-haiku45-always-option-high", "model": "claude-haiku-4-5", "--effort": "high", "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"}, "sent": {"thinking": "enabled"}},
+    {"name": "p-haiku45-always-cap-low", "model": "claude-haiku-4-5", "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"}, "userSettings": {"maxEffortLevel": "low"}, "sent": {"thinking": "enabled"}},
+    {
+      "name": "p-reminder-on-option-max",
+      "model": "claude-opus-5-5",
+      "--effort": "max",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "1"},
+      "sent": {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]}
+    },
+    {
+      "name": "p-reminder-on-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "1"},
+      "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}
+    },
+    {
+      "name": "p-reminder-on-option-low",
+      "model": "claude-opus-5-5",
+      "--effort": "low",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "1"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-reminder-off-option-max",
+      "model": "claude-opus-5-5",
+      "--effort": "max",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "0"},
+      "sent": {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]}
+    },
+    {
+      "name": "p-reminder-off-option-xhigh",
+      "model": "claude-opus-5-5",
+      "--effort": "xhigh",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "0"},
+      "sent": {"effort": "xhigh", "thinking": "adaptive", "messageEfforts": ["xhigh"]}
+    },
+    {
+      "name": "p-reminder-off-option-low",
+      "model": "claude-opus-5-5",
+      "--effort": "low",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "0"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "p-reminder-on-cap-low-option-max",
+      "model": "claude-opus-5-5",
+      "--effort": "max",
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "1"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "sent": {"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}
+    },
+    {
+      "name": "t-none",
+      "argv": ["--model", "claude-opus-5-5"],
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ──────────▲───────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}]
+    },
+    {
+      "name": "t-option-low",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "low"],
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ─▲────────────────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}]
+    },
+    {
+      "name": "t-option-max",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "max"],
+      "startIndicator": "◈ max · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────────────────────────▲─      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "     May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.",
+        "  ←/→ to adjust · enter to use this session only · esc to cancel"
+      ],
+      "requests": [{"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]}]
+    },
+    {
+      "name": "t-option-bogus",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "bogus"],
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ──────────▲───────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}]
+    },
+    {
+      "name": "t-option-high-then-set",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "high"],
+      "startIndicator": "● high · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ─▲────────────────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {
+          "after": "/effort low",
+          "rows": ["  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with", "     minimal overhead"],
+          "indicator": "○ low · /effort"
+        }
+      ],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}, {"effort": "low", "thinking": "adaptive", "messageEfforts": ["high", "low"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}
+    },
+    {
+      "name": "t-var-high",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "startIndicator": "● high · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "panel2": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {"after": "/effort low", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=high overrides this session — clear it and low takes over"]},
+        {"after": "/effort auto", "rows": ["  ⎿  Cleared effort from settings, but CLAUDE_CODE_EFFORT_LEVEL=high still controls this session"]},
+        {"after": "/effort high", "rows": ["  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive", "     testing and documentation"]}
+      ],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}, {"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}
+    },
+    {
+      "name": "t-var-auto",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"},
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ──────────▲───────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "panel2": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ──────────▲───────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {"after": "/effort low", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=auto overrides this session — clear it and low takes over"]},
+        {"after": "/effort auto", "rows": ["  ⎿  Effort level set to auto"]},
+        {"after": "/effort high", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=auto overrides this session — clear it and high takes over"]}
+      ],
+      "requests": [{"thinking": "adaptive", "messageEfforts": [null]}, {"thinking": "adaptive", "messageEfforts": [null]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}
+    },
+    {
+      "name": "t-var-unset",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "unset"},
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ──────────▲───────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "panel2": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ──────────▲───────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {"after": "/effort low", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=unset overrides this session — clear it and low takes over"]},
+        {"after": "/effort auto", "rows": ["  ⎿  Effort level set to auto"]},
+        {"after": "/effort high", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=unset overrides this session — clear it and high takes over"]}
+      ],
+      "requests": [{"thinking": "adaptive", "messageEfforts": [null]}, {"thinking": "adaptive", "messageEfforts": [null]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}
+    },
+    {
+      "name": "t-var-50",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "50"},
+      "startIndicator": "● high · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "panel2": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {"after": "/effort low", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=50 overrides this session — clear it and low takes over"]},
+        {"after": "/effort auto", "rows": ["  ⎿  Cleared effort from settings, but CLAUDE_CODE_EFFORT_LEVEL=50 still controls this session"]},
+        {"after": "/effort high", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=50 overrides this session — clear it and high takes over"]}
+      ],
+      "requests": [{"thinking": "adaptive", "messageEfforts": [null]}, {"thinking": "adaptive", "messageEfforts": [null]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}
+    },
+    {
+      "name": "t-var-low-option-high",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "high"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"},
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ─▲────────────────────────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}]
+    },
+    {
+      "name": "t-var-high-saved-low",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}},
+      "startIndicator": "● high · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}
+    },
+    {
+      "name": "t-var-high-picker",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "startIndicator": "● high · /effort",
+      "picker": ["  ❯ 6. Opus 5.5 ✔             Newer version available · select Opus for Opus 5.6", "  ● High effort ←/→ to adjust"],
+      "answers": [{"after": "Enter", "rows": ["  ⎿  Set model to Opus 5.5 and saved as your default for new sessions · effort stays high (set by", "     CLAUDE_CODE_EFFORT_LEVEL); medium is saved"]}],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}, "model": "claude-opus-5-5"}
+    },
+    {
+      "name": "t-cap-low-option-xhigh",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "xhigh"],
+      "userSettings": {"maxEffortLevel": "low"},
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ─▲────────────      Ultracode  off",
+        "                                           low                 tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}],
+      "userSettingsAfter": {"maxEffortLevel": "low"}
+    },
+    {
+      "name": "t-cap-medium-option-xhigh",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "xhigh"],
+      "userSettings": {"maxEffortLevel": "medium"},
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium"}
+    },
+    {
+      "name": "t-cap-low-default",
+      "argv": ["--model", "claude-opus-5-5"],
+      "userSettings": {"maxEffortLevel": "low"},
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ─▲────────────      Ultracode  off",
+        "                                           low                 tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}],
+      "userSettingsAfter": {"maxEffortLevel": "low"}
+    },
+    {
+      "name": "t-cap-medium-var-max",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "max"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "panel2": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {"after": "/effort low", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=max overrides this session — clear it and low takes over"]},
+        {"after": "/effort auto", "rows": ["  ⎿  Cleared effort from settings, but CLAUDE_CODE_EFFORT_LEVEL=max still controls this session"]},
+        {"after": "/effort high", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=max overrides this session — clear it and medium takes over"]}
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}, {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {}}}
+    },
+    {
+      "name": "t-cap-low-var-auto",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "auto"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ─▲────────────      Ultracode  off",
+        "                                           low                 tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}],
+      "userSettingsAfter": {"maxEffortLevel": "low"}
+    },
+    {
+      "name": "t-cap-medium-var-unset",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "unset"},
+      "userSettings": {"maxEffortLevel": "medium"},
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium"}
+    },
+    {
+      "name": "t-cap-low-var-50",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "50"},
+      "userSettings": {"maxEffortLevel": "low"},
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ─▲────────────      Ultracode  off",
+        "                                           low                 tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}],
+      "userSettingsAfter": {"maxEffortLevel": "low"}
+    },
+    {
+      "name": "t-cap-medium-saved-high",
+      "argv": ["--model", "claude-opus-5-5"],
+      "userSettings": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}},
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}
+    },
+    {
+      "name": "t-cap-medium-set",
+      "argv": ["--model", "claude-opus-5-5"],
+      "userSettings": {"maxEffortLevel": "medium"},
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {
+          "after": "/effort high",
+          "rows": [
+            "  ⎿  Effort 'high' exceeds the cap for claude-opus-5-5 set by your settings or organization; set to 'medium' instead",
+            "     (this session only): Balanced approach with standard implementation and testing"
+          ]
+        },
+        {
+          "after": "/effort low",
+          "rows": ["  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with", "     minimal overhead"],
+          "indicator": "○ low · /effort"
+        },
+        {
+          "after": "/effort max",
+          "rows": [
+            "  ⎿  Effort 'max' exceeds the cap for claude-opus-5-5 set by your settings or organization; set to 'medium' instead",
+            "     (this session only): Balanced approach with standard implementation and testing"
+          ],
+          "indicator": "◐ medium · /effort"
+        }
+      ],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}, {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}
+    },
+    {
+      "name": "t-model-cap-low-set",
+      "argv": ["--model", "claude-opus-5-5"],
+      "userSettings": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low"}}},
+      "startIndicator": "○ low · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ─▲────────────      Ultracode  off",
+        "                                           low                 tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [
+        {
+          "after": "/effort xhigh",
+          "rows": [
+            "  ⎿  Effort 'xhigh' exceeds the cap for claude-opus-5-5 set by your settings or organization; set to 'low' instead (this",
+            "     session only): Quick, straightforward implementation with minimal overhead"
+          ]
+        }
+      ],
+      "requests": [{"effort": "low", "thinking": "adaptive", "messageEfforts": ["low"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low"}}}
+    },
+    {
+      "name": "t-cap-medium-picker",
+      "argv": ["--model", "claude-opus-5-5"],
+      "userSettings": {"maxEffortLevel": "medium"},
+      "startIndicator": "◐ medium · /effort",
+      "picker": ["  ❯ 6. Opus 5.5 ✔             Newer version available · select Opus for Opus 5.6", "  ◐ Medium effort (default) ←/→ to adjust"],
+      "pickerAfterRight": ["  ◐ Medium effort (default) ←/→ to adjust"],
+      "answers": [{"after": "Enter", "rows": ["  ⎿  Set model to Opus 5.5 and saved as your default for new sessions with medium effort"]}],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}, "model": "claude-opus-5-5"}
+    },
+    {
+      "name": "t-cap-medium-panel-keys",
+      "argv": ["--model", "claude-opus-5-5"],
+      "userSettings": {"maxEffortLevel": "medium"},
+      "startIndicator": "◐ medium · /effort",
+      "panel": [
+        "  Effort",
+        "                                           Faster Smarter",
+        "                                           ──────────▲───      Ultracode  off",
+        "                                           low     medium      tab to toggle",
+        "                            Higher effort levels are capped by your settings or organization.",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "answers": [{"after": "Enter", "rows": ["  ⎿  Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation", "     and testing"]}],
+      "requests": [{"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]}],
+      "userSettingsAfter": {"maxEffortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}}
+    },
+    {
+      "name": "t-change-between-prompts",
+      "argv": ["--model", "claude-opus-5-5"],
+      "startIndicator": "◐ medium · /effort",
+      "answers": [
+        {
+          "after": "/effort high",
+          "rows": ["  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive", "     testing and documentation"],
+          "indicator": "● high · /effort"
+        },
+        {
+          "after": "/effort low",
+          "rows": ["  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with", "     minimal overhead"],
+          "indicator": "○ low · /effort"
+        }
+      ],
+      "requests": [
+        {"effort": "medium", "thinking": "adaptive", "messageEfforts": ["medium"]},
+        {"effort": "high", "thinking": "adaptive", "messageEfforts": ["medium", "high"]},
+        {"effort": "low", "thinking": "adaptive", "messageEfforts": ["medium", "high", "low"]},
+        {"effort": "low", "thinking": "adaptive", "messageEfforts": ["medium", "high", "low"]}
+      ],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}
+    },
+    {
+      "name": "t-change-between-prompts-sonnet",
+      "argv": ["--model", "claude-sonnet-4-6"],
+      "startIndicator": "● high · /effort",
+      "answers": [{"after": "/effort high", "rows": ["  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive", "     testing and documentation"]}],
+      "requests": [{"effort": "high", "thinking": "adaptive"}, {"effort": "high", "thinking": "adaptive"}],
+      "userSettingsAfter": {"modelSettings": {"claude-sonnet-4-6": {"effortLevel": "high"}}}
+    },
+    {
+      "name": "t-always-invented",
+      "argv": ["--model", "claude-invented-1"],
+      "env": {"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1"},
+      "startIndicator": "● high · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}]
+    },
+    {
+      "name": "t-invented",
+      "argv": ["--model", "claude-invented-1"],
+      "startIndicator": "● high · /effort",
+      "panel": [
+        "  Effort",
+        "                             Faster                             Smarter",
+        "                             ────────────────────▲─────────────────────      Ultracode  off",
+        "                             low     medium     high     xhigh      max      tab to toggle",
+        "  ←/→ to adjust · s to use this session only · enter to save · esc to cancel"
+      ],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": [null]}]
+    },
+    {
+      "name": "t-reminder-on-max",
+      "argv": ["--model", "claude-opus-5-5", "--effort", "max"],
+      "env": {"CLAUDE_CODE_MAX_EFFORT_REMINDER": "1"},
+      "startIndicator": "◈ max · /effort",
+      "answers": [
+        {
+          "after": "/effort low",
+          "rows": ["  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with", "     minimal overhead"],
+          "indicator": "○ low · /effort"
+        },
+        {
+          "after": "/effort max",
+          "rows": [
+            "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens",
+            "     resulting in long response times or overthinking. Use sparingly for the hardest tasks."
+          ],
+          "indicator": "◈ max · /effort"
+        }
+      ],
+      "requests": [
+        {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]},
+        {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max"]},
+        {"effort": "low", "thinking": "adaptive", "messageEfforts": ["max", "low"]},
+        {"effort": "max", "thinking": "adaptive", "messageEfforts": ["max", "low", "max"]}
+      ],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}
+    },
+    {
+      "name": "t-var-high-set-max",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "startIndicator": "● high · /effort",
+      "answers": [{"after": "/effort max", "rows": ["  ⎿  Not applied: CLAUDE_CODE_EFFORT_LEVEL=high overrides effort this session, and max is session-only (nothing saved)"], "indicator": "● high · /effort"}],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}]
+    },
+    {
+      "name": "t-var-high-set-low",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "startIndicator": "● high · /effort",
+      "answers": [{"after": "/effort low", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=high overrides this session — clear it and low takes over"], "indicator": "● high · /effort"}],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}
+    },
+    {
+      "name": "t-var-high-set-high-same",
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"},
+      "startIndicator": "● high · /effort",
+      "answers": [
+        {
+          "after": "/effort high",
+          "rows": ["  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive", "     testing and documentation"],
+          "indicator": "● high · /effort"
+        },
+        {"after": "/effort medium", "rows": ["  ⎿  CLAUDE_CODE_EFFORT_LEVEL=high overrides this session — clear it and medium takes over"]}
+      ],
+      "requests": [{"effort": "high", "thinking": "adaptive", "messageEfforts": ["high"]}],
+      "userSettingsAfter": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}}
+    }
+  ],
+  "secondRequestAfterEffortChange": {
+    "case": "t-change-between-prompts",
+    "request": {
+      "model": "claude-opus-5-5",
+      "max_tokens": 128000,
+      "thinking": {"type": "adaptive", "display": "updates"},
+      "context_management": {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]},
+      "safeguards": ["dangerous_tool_use"],
+      "output_config": {"effort": "high"},
+      "stream": true,
+      "members": ["model", "messages", "system", "tools", "metadata", "max_tokens", "thinking", "context_management", "safeguards", "output_config", "stream"],
+      "system": [{"length": 70}, {"length": 57}, {"length": 7414}],
+      "toolCount": 15,
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "length": 580, "startsWith": "<system-reminder> Attribution for git commits and"}, {"type": "text", "length": 9, "text": "Prompt 1."}]},
+        {"role": "system", "output_config": {"effort": "medium"}, "content": [{"type": "text", "length": 11829, "startsWith": "# Environment You have been invoked"}]},
+        {"role": "assistant", "content": [{"type": "text", "length": 9, "text": "ANSWER-1!"}]},
+        {
+          "role": "user",
+          "content": [
+            {"type": "text", "length": 218, "startsWith": "<local-command-caveat>The command below was run directly"},
+            {"type": "text", "length": 137, "startsWith": "<command-name>/effort</command-name> <command-message>effort</command-message> <command-args>high</command-args>"},
+            {"type": "text", "length": 182, "startsWith": "<local-command-stdout>Set effort level to high (saved"},
+            {"type": "text", "length": 9, "text": "Prompt 2.", "cache_control": {"type": "ephemeral"}}
+          ]
+        },
+        {"role": "system", "output_config": {"effort": "high"}, "content": []}
+      ]
+    },
+    "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,dangerous-tool-use-2026-09-03,thinking-display-updates-2026-08-18,afk-mode-2026-01-31",
+    "messageRolesOfTheFourthRequest": [["user", null], ["system", "medium"], ["assistant", null], ["user", null], ["system", "high"], ["assistant", null], ["user", null], ["system", "low"], ["assistant", null], ["user", null]]
+  }
+}
