@@ -64,7 +64,7 @@ function classify(t, { commits = [], main, base = 'HEAD^1', event = 'pull_reques
   return Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter(Boolean).map(line => line.split('=')))
 }
 
-// The other two suites run on no pull request without the variable CI_ALL_SYSTEMS, and on no push.
+// The other two suites run on no pull request and no push without the variable CI_ALL_SYSTEMS.
 const noSuites = { 'windows-suite': 'false', 'macos-suite': 'false' }
 const everything = { checks: 'true', lint: 'true', 'windows-code': 'true', 'linux-suite': 'true', ...noSuites }
 const checksOnly = { checks: 'true', lint: 'false', 'windows-code': 'false', 'linux-suite': 'false', ...noSuites }
