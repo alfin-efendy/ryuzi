@@ -1371,7 +1371,7 @@ fn feed_timed(command: &mut Command) -> (Output, Duration) {
 
 /// As [`feed_timed`], and makes the file `go` once a line of stdout holds `text`.
 fn feed_until(command: &mut Command, text: &str, go: &Path) -> (Output, Duration) {
-    use std::io::{BufRead, BufReader};
+    use std::io::{BufRead, BufReader, Read};
     let _turn = git_bash_turn();
     let started = std::time::Instant::now();
     let mut child = command
@@ -1380,6 +1380,11 @@ fn feed_until(command: &mut Command, text: &str, go: &Path) -> (Output, Duration
         .stderr(Stdio::piped())
         .spawn()
         .expect("run the packaged binary");
+    let mut errors = child.stderr.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut stderr = Vec::new();
+        errors.read_to_end(&mut stderr).map(|_| stderr)
+    });
     let mut stdout = Vec::new();
     for line in BufReader::new(child.stdout.take().unwrap()).split(b'\n') {
         let line = line.unwrap();
@@ -1389,8 +1394,13 @@ fn feed_until(command: &mut Command, text: &str, go: &Path) -> (Output, Duration
         stdout.extend(line);
         stdout.push(b'\n');
     }
-    let output = child.wait_with_output().unwrap();
-    (Output { stdout, ..output }, started.elapsed())
+    let status = child.wait().unwrap();
+    let output = Output {
+        status,
+        stdout,
+        stderr: reader.join().unwrap().unwrap(),
+    };
+    (output, started.elapsed())
 }
 
 /// Where a settings source's file lies with Ryuzi's names (ADR 0004, ADR 0005).
