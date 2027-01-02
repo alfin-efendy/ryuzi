@@ -10,6 +10,8 @@ Read from GitHub on 2027-01-01, the day on which pull request 230 brought both w
 - In the public repository "Security Gate" also needs CodeQL, and it answered after 655 to 1,012 seconds on six pull requests. That is above the 600 seconds of SC6, which was set for the private repository.
 - In the public repository the Windows suite took 46 to 53 minutes as one job. Since pull request 256 both suites are split into jobs, and [suites-in-parts.md](suites-in-parts.md) holds their times.
 - A pull request with a code change runs the Windows suite since 2027-01-02, so "CI Gate" answers only when its longest job ends. That job took 16 to 20 minutes in the three green runs [53175176895](https://github.com/alfin-efendy/ryuzi/actions/runs/53175176895), [53219592564](https://github.com/alfin-efendy/ryuzi/actions/runs/53219592564) and [53222815524](https://github.com/alfin-efendy/ryuzi/actions/runs/53222815524).
+- GitHub started the first Saturday run of the Security workflow 6 hours and 26 minutes late, and every job passed.
+- Tests that fail by chance turned 4 of 16 runs red on 2027-01-02. Pull request 268 repairs the tests behind three of them, and the next 8 runs were green. The test behind the fourth is not repaired yet.
 
 ## Both gates, with and without a fault
 Each fault was the only change of a draft pull request. The five pull requests are closed without a merge, and their branches are deleted.
@@ -96,6 +98,28 @@ The first pull request with a code change that ran with the caches of `main` was
 - The owner decided on 2027-01-02 that pull requests run the Windows suite first, and the macOS suite once GitHub has enough runners for it (D29). `CI_ALL_SYSTEMS` is `windows` since 2027-01-02 01:34 UTC.
 - The first pull requests after that were 259 to 262, from Dependabot. On [pull request 260](https://github.com/alfin-efendy/ryuzi/actions/runs/53236406311) the new `windows-sys` does not compile with Ryuzi. All Windows jobs failed, the Linux suite passed, and "CI Gate" turned red.
 
+## Tests that failed by chance on 2027-01-02
+These are the runs of CI on pull requests and on `main` that ran the Windows tests to the end. Two runs of pull request 260 are left out, because its code did not compile on Windows. Cancelled runs are left out too.
+
+| State of the tests | Runs | Red by chance |
+|---|---|---|
+| Before pull request 268 | 16 | 4 |
+| With pull request 268 | 8 | 0 |
+
+- Three red runs are [53243011821](https://github.com/alfin-efendy/ryuzi/actions/runs/53243011821), [53243781627](https://github.com/alfin-efendy/ryuzi/actions/runs/53243781627) and [53244764735](https://github.com/alfin-efendy/ryuzi/actions/runs/53244764735). In the first one a Linux test failed by chance too.
+- The fourth is the [first attempt of 53241025405](https://github.com/alfin-efendy/ryuzi/actions/runs/53241025405/attempts/1), on pull request 264. `print_background_bash_timeout_ends_descendants` of `apps/cli/tests/tool_loop.rs` found no file with the process IDs that its command writes. Pull request 268 does not repair this test. The second attempt was cancelled, so GitHub lists the run as cancelled.
+- Eight green runs do not show that no other test fails by chance.
+- The runs with pull request 268 are [53250429762](https://github.com/alfin-efendy/ryuzi/actions/runs/53250429762), [53252566292](https://github.com/alfin-efendy/ryuzi/actions/runs/53252566292), [53252607247](https://github.com/alfin-efendy/ryuzi/actions/runs/53252607247), [53252612785](https://github.com/alfin-efendy/ryuzi/actions/runs/53252612785), [53254613381](https://github.com/alfin-efendy/ryuzi/actions/runs/53254613381), [53255678924](https://github.com/alfin-efendy/ryuzi/actions/runs/53255678924), [53255699336](https://github.com/alfin-efendy/ryuzi/actions/runs/53255699336) and [53256862842](https://github.com/alfin-efendy/ryuzi/actions/runs/53256862842).
+
+## The rules on `main`
+Read from GitHub on 2027-01-02, for ticket 16.
+
+- The ruleset `main` requires a pull request, "CI Gate" and "Security Gate". It refuses a force push and the deletion of the branch, and nobody may bypass it.
+- The owner pushed an empty commit directly to `main`. GitHub refused it with "push declined due to repository rule violations".
+- The ruleset stopped requiring an up-to-date branch at 04:32 UTC, with the owner's yes. Ticket 16 wanted that only after a push to `main` had run the tests. The first such run, [53248726154](https://github.com/alfin-efendy/ryuzi/actions/runs/53248726154), started within the next minute and was green at 04:53 UTC. So the order that the ticket asks for was not kept.
+- Secret scanning, push protection and private vulnerability reporting are on.
+- Pull request 262 ran [the Windows suite](https://github.com/alfin-efendy/ryuzi/actions/runs/53242985475) and [CodeQL](https://github.com/alfin-efendy/ryuzi/actions/runs/53242985426), and both gates waited for them. On pull request 260 the Windows suite failed, and ["CI Gate" turned red](https://github.com/alfin-efendy/ryuzi/actions/runs/53242989031).
+
 ## CodeQL
 These runs are from the public repository.
 
@@ -121,7 +145,8 @@ These runs are from the public repository.
 - The first Dependabot runs took place on 2027-01-01 and succeeded ([cargo](https://github.com/alfin-efendy/ryuzi/actions/runs/53060480826), [GitHub Actions](https://github.com/alfin-efendy/ryuzi/actions/runs/53060480794)). They opened the pull requests 231 to 235.
 - After the merge of 232, which changed `Cargo.lock`, Dependabot rebased two of the four pull requests that were left (231 and 234). Both workflows ran again for each, without a cache.
 - The first Saturday run of the Security workflow was due on 2027-01-02 at 01:30 UTC. GitHub had not started it by 03:13 UTC, so the owner had the workflow run by hand.
+- GitHub started it at 07:56 UTC ([53269031738](https://github.com/alfin-efendy/ryuzi/actions/runs/53269031738)), on 9fbed392c. All jobs passed. CodeQL took 1,008 seconds, and "Security Gate" answered after 1,035 seconds.
 
 ## Still open
-- Whether GitHub starts the Saturday run of the Security workflow.
-- How often a test of the Windows suite fails by chance on a pull request.
+- The repair of `print_background_bash_timeout_ends_descendants`, and whether other tests of the Windows suite fail by chance on a pull request.
+- Whether GitHub has enough macOS runners to run that suite on every pull request (D29).
