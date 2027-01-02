@@ -26,9 +26,8 @@ function rest() {
     // --lib and --bins stand for every library and binary.
     .filter(({ kind, name, test }) => test && ['test', 'example', 'bench'].includes(kind[0]) && !taken.has(name))
     .flatMap(({ kind, name }) => [`--${kind[0]}`, name])
-  // Cargo takes the doc tests only in a command of their own, and cannot compile them without
-  // running them.
-  return [others, ...flags.includes('--no-run') ? [] : [['--doc']]]
+  // Cargo takes the doc tests only in a command of their own.
+  return [others, ['--doc']]
 }
 
 const unknown = parts.find(part => part !== 'rest' && !Object.hasOwn(named, part))

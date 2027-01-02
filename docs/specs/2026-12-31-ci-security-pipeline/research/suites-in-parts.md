@@ -39,7 +39,7 @@ The runs 1 and 2 had other parts than the later ones: `print`, `cli-root`, `cli-
 | 4 | `declared_list_change_lists_again_during_the_call` in `apps/cli/tests/mcp_http.rs` | Its limit of 15 seconds also covers the build of `tools/mcp-peer` when no earlier test built it. |
 | 5 | `rm_keeps_unpushed_work_until_the_discard_it_offered` in `apps/cli/tests/background/remove.rs` | The worktree's lock names the process that made it only by its ID. That process had ended, and Windows had most likely given the ID to another one. |
 
-The last two are the failures by chance that R24 wants repaired.
+The last two are the failures by chance that R24 wants repaired. Pull request 258 repairs both, and its measurements on Windows confirm the reason of the second one.
 
 - The split most likely made the first one possible. In one job, `background` ran before `mcp_http` and built `tools/mcp-peer`. Now `background` runs in another job, so `mcp_http` is the first program of its job that needs it.
 - The second one does not depend on the split.
