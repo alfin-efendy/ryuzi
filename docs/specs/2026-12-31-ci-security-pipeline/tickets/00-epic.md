@@ -4,9 +4,9 @@ type: epic
 title: "CI and security pipeline on GitHub Actions"
 status: in-progress
 approved: "2027-01-02 by alfin-efendy"
-approved_digest: "sha256:aa7ec4b0dc7658f39451da69b077e9979b3d38a0963ea5330df3bd21163ec5fa"
+approved_digest: "sha256:b4c3dfc6bef93b0bbe525eda9593c2398151c77bf1677e0e06e34aa6c1f72c23"
 spec: docs/specs/2026-12-31-ci-security-pipeline/spec.md
-spec_digest: "sha256:326a5e0d76f5ba8244d6161317fa699cc150f48a7211dd1c0dcc54ad563ff802"
+spec_digest: "sha256:e85f7d206d16012371857b20aee33d575d6a558cafc905247a9b3f776eedc6bd"
 method: flow
 tracker: local
 tracker_container: ""

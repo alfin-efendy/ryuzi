@@ -908,7 +908,10 @@ mod tests {
             .spawn()
             .unwrap();
         child.wait().unwrap();
-        child.id()
+        let pid = child.id();
+        // Windows gives the ID to another process once every handle of this one is closed.
+        std::mem::forget(child);
+        pid
     }
 
     /// A worktree is found with the lock of another Ryuzi process that runs. This process's own

@@ -125,12 +125,14 @@ impl Conversation {
                         rows.push(MOVE_HINT.trim_start().to_owned());
                     }
                 }
-                let Some(Entry::Shell { result, .. }) = transcript.get_mut(shell.at) else {
+                let shown = transcript.get(shell.at);
+                if !matches!(shown, Some(Entry::Shell { result, .. }) if *result != rows) {
                     return false;
-                };
-                let changed = *result != rows;
-                *result = rows;
-                return changed;
+                }
+                if let Some(Entry::Shell { result, .. }) = transcript.get_mut(shell.at) {
+                    *result = rows;
+                }
+                return true;
             }
             Err(TryRecvError::Disconnected) => bash::UserCommand::Failed("Shell ended".into()),
         };

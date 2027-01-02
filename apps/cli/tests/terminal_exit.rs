@@ -910,6 +910,8 @@ fn dead_pid() -> u32 {
         .unwrap();
     let pid = child.id();
     child.wait().unwrap();
+    // Windows gives the ID to another process once every handle of this one is closed.
+    std::mem::forget(child);
     pid
 }
 
