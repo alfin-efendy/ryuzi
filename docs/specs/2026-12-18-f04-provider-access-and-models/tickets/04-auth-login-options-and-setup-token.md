@@ -4,7 +4,7 @@ type: story
 title: "auth login options and setup-token match the reference"
 status: ready-for-agent
 blocked_by: [05]
-covers: [R3, R5]
+covers: [R3, R5, R11]
 areas: [access/command-line-sign-in]
 size: M
 risk: medium
@@ -51,7 +51,8 @@ Produces (exact, because 09 builds on it):
 - [ ] AC5 Given `setup-token` and a loopback sign-in service, when the sign-in ends, then stdout holds the token and one LF and nothing else. The warning, the sign-in address, the sentence on storing the token and the line on `RYUZI_OAUTH_TOKEN` stand on stderr, and the exit status is 0. The exchange asks for the scope `user:inference` and for 31536000 seconds. Verify: a test at the executable seam reads stdout as bytes and the requests of the service.
 - [ ] AC6 Given the same run, then the token is in no file of the profile, in no log with `--debug` on and in no Session record, and the accounts that were saved before are unchanged. Given a refused or cancelled sign-in, then stdout is empty and the exit status is not 0. Ctrl+C or Ctrl+D pressed twice while the command waits for the code cancels it (changelog 2.1.339). Verify: the test of AC5 searches every file of the profile for the token, a second case refuses the exchange, and a third presses each key at a terminal.
 - [ ] AC7 Given the token of AC5 in `RYUZI_OAUTH_TOKEN`, when `ryuzi -p` sends a prompt to the recording endpoint, then the request carries it and the reply is printed. Verify: the test of AC5 goes on with this run.
-- [ ] AC8 The ledger rows of R3 and R5 name the new tests as proof, and each gap says only what a live sign-in cannot prove (ADR 0014, ADR 0017). Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC8 Given `RYUZI_OAUTH_REFRESH_TOKEN` and `RYUZI_OAUTH_SCOPES` and a loopback sign-in service, when `auth login` runs without a Provider or for `anthropic`, then no browser opens and no address is printed, the service gets one exchange of that refresh token with those scopes, the account is saved as in AC3 and the exit status is 0. Given the refresh token without the scopes, then stderr and the exit status equal the case `login-refresh-no-scopes` of `tests/fixtures/access/oauth-variables-and-federation-print.json` under the Ryuzi names, and no request is sent. Neither variable is read by another command, and the refresh token is in no log. Verify: a test at the executable seam against the loopback sign-in service.
+- [ ] AC9 The ledger rows of R3, R5 and R11 name the new tests as proof, and each gap says only what a live sign-in cannot prove (ADR 0014, ADR 0017). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -59,6 +60,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 ## Edge cases to pin
 
+- The reference's own exchange of a refresh token from the environment was not recorded: it calls a fixed public host. What AC8 says of it comes from the source (`chunk-vakqknqa.js`, `authLogin`).
 - The token stands on one line whatever the width of the terminal, so that it can be copied whole (changelog 2.1.352).
 - `ryuzi -p login` stays a prompt: only the word as a command is answered.
 - `auth login <provider>` with neither `--method` nor one of the four options keeps its default, the hidden question for an API key, because scripts pipe a key to it (R53).

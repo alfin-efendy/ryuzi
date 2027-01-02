@@ -40,6 +40,11 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "The name of a beta that the recorded requests carry in their anthropic-beta header"
+targetRules = ["generic-api-key"]
+regexes = ['''^oidc-federation-2026-04-01$''']
+
+[[allowlists]]
 description = "Made-up tokens in tests: their subject is fixture, and their signature is the word fixtureSignature"
 targetRules = ["jwt"]
 regexes = [

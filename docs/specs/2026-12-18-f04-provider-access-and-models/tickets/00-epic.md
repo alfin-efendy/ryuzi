@@ -111,7 +111,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | R8 | 01 |
 | R9 | 01 |
 | R10 | 02, 03, 05 |
-| R11 | 05 |
+| R11 | 04, 05 |
 | R12 | 05 |
 | R13 | 06 |
 | R14 | 07 |

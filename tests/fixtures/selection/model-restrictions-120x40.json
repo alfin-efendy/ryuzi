@@ -1,0 +1,1021 @@
+{
+  "case": "model-restrictions-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "loopback mock Provider and a loopback proxy that refuses every request",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f04/driver/f04_18_cases.py", "fixtureFile": "stock/cap-s1-f04/driver/f04_18_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "print runs (-p 'Say ok.' --output-format json unless argv says otherwise) and interactive 120x40 fullscreen runs, fresh profile, home and workspace for each",
+    "a dummy ANTHROPIC_API_KEY, the mock as ANTHROPIC_BASE_URL, the three keys in the user's settings file unless otherSettings names another file",
+    "DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and DISABLE_AUTOUPDATER are set; a proxy refuses every other request"
+  ],
+  "summary": [
+    "the API key's default Model is claude-opus-5-6; opus is claude-opus-5-6, sonnet claude-sonnet-5-6, haiku claude-haiku-5-5",
+    "with -p a refused --model, variable or saved model does not stop the run: the request goes to the allowed Default, exit status 0",
+    "the text output says on stderr 'Model \"X\" is restricted by your organization's settings. Using Y instead.'; json output says nothing; stream-json has a system record",
+    "the shell shows the same sentence as a warning at start",
+    "/model X with a refused X answers 'Model 'X' is not available. Your organization restricts model selection.' and keeps the selection",
+    "an alias that names no allowed ID for its own default resolves to an allowed member of the family: sonnet sends claude-sonnet-4-6 when only that ID is listed",
+    "without enforceAvailableModels the Default row stays, also when the list does not hold its Model; an empty array leaves the Default row alone",
+    "with enforceAvailableModels a default outside the list becomes the Model it replaced (claude-opus-5-5) when listed, else the first entry; the row reads 'Set by your organization'",
+    "a path entry allows that spelling alone and adds no picker row",
+    "modelPicker rows keep their order, label and description; without replaceBuiltInOptions they follow the built-in rows and a built-in Model is not listed twice",
+    "modelPicker is not read from project or local settings; --settings wins over user settings whole",
+    "availableModels from a project file applies; the user's and the project's entries are added together"
+  ],
+  "coverage": {
+    "recorded": [
+      "p-unset",
+      "p-alias",
+      "p-prefix",
+      "p-full-id",
+      "p-path",
+      "p-empty",
+      "p-no-default",
+      "p-no-default-enforced",
+      "p-previous-sonnet-enforced",
+      "p-previous-only-enforced",
+      "p-older-enforced",
+      "p-two-enforced",
+      "p-empty-enforced",
+      "p-alias-enforced",
+      "p-unknown-only-enforced",
+      "p-previous-opus-enforced",
+      "p-older-opus-enforced",
+      "p-previous-opus-only-enforced",
+      "p-saved-model-refused",
+      "p-env-model-refused",
+      "p-picker-behaves-as",
+      "p-picker-behaves-as-none",
+      "p-picker-label-as-model",
+      "p-picker-in-project",
+      "p-alias-refused-text",
+      "p-alias-refused-stream-json",
+      "p-no-default-enforced-refused-text",
+      "p-no-default-enforced-refused-stream-json",
+      "p-path-refused-text",
+      "p-path-refused-stream-json",
+      "t-unset",
+      "t-alias",
+      "t-alias-refused-id",
+      "t-prefix",
+      "t-full-id",
+      "t-path",
+      "t-empty",
+      "t-no-default",
+      "t-no-default-enforced",
+      "t-previous-sonnet-enforced",
+      "t-two-enforced",
+      "t-launch-refused",
+      "t-saved-model-refused",
+      "t-picker-added",
+      "t-picker-replaced",
+      "t-picker-replaced-choose",
+      "t-picker-replaced-switch-outside",
+      "t-picker-empty-options",
+      "t-picker-bad-rows",
+      "t-picker-opusplan",
+      "t-picker-opusplan-added",
+      "t-picker-and-list",
+      "t-picker-in-project",
+      "t-picker-in-local",
+      "t-picker-in-flag",
+      "t-list-in-project",
+      "t-list-user-and-project",
+      "t-previous-opus-enforced",
+      "t-alias-enforced"
+    ],
+    "notRecorded": [
+      "managed settings, which hold availableModelsMatch, deniedModels and the managed modelPicker (ticket 49)",
+      "a subscription's default Model and its previous default",
+      "a modelPicker change by /model's s key, and effort in the restricted picker",
+      "the classic renderer"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder; <time> is a clock time",
+    "screens are the rows without the logo, the rules, the auto mode notice, the footer and empty rows; transcript holds the command, result, warning and prompt rows"
+  ],
+  "cases": [
+    {
+      "name": "p-unset",
+      "settings": {},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-sonnet-5-6",
+        "haiku": "claude-haiku-5-5",
+        "claude-opus-5-5": "claude-opus-5-5",
+        "claude-opus-5": "claude-opus-5",
+        "claude-sonnet-5-6": "claude-sonnet-5-6",
+        "claude-sonnet-5-5": "claude-sonnet-5-5",
+        "claude-sonnet-4-6": "claude-sonnet-4-6",
+        "gateway/claude-opus-5-5": "gateway/claude-opus-5-5",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-sonnet-5-6"
+      }
+    },
+    {
+      "name": "p-alias",
+      "settings": {"availableModels": ["opus"]},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-opus-5-6",
+        "haiku": "claude-opus-5-6",
+        "claude-opus-5-5": "claude-opus-5-5",
+        "claude-opus-5": "claude-opus-5",
+        "claude-sonnet-5-6": "claude-opus-5-6",
+        "claude-sonnet-5-5": "claude-opus-5-6",
+        "claude-sonnet-4-6": "claude-opus-5-6",
+        "gateway/claude-opus-5-5": "gateway/claude-opus-5-5",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-opus-5-6"
+      }
+    },
+    {
+      "name": "p-prefix",
+      "settings": {"availableModels": ["claude-opus-5"]},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-opus-5-6",
+        "haiku": "claude-opus-5-6",
+        "claude-opus-5-5": "claude-opus-5-5",
+        "claude-opus-5": "claude-opus-5",
+        "claude-sonnet-5-6": "claude-opus-5-6",
+        "claude-sonnet-5-5": "claude-opus-5-6",
+        "claude-sonnet-4-6": "claude-opus-5-6",
+        "gateway/claude-opus-5-5": "claude-opus-5-6",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-opus-5-6"
+      }
+    },
+    {
+      "name": "p-full-id",
+      "settings": {"availableModels": ["claude-sonnet-4-6"]},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-sonnet-4-6",
+        "haiku": "claude-opus-5-6",
+        "claude-opus-5-5": "claude-opus-5-6",
+        "claude-opus-5": "claude-opus-5-6",
+        "claude-sonnet-5-6": "claude-opus-5-6",
+        "claude-sonnet-5-5": "claude-opus-5-6",
+        "claude-sonnet-4-6": "claude-sonnet-4-6",
+        "gateway/claude-opus-5-5": "claude-opus-5-6",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-opus-5-6"
+      }
+    },
+    {
+      "name": "p-path",
+      "settings": {"availableModels": ["gateway/claude-opus-5-5"]},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-opus-5-6",
+        "haiku": "claude-opus-5-6",
+        "claude-opus-5-5": "claude-opus-5-6",
+        "claude-opus-5": "claude-opus-5-6",
+        "claude-sonnet-5-6": "claude-opus-5-6",
+        "claude-sonnet-5-5": "claude-opus-5-6",
+        "claude-sonnet-4-6": "claude-opus-5-6",
+        "gateway/claude-opus-5-5": "gateway/claude-opus-5-5",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-opus-5-6"
+      }
+    },
+    {
+      "name": "p-empty",
+      "settings": {},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-opus-5-6",
+        "haiku": "claude-opus-5-6",
+        "claude-opus-5-5": "claude-opus-5-6",
+        "claude-opus-5": "claude-opus-5-6",
+        "claude-sonnet-5-6": "claude-opus-5-6",
+        "claude-sonnet-5-5": "claude-opus-5-6",
+        "claude-sonnet-4-6": "claude-opus-5-6",
+        "gateway/claude-opus-5-5": "claude-opus-5-6",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-opus-5-6"
+      }
+    },
+    {
+      "name": "p-no-default",
+      "settings": {"availableModels": ["haiku"]},
+      "sentModel": {
+        "(no --model)": "claude-opus-5-6",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-opus-5-6",
+        "haiku": "claude-haiku-5-5",
+        "claude-opus-5-5": "claude-opus-5-6",
+        "claude-opus-5": "claude-opus-5-6",
+        "claude-sonnet-5-6": "claude-opus-5-6",
+        "claude-sonnet-5-5": "claude-opus-5-6",
+        "claude-sonnet-4-6": "claude-opus-5-6",
+        "gateway/claude-opus-5-5": "claude-opus-5-6",
+        "default": "claude-opus-5-6",
+        "opusplan": "claude-opus-5-6"
+      }
+    },
+    {
+      "name": "p-no-default-enforced",
+      "settings": {"availableModels": ["haiku"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-haiku-5-5", "opus": "claude-haiku-5-5", "sonnet": "claude-haiku-5-5", "haiku": "claude-haiku-5-5", "default": "claude-haiku-5-5"}
+    },
+    {
+      "name": "p-previous-sonnet-enforced",
+      "settings": {"availableModels": ["haiku", "claude-sonnet-5-5"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-haiku-5-5", "opus": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "default": "claude-haiku-5-5"}
+    },
+    {
+      "name": "p-previous-only-enforced",
+      "settings": {"availableModels": ["claude-sonnet-5-5"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-sonnet-5-5", "opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "default": "claude-sonnet-5-5"}
+    },
+    {
+      "name": "p-older-enforced",
+      "settings": {"availableModels": ["haiku", "claude-sonnet-4-6"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-haiku-5-5", "opus": "claude-haiku-5-5", "sonnet": "claude-sonnet-4-6", "haiku": "claude-haiku-5-5", "default": "claude-haiku-5-5"}
+    },
+    {
+      "name": "p-two-enforced",
+      "settings": {"availableModels": ["claude-opus-5-5", "haiku"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-opus-5-5", "opus": "claude-opus-5-5", "sonnet": "claude-opus-5-5", "haiku": "claude-haiku-5-5", "default": "claude-opus-5-5"}
+    },
+    {
+      "name": "p-empty-enforced",
+      "settings": {"enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-opus-5-6", "opus": "claude-opus-5-6", "sonnet": "claude-opus-5-6", "haiku": "claude-opus-5-6", "default": "claude-opus-5-6"}
+    },
+    {
+      "name": "p-alias-enforced",
+      "settings": {"availableModels": ["opus"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-opus-5-6", "opus": "claude-opus-5-6", "sonnet": "claude-opus-5-6", "haiku": "claude-opus-5-6", "default": "claude-opus-5-6"}
+    },
+    {
+      "name": "p-unknown-only-enforced",
+      "settings": {"availableModels": ["claude-invented-1"], "enforceAvailableModels": true},
+      "sentModel": {"(no --model)": "claude-invented-1", "opus": "claude-invented-1", "sonnet": "claude-invented-1", "haiku": "claude-invented-1", "default": "claude-invented-1"},
+      "stderr": ["[claude-code:unrecognized_model] {\"model\":\"claude-invented-1\",\"query_source\":\"sdk\"}"]
+    },
+    {"name": "p-previous-opus-enforced", "settings": {"availableModels": ["haiku", "claude-opus-5-5"], "enforceAvailableModels": true}, "sentModel": {"(no --model)": "claude-opus-5-5"}},
+    {"name": "p-older-opus-enforced", "settings": {"availableModels": ["haiku", "claude-opus-5"], "enforceAvailableModels": true}, "sentModel": {"(no --model)": "claude-opus-5-6"}},
+    {"name": "p-previous-opus-only-enforced", "settings": {"availableModels": ["claude-opus-5-5"], "enforceAvailableModels": true}, "sentModel": {"(no --model)": "claude-opus-5-5"}},
+    {
+      "name": "p-saved-model-refused",
+      "settings": {"availableModels": ["opus"], "model": "haiku"},
+      "argv": ["-p", "Say ok.", "--output-format", "json"],
+      "requestModels": ["claude-opus-5-6"],
+      "exitStatus": 0
+    },
+    {
+      "name": "p-env-model-refused",
+      "settings": {"availableModels": ["opus"]},
+      "argv": ["-p", "Say ok.", "--output-format", "json"],
+      "requestModels": ["claude-opus-5-6"],
+      "exitStatus": 0,
+      "env": {"ANTHROPIC_MODEL": "haiku"}
+    },
+    {
+      "name": "p-picker-behaves-as",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        }
+      },
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "invented-gateway-model"],
+      "requestModels": ["invented-gateway-model"],
+      "exitStatus": 0
+    },
+    {
+      "name": "p-picker-behaves-as-none",
+      "settings": {},
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "invented-gateway-model"],
+      "requestModels": ["invented-gateway-model"],
+      "exitStatus": 0,
+      "stderr": "[claude-code:unrecognized_model] {\"model\":\"invented-gateway-model\",\"query_source\":\"sdk\"}\n"
+    },
+    {
+      "name": "p-picker-label-as-model",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        }
+      },
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "House model"],
+      "requestModels": ["House model"],
+      "exitStatus": 0,
+      "stderr": "[claude-code:unrecognized_model] {\"model\":\"House model\",\"query_source\":\"sdk\"}\n"
+    },
+    {
+      "name": "p-picker-in-project",
+      "settings": {},
+      "argv": ["-p", "Say ok.", "--output-format", "json", "--model", "invented-gateway-model"],
+      "requestModels": ["invented-gateway-model"],
+      "exitStatus": 0,
+      "otherSettings": {
+        "<workspace>/.claude/settings.json": {
+          "modelPicker": {
+            "options": [
+              {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+              {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+              {"model": "claude-haiku-5-5"}
+            ],
+            "replaceBuiltInOptions": true
+          }
+        }
+      },
+      "stderr": "[claude-code:unrecognized_model] {\"model\":\"invented-gateway-model\",\"query_source\":\"sdk\"}\n"
+    },
+    {
+      "name": "p-alias-refused-text",
+      "settings": {"availableModels": ["opus"]},
+      "argv": ["-p", "Say ok.", "--model", "claude-sonnet-4-6"],
+      "requestModels": ["claude-opus-5-6"],
+      "exitStatus": 0,
+      "stderr": "Model \"claude-sonnet-4-6\" is restricted by your organization's settings. Using claude-opus-5-6 instead.\n"
+    },
+    {
+      "name": "p-alias-refused-stream-json",
+      "settings": {"availableModels": ["opus"]},
+      "argv": ["-p", "Say ok.", "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose"],
+      "requestModels": ["claude-opus-5-6"],
+      "exitStatus": 0,
+      "systemRecords": [
+        {
+          "type": "system",
+          "subtype": "informational",
+          "content": "Model \"claude-sonnet-4-6\" is restricted by your organization's settings. Using claude-opus-5-6 instead.",
+          "isMeta": false,
+          "timestamp": "<timestamp>",
+          "level": "warning",
+          "model_restriction": {"requested_model": "claude-sonnet-4-6", "effective_model": "claude-opus-5-6", "at": "start"}
+        }
+      ],
+      "initModel": ["claude-opus-5-6"]
+    },
+    {
+      "name": "p-no-default-enforced-refused-text",
+      "settings": {"availableModels": ["haiku"], "enforceAvailableModels": true},
+      "argv": ["-p", "Say ok.", "--model", "claude-sonnet-4-6"],
+      "requestModels": ["claude-haiku-5-5"],
+      "exitStatus": 0,
+      "stderr": "Model \"claude-sonnet-4-6\" is restricted by your organization's settings. Using claude-haiku-5-5 instead.\n"
+    },
+    {
+      "name": "p-no-default-enforced-refused-stream-json",
+      "settings": {"availableModels": ["haiku"], "enforceAvailableModels": true},
+      "argv": ["-p", "Say ok.", "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose"],
+      "requestModels": ["claude-haiku-5-5"],
+      "exitStatus": 0,
+      "systemRecords": [
+        {
+          "type": "system",
+          "subtype": "informational",
+          "content": "Model \"claude-sonnet-4-6\" is restricted by your organization's settings. Using claude-haiku-5-5 instead.",
+          "isMeta": false,
+          "timestamp": "<timestamp>",
+          "level": "warning",
+          "model_restriction": {"requested_model": "claude-sonnet-4-6", "effective_model": "claude-haiku-5-5", "at": "start"}
+        }
+      ],
+      "initModel": ["claude-haiku-5-5"]
+    },
+    {
+      "name": "p-path-refused-text",
+      "settings": {"availableModels": ["gateway/claude-opus-5-5"]},
+      "argv": ["-p", "Say ok.", "--model", "claude-sonnet-4-6"],
+      "requestModels": ["claude-opus-5-6"],
+      "exitStatus": 0,
+      "stderr": "Model \"claude-sonnet-4-6\" is restricted by your organization's settings. Using claude-opus-5-6 instead.\n"
+    },
+    {
+      "name": "p-path-refused-stream-json",
+      "settings": {"availableModels": ["gateway/claude-opus-5-5"]},
+      "argv": ["-p", "Say ok.", "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose"],
+      "requestModels": ["claude-opus-5-6"],
+      "exitStatus": 0,
+      "systemRecords": [
+        {
+          "type": "system",
+          "subtype": "informational",
+          "content": "Model \"claude-sonnet-4-6\" is restricted by your organization's settings. Using claude-opus-5-6 instead.",
+          "isMeta": false,
+          "timestamp": "<timestamp>",
+          "level": "warning",
+          "model_restriction": {"requested_model": "claude-sonnet-4-6", "effective_model": "claude-opus-5-6", "at": "start"}
+        }
+      ],
+      "initModel": ["claude-opus-5-6"]
+    },
+    {
+      "name": "t-unset",
+      "settings": {},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                    Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                   Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-alias",
+      "settings": {"availableModels": ["opus"]},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.6 (default)",
+        "❯ /model sonnet",
+        "  ⎿  Model 'sonnet' is not available. Your organization restricts model selection.",
+        "❯ /model claude-opus-5-5",
+        "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-opus-5-5", "claude-opus-5-5"]
+    },
+    {
+      "name": "t-alias-refused-id",
+      "settings": {"availableModels": ["opus"]},
+      "transcript": ["❯ /model claude-sonnet-4-6", "  ⎿  Model 'claude-sonnet-4-6' is not available. Your organization restricts model selection.", "❯ Say ok.", "● ok"],
+      "requestModels": ["claude-opus-5-6"]
+    },
+    {
+      "name": "t-prefix",
+      "settings": {"availableModels": ["claude-opus-5"]},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Opus 5                   Newer version available · select Opus for Opus 5.6",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.6 (default)",
+        "❯ /model haiku",
+        "  ⎿  Model 'haiku' is not available. Your organization restricts model selection.",
+        "❯ /model claude-opus-5",
+        "  ⎿  Set model to Opus 5 and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-opus-5", "claude-opus-5"]
+    },
+    {
+      "name": "t-full-id",
+      "settings": {"availableModels": ["claude-sonnet-4-6"]},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Sonnet 4.6               Most efficient for simpler tasks (claude-sonnet-4-6)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.6 (default)",
+        "❯ /model opus",
+        "  ⎿  Model 'opus' is not available. Your organization restricts model selection.",
+        "❯ /model claude-sonnet-4-6",
+        "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-sonnet-4-6", "claude-sonnet-4-6"]
+    },
+    {
+      "name": "t-path",
+      "settings": {"availableModels": ["gateway/claude-opus-5-5"]},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.6 (default)",
+        "❯ /model claude-opus-5-5",
+        "  ⎿  Model 'claude-opus-5-5' is not available. Your organization restricts model selection.",
+        "❯ /model gateway/claude-opus-5-5",
+        "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["gateway/claude-opus-5-5", "gateway/claude-opus-5-5"]
+    },
+    {
+      "name": "t-empty",
+      "settings": {},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.6 (default)",
+        "❯ /model opus",
+        "  ⎿  Model 'opus' is not available. Your organization restricts model selection.",
+        "❯ /model default",
+        "  ⎿  Set model to Opus 5.6 (default) and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-opus-5-6"]
+    },
+    {
+      "name": "t-no-default",
+      "settings": {"availableModels": ["haiku"]},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.6 (default)",
+        "❯ /model opus",
+        "  ⎿  Model 'opus' is not available. Your organization restricts model selection.",
+        "❯ /model haiku",
+        "  ⎿  Set model to Haiku 5.5 and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-haiku-5-5"]
+    },
+    {
+      "name": "t-no-default-enforced",
+      "settings": {"availableModels": ["haiku"], "enforceAvailableModels": true},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Haiku 5.5) · Set by your organization",
+        "    2. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Haiku 5.5 (default)",
+        "❯ /model opus",
+        "  ⎿  Model 'opus' is not available. Your organization restricts model selection.",
+        "❯ /model default",
+        "  ⎿  Set model to Haiku 5.5 (default) and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-haiku-5-5"]
+    },
+    {
+      "name": "t-previous-sonnet-enforced",
+      "settings": {"availableModels": ["haiku", "claude-sonnet-5-5"], "enforceAvailableModels": true},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Haiku 5.5) · Set by your organization",
+        "    2. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "    3. Sonnet 5.5               Most efficient for simpler tasks (claude-sonnet-5-5)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Haiku 5.5 (default)",
+        "❯ /model opus",
+        "  ⎿  Model 'opus' is not available. Your organization restricts model selection.",
+        "❯ /model default",
+        "  ⎿  Set model to Haiku 5.5 (default) and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-haiku-5-5"]
+    },
+    {
+      "name": "t-two-enforced",
+      "settings": {"availableModels": ["claude-opus-5-5", "haiku"], "enforceAvailableModels": true},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · Set by your organization",
+        "    2. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "    3. Opus 5.5                 For complex work and everyday tasks (claude-opus-5-5)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": [
+        "❯ /model",
+        "  ⎿  Kept model as Opus 5.5 (default)",
+        "❯ /model sonnet",
+        "  ⎿  Model 'sonnet' is not available. Your organization restricts model selection.",
+        "❯ /model default",
+        "  ⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions",
+        "❯ Say ok.",
+        "● ok"
+      ],
+      "requestModels": ["claude-opus-5-5"]
+    },
+    {
+      "name": "t-launch-refused",
+      "settings": {"availableModels": ["opus"]},
+      "argv": ["--model", "haiku"],
+      "transcript": ["⚠ Model \"haiku\" is restricted by your organization's settings. Using claude-opus-5-6 instead.", "❯ Say ok.", "● ok"],
+      "requestModels": ["claude-opus-5-6"]
+    },
+    {
+      "name": "t-saved-model-refused",
+      "settings": {"availableModels": ["opus"], "model": "haiku"},
+      "transcript": ["⚠ Model \"haiku\" is restricted by your organization's settings. Using claude-opus-5-6 instead.", "❯ Say ok.", "● ok"],
+      "requestModels": ["claude-opus-5-6"]
+    },
+    {
+      "name": "t-picker-added",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ]
+        }
+      },
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                    Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                   Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "    6. Deep work                The careful one",
+        "    7. House model              Runs on our gateway",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "after": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "    1. Default (recommended)  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                   Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                  Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                 Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                  Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                              over 100k)",
+        "    6. Deep work              The careful one",
+        "  ❯ 7. House model ✔          Runs on our gateway",
+        "  ● High effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": ["❯ /model", "  ⎿  Kept model as Opus 5.6 (default)", "❯ /model invented-gateway-model", "  ⎿  Set model to House model and saved as your default for new sessions", "❯ Prompt 1.", "● ok"],
+      "requestModels": ["invented-gateway-model"]
+    },
+    {
+      "name": "t-picker-replaced",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        }
+      },
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Deep work                The careful one",
+        "    3. House model              Runs on our gateway",
+        "    4. Haiku 5.5                Custom model (claude-haiku-5-5)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "after": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "    1. Default (recommended)  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Deep work              The careful one",
+        "  ❯ 3. House model ✔          Runs on our gateway",
+        "    4. Haiku 5.5              Custom model (claude-haiku-5-5)",
+        "  ● High effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": ["❯ /model", "  ⎿  Kept model as Opus 5.6 (default)", "❯ /model invented-gateway-model", "  ⎿  Set model to House model and saved as your default for new sessions", "❯ Prompt 1.", "● ok"],
+      "requestModels": ["invented-gateway-model"]
+    },
+    {
+      "name": "t-picker-replaced-choose",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        }
+      },
+      "after": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "    1. Default (recommended)  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Deep work              The careful one",
+        "  ❯ 3. House model ✔          Runs on our gateway",
+        "    4. Haiku 5.5              Custom model (claude-haiku-5-5)",
+        "  ● High effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "chosenByKeys": "Down, Down, Enter in the picker",
+      "transcript": ["❯ /model", "  ⎿  Set model to House model and saved as your default for new sessions", "❯ Say ok.", "● ok"],
+      "requestModels": ["invented-gateway-model"]
+    },
+    {
+      "name": "t-picker-replaced-switch-outside",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        }
+      },
+      "transcript": ["❯ /model claude-sonnet-4-6", "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions", "❯ Say ok.", "● ok"],
+      "requestModels": ["claude-sonnet-4-6", "claude-sonnet-4-6"]
+    },
+    {
+      "name": "t-picker-empty-options",
+      "settings": {"modelPicker": {"replaceBuiltInOptions": true}},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                    Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                   Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-picker-bad-rows",
+      "settings": {"modelPicker": {"options": [{"label": "No model"}, {"model": "claude-haiku-5-5", "label": "Small"}, {"model": "claude-haiku-5-5", "label": "Again"}], "replaceBuiltInOptions": true}},
+      "startWarning": [
+        "  Settings Warning",
+        "  <run>\\profile\\settings.json",
+        "  └ modelPicker.options.0: modelPicker row \"model\" Invalid input: expected string, received undefined. This row was",
+        "    ignored; the other rows still apply.",
+        "  The values listed above were skipped; the rest of the file is in effect.",
+        "  ❯ 1. Continue",
+        "    2. Fix with Claude",
+        "    3. Exit and fix manually",
+        "  enter to confirm · esc to cancel"
+      ],
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Small                    Custom model (claude-haiku-5-5)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-picker-opusplan",
+      "settings": {"modelPicker": {"options": [{"model": "opusplan", "label": "Plan with Opus", "description": "Opus plans, Sonnet builds"}], "replaceBuiltInOptions": true}},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Plan with Opus           Opus plans, Sonnet builds",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": ["❯ /model", "  ⎿  Kept model as Opus 5.6 (default)", "❯ /model opusplan", "  ⎿  Set model to Opus in plan mode, else Sonnet and saved as your default for new sessions", "❯ Say ok.", "● ok"],
+      "requestModels": ["claude-sonnet-5-6"]
+    },
+    {
+      "name": "t-picker-opusplan-added",
+      "settings": {"modelPicker": {"options": [{"model": "opusplan"}]}},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                    Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                   Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "    6. Opus Plan Mode           Use Opus in plan mode, Sonnet otherwise",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-picker-and-list",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        },
+        "availableModels": ["opus"]
+      },
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Deep work                The careful one",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ],
+      "transcript": ["❯ /model", "  ⎿  Kept model as Opus 5.6 (default)", "❯ /model claude-haiku-5-5", "  ⎿  Model 'claude-haiku-5-5' is not available. Your organization restricts model selection."]
+    },
+    {
+      "name": "t-picker-in-project",
+      "settings": {},
+      "otherSettings": {
+        "<workspace>/.claude/settings.json": {
+          "modelPicker": {
+            "options": [
+              {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+              {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+              {"model": "claude-haiku-5-5"}
+            ],
+            "replaceBuiltInOptions": true
+          }
+        }
+      },
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                    Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                   Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-picker-in-local",
+      "settings": {},
+      "otherSettings": {
+        "<workspace>/.claude/settings.local.json": {
+          "modelPicker": {
+            "options": [
+              {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+              {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+              {"model": "claude-haiku-5-5"}
+            ],
+            "replaceBuiltInOptions": true
+          }
+        }
+      },
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Fable                    Fable 5.2 · For your toughest challenges · $8/$40 per Mtok",
+        "    4. Sonnet                   Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok",
+        "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-picker-in-flag",
+      "settings": {
+        "modelPicker": {
+          "options": [
+            {"model": "claude-opus-5-5", "label": "Deep work", "description": "The careful one", "behavesAs": "claude-opus-5-5"},
+            {"model": "invented-gateway-model", "label": "House model", "description": "Runs on our gateway", "behavesAs": "claude-sonnet-4-6"},
+            {"model": "claude-haiku-5-5"}
+          ],
+          "replaceBuiltInOptions": true
+        }
+      },
+      "argv": ["--settings", "flag-settings.json"],
+      "otherSettings": {"<workspace>/flag-settings.json": {"modelPicker": {"options": [{"model": "claude-sonnet-4-6", "label": "From the flag"}], "replaceBuiltInOptions": true}}},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. From the flag            Custom model (claude-sonnet-4-6)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-list-in-project",
+      "settings": {},
+      "otherSettings": {"<workspace>/.claude/settings.json": {"availableModels": ["opus"]}},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-list-user-and-project",
+      "settings": {"availableModels": ["opus"]},
+      "otherSettings": {"<workspace>/.claude/settings.json": {"availableModels": ["haiku"]}},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "    3. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-previous-opus-enforced",
+      "settings": {"availableModels": ["haiku", "claude-opus-5-5"], "enforceAvailableModels": true},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · Set by your organization",
+        "    2. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "                                over 100k)",
+        "    3. Opus 5.5                 For complex work and everyday tasks (claude-opus-5-5)",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    },
+    {
+      "name": "t-alias-enforced",
+      "settings": {"availableModels": ["opus"], "enforceAvailableModels": true},
+      "picker": [
+        "  Select model",
+        "  Your pick is the default for new sessions. For other models, use --model.",
+        "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.6) · $4/$20 per Mtok",
+        "    2. Opus                     Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+        "  ◐ Medium effort (default) ←/→ to adjust",
+        "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"
+      ]
+    }
+  ]
+}
