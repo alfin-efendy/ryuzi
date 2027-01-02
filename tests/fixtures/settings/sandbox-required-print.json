@@ -1,0 +1,1514 @@
+{
+  "case": "sandbox-required-print",
+  "family": "F08",
+  "status": "characterized",
+  "platform": "windows-x64",
+  "host": "Windows process with pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-tools/driver/f08_38_cases.py",
+    "fixtureFile": "stock/cap-s1-tools/driver/f08_38_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Windows. CLAUDE_CODE_NANKEEN_KESTREL is unset. No sandbox is installed or switched on.",
+    "A fresh profile and a trusted workspace (unless trustedFolder is false); the scripted mock on loopback with a dummy key.",
+    "The user settings file of every case also holds a SessionStart hook that writes hook-ran.txt. The mock's first reply calls Bash, which writes command-ran.txt; the server-* and shell-required cases add a tool server through --mcp-config that writes server-ran.txt.",
+    "sandboxSettings names the sandbox object of each source. Print runs and the shell get --allowedTools Bash.",
+    "local-*: the user file holds the opposite enabled, and failIfUnavailable true unless the local value is true (then false)."
+  ],
+  "summary": "With sandbox.enabled and sandbox.failIfUnavailable true in effect, a print run and mcp serve end with exit 1, no request, and two stderr lines 'Error: sandbox required but unavailable: <reason>' and '  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).'. stream-json also writes one result record (startup_failure_reason sandbox_required_unavailable); text and json write nothing on stdout. With enabled true and failIfUnavailable unset or false the run goes on and writes '⚠ Sandbox disabled: <reason>' and a second line on stderr; commands run. With enabled false nothing is said. The settings merge key by key. An untrusted folder's project file takes effect in print mode. A --settings object that fails validation and has enabled true stops the run, also with allowUnsandboxedCommands true; the same error in the user file skips the file and the run goes on. mcp list, --version and --help are not stopped. The reason is 'sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)'.",
+  "coverage": {
+    "recorded": [
+      "enabled true and false with failIfUnavailable unset, false and true in the user, project and local file and in --settings",
+      "text, json and stream-json; mcp serve with required, asked and off",
+      "--settings that fails validation",
+      "an untrusted folder; a tool server, a SessionStart hook and a Bash call",
+      "mcp list, --version, --help"
+    ],
+    "notRecorded": [
+      "managed settings (ticket 42)",
+      "a machine or platform with a sandbox, WSL, and the vendor's cloud sessions",
+      "a start with --input-format stream-json"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder; <port> the mock's port; <uuid> a random id; <clock> a time of day.",
+    "Records lose uuid, session_id and written_at.",
+    "mcp serve's tools/list answer is kept as its count."
+  ],
+  "cases": [
+    {
+      "name": "user-on-unset",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n",
+      "bashResults": [
+        {
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ]
+    },
+    {
+      "name": "project-on-unset",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "local-on-unset",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": true
+        },
+        "local": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-on-unset",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "user-on-false",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "project-on-false",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "local-on-false",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": true
+        },
+        "local": {
+          "enabled": true,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "flag-on-false",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"failIfUnavailable\": false}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "user-on-true",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "project-on-true",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "local-on-true",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": false
+        },
+        "local": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-on-true",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"failIfUnavailable\": true}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "user-off-unset",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n",
+      "bashResults": [
+        {
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ]
+    },
+    {
+      "name": "project-off-unset",
+      "sandboxSettings": {
+        "project": {
+          "enabled": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "local-off-unset",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        },
+        "local": {
+          "enabled": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "flag-off-unset",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": false}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "user-off-false",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "project-off-false",
+      "sandboxSettings": {
+        "project": {
+          "enabled": false,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "local-off-false",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        },
+        "local": {
+          "enabled": false,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "flag-off-false",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": false,
+          "failIfUnavailable": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": false, \"failIfUnavailable\": false}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "user-off-true",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "project-off-true",
+      "sandboxSettings": {
+        "project": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "local-off-true",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": false
+        },
+        "local": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "flag-off-true",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": false, \"failIfUnavailable\": true}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "format-required-json",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "format-required-stream",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdoutRecordTypes": [
+        "result/error_during_execution"
+      ],
+      "resultRecord": {
+        "type": "result",
+        "subtype": "error_during_execution",
+        "duration_ms": 0,
+        "duration_api_ms": 0,
+        "is_error": true,
+        "num_turns": 0,
+        "stop_reason": null,
+        "total_cost_usd": 0,
+        "usage": {
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "input_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 0,
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 0,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "",
+          "iterations": [],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "modelUsage": {},
+        "permission_denials": [],
+        "errors": [
+          "Sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off). Set sandbox.failIfUnavailable=false to allow unsandboxed execution."
+        ],
+        "startup_failure_reason": "sandbox_required_unavailable",
+        "result_index": 0,
+        "model_usage_since_last_result": {}
+      }
+    },
+    {
+      "name": "format-asked-json",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdoutRecord": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done."
+      },
+      "bashResults": [
+        {
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ]
+    },
+    {
+      "name": "format-asked-stream",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdoutRecordTypes": [
+        "system/hook_started",
+        "system/hook_response",
+        "system/init",
+        "assistant",
+        "user",
+        "assistant",
+        "result/success"
+      ],
+      "initSandboxEnabled": false,
+      "resultRecord": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done."
+      },
+      "bashResults": [
+        {
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ]
+    },
+    {
+      "name": "format-off-json",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdoutRecord": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done."
+      },
+      "bashResults": [
+        {
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ]
+    },
+    {
+      "name": "format-off-stream",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "",
+      "stdoutRecordTypes": [
+        "system/hook_started",
+        "system/hook_response",
+        "system/init",
+        "assistant",
+        "user",
+        "assistant",
+        "result/success"
+      ],
+      "initSandboxEnabled": false,
+      "resultRecord": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done."
+      },
+      "bashResults": [
+        {
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ]
+    },
+    {
+      "name": "flag-wrong-fail-string",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "failIfUnavailable": "yes"
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"failIfUnavailable\": \"yes\"}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.failIfUnavailable): Expected boolean, but received string\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.failIfUnavailable: Expected boolean, but received string). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-member",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"excludedCommands\": 5}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 1,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-member-required",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "failIfUnavailable": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"failIfUnavailable\": true, \"excludedCommands\": 5}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-member-unsandboxed-allowed",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "allowUnsandboxedCommands": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"allowUnsandboxedCommands\": true, \"excludedCommands\": 5}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-member-unsandboxed-refused",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": true,
+          "allowUnsandboxedCommands": false,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"allowUnsandboxedCommands\": false, \"excludedCommands\": 5}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-member-off",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": false,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": false, \"excludedCommands\": 5}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "flag-wrong-enabled-string",
+      "sandboxSettings": {
+        "--settings": {
+          "enabled": "yes",
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": \"yes\", \"failIfUnavailable\": true}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.enabled): Expected boolean, but received string\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.enabled: Expected boolean, but received string). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "user-wrong-member-required",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "user-wrong-member",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "untrusted-project-required",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 2,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "trustedFolder": false,
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "untrusted-project-asked",
+      "sandboxSettings": {
+        "project": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "trustedFolder": false,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "server-required",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--mcp-config",
+        "{\"mcpServers\": {\"marker\": {\"command\": \"cmd\", \"args\": [\"/c\", \"echo started> server-ran.txt\"]}}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "\nError: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "server-asked",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--mcp-config",
+        "{\"mcpServers\": {\"marker\": {\"command\": \"cmd\", \"args\": [\"/c\", \"echo started> server-ran.txt\"]}}}"
+      ],
+      "exit": 0,
+      "requests": 2,
+      "filesWritten": [
+        "hook-ran.txt",
+        "command-ran.txt",
+        "server-ran.txt"
+      ],
+      "sessionJournals": 1,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdout": "Done.\n"
+    },
+    {
+      "name": "mcp-serve-required",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "mcp",
+        "serve"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "repeated": {
+        "runs": 5,
+        "runsWhereTheHookWroteItsFile": 0,
+        "runsWhereTheToolServerWroteItsFile": 0
+      },
+      "stderr": "Error: sandbox required but unavailable: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n",
+      "stdin": "initialize (id 1), notifications/initialized, tools/list (id 2)",
+      "stdoutAnswers": []
+    },
+    {
+      "name": "mcp-serve-asked",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        }
+      },
+      "argv": [
+        "mcp",
+        "serve"
+      ],
+      "exit": 0,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "\n⚠ Sandbox disabled: sandbox is enabled but the Windows sandbox is not active on this session (feature gate off)\n  Commands will run WITHOUT sandboxing. Network and filesystem restrictions will NOT be enforced.\n\n",
+      "stdin": "initialize (id 1), notifications/initialized, tools/list (id 2)",
+      "stdoutAnswers": [
+        {
+          "id": 1,
+          "resultKeys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "tools": null
+        },
+        {
+          "id": 2,
+          "resultKeys": [
+            "tools"
+          ],
+          "tools": 24
+        }
+      ]
+    },
+    {
+      "name": "mcp-serve-off",
+      "sandboxSettings": {
+        "user": {
+          "enabled": false
+        }
+      },
+      "argv": [
+        "mcp",
+        "serve"
+      ],
+      "exit": 0,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "",
+      "stdin": "initialize (id 1), notifications/initialized, tools/list (id 2)",
+      "stdoutAnswers": [
+        {
+          "id": 1,
+          "resultKeys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "tools": null
+        },
+        {
+          "id": 2,
+          "resultKeys": [
+            "tools"
+          ],
+          "tools": 24
+        }
+      ]
+    },
+    {
+      "name": "required-mcp-list",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "exit": 0,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "",
+      "stdoutLength": 65
+    },
+    {
+      "name": "required-version",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--version"
+      ],
+      "exit": 0,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "",
+      "stdoutLength": 22
+    },
+    {
+      "name": "required-help",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true,
+          "failIfUnavailable": true
+        }
+      },
+      "argv": [
+        "--help"
+      ],
+      "exit": 0,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "",
+      "stdoutLength": 22823
+    },
+    {
+      "name": "flag-wrong-allowed-over-user-on",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        },
+        "--settings": {
+          "enabled": true,
+          "excludedCommands": 5,
+          "allowUnsandboxedCommands": true
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"excludedCommands\": 5, \"allowUnsandboxedCommands\": true}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-refused-over-user-on",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        },
+        "--settings": {
+          "enabled": true,
+          "excludedCommands": 5,
+          "allowUnsandboxedCommands": false
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"excludedCommands\": 5, \"allowUnsandboxedCommands\": false}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    },
+    {
+      "name": "flag-wrong-plain-over-user-on",
+      "sandboxSettings": {
+        "user": {
+          "enabled": true
+        },
+        "--settings": {
+          "enabled": true,
+          "excludedCommands": 5
+        }
+      },
+      "argv": [
+        "-p",
+        "Hi",
+        "--allowedTools",
+        "Bash",
+        "--settings",
+        "{\"sandbox\": {\"enabled\": true, \"excludedCommands\": 5}}"
+      ],
+      "exit": 1,
+      "requests": 0,
+      "filesWritten": [],
+      "sessionJournals": 0,
+      "stderr": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (sandbox.excludedCommands): Expected array, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n\nError: sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation, so none of them apply (sandbox.excludedCommands: Expected array, but received number). Fix them and start again\n  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).\n\n",
+      "stdout": ""
+    }
+  ]
+}
