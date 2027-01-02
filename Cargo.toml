@@ -13,7 +13,7 @@ unicode-segmentation = "1.13.3"
 flate2 = "1.1.11"
 oxiarc-lzw = "0.4.2"
 libc = "0.2"
-signal-hook = "0.3"
+signal-hook = "0.4"
 rcgen = "0.14.12"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 

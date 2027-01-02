@@ -301,7 +301,7 @@ pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
     let listed = git.registered(&working.join(path)).ok()??;
     let runs = |lock: &String| {
         let pid = crate::domain::removal::lock_pid(lock);
-        pid.is_some_and(|pid| pid != std::process::id() && !process::gone(pid))
+        pid.is_some_and(|pid| pid != std::process::id() && !owner_ended(&listed.path, pid))
     };
     Some(worktree::Found {
         managed: listed.managed,
@@ -310,6 +310,35 @@ pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
         path: listed.path,
         branch: listed.branch,
         repository: git.root,
+    })
+}
+
+/// Whether the process `pid` that the lock on the worktree at `path` names has ended. The system
+/// gives its id to another process later, so one that started after the lock was written is not
+/// the one it names. Where either time is not known, a running process counts as that one.
+pub(in crate::adapters::output) fn owner_ended(path: &Path, pid: u32) -> bool {
+    let later = || Some(process::started_at(pid)? > locked_at(path)?);
+    process::gone(pid) || later().unwrap_or(false)
+}
+
+/// When git wrote the lock on the worktree at `path`, at the latest: a time without a part of a
+/// second is from a file system that dates files only to one or two seconds.
+fn locked_at(path: &Path) -> Option<SystemTime> {
+    let file = fs::read_to_string(path.join(".git")).ok()?;
+    let directory = path.join(file.strip_prefix("gitdir:")?.trim());
+    let at = fs::metadata(directory.join("locked"))
+        .ok()?
+        .modified()
+        .ok()?;
+    let whole = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?
+        .subsec_nanos()
+        == 0;
+    Some(if whole {
+        at + Duration::from_secs(2)
+    } else {
+        at
     })
 }
 
@@ -916,6 +945,34 @@ mod tests {
             assert_eq!(found.held, holds.then_some(reason));
             assert!(!found.current);
         }
+        // A process that started after the lock was written only has the id of the one it names.
+        // Linux does not tell the start, and a lock dated to the second can be a little older.
+        let mut other = Command::new(if cfg!(windows) { "cmd" } else { "cat" })
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let reason = worktree::lock_reason("c12wt", other.id());
+        git.unlock(&made.path).unwrap();
+        git.run(&root, &["worktree", "lock", "--reason", &reason, &target])
+            .unwrap();
+        let held = || find(&root, &made.path).unwrap().held;
+        let mut seen = vec![held()];
+        let file = root.join(".git").join("worktrees").join("c12wt");
+        let file = fs::File::options().write(true).open(file.join("locked"));
+        let file = file.unwrap();
+        let start = process::started_at(other.id()).unwrap_or_else(SystemTime::now);
+        let part = start.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+        let second = start - Duration::from_nanos(part.subsec_nanos().into());
+        for before in [second, second - Duration::from_millis(1)] {
+            file.set_modified(before).unwrap();
+            seen.push(held());
+        }
+        other.kill().unwrap();
+        other.wait().unwrap();
+        let told = cfg!(any(windows, target_os = "macos"));
+        let last = (!told).then(|| reason.clone());
+        assert_eq!(seen, [Some(reason.clone()), Some(reason), last]);
         // From the worktree itself, by a relative path too.
         assert!(find(&made.path, &made.path).unwrap().current);
         assert!(find(&made.path, Path::new(".")).unwrap().current);

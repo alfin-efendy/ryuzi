@@ -4,7 +4,7 @@
 //! control events, which interrupt print mode's Turn; and this process's memory and CPU time,
 //! which the frame timing log samples.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // Cargo enables the engine's testing feature for both CLI unit tests and the
 // binary driven by integration tests. Only the latter enters the CLI's main.
@@ -286,6 +286,23 @@ pub fn runs(pid: u32, then: Option<u64>) -> bool {
         (Some(now), Some(then)) => now == then,
         _ => true,
     }
+}
+
+/// When the process `pid` names started ([`started`]), to compare with the time of a file. Linux
+/// counts a start from the boot, so a clock put forward, as after a pause of a virtual machine,
+/// moves the starts of all processes with it: there it is not told.
+pub fn started_at(pid: u32) -> Option<SystemTime> {
+    // The time from 1601 to the Unix epoch, in the same unit.
+    #[cfg(windows)]
+    let since = |at: u64| {
+        let at = at.checked_sub(116_444_736_000_000_000)?;
+        Some(Duration::from_nanos(at * 100))
+    };
+    #[cfg(target_os = "macos")]
+    let since = |at| Some(Duration::from_micros(at));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let since = |_| None::<Duration>;
+    Some(UNIX_EPOCH + since(started(pid)?)?)
 }
 
 /// Milliseconds since the Unix epoch.
@@ -919,6 +936,24 @@ mod tests {
         let own = started(std::process::id());
         assert!(own.is_some());
         assert_eq!(started(std::process::id()), own);
+    }
+
+    /// The start of a process is told by the clock that files are dated by.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn the_start_of_a_new_process_is_now() {
+        let before = SystemTime::now();
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "cat" })
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let after = SystemTime::now();
+        let at = started_at(child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let (at, second) = (at.expect("its start"), Duration::from_secs(1));
+        assert!(before - second <= at && at <= after + second, "{at:?}");
     }
 
     #[test]
