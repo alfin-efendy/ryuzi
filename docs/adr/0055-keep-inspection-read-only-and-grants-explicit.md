@@ -7,7 +7,7 @@
 - Deviates from reference: yes: a read-only viewer for memory, a reference window in the context report and no automatic memory service
 - Spec: f07/R32; f07/R33; f07/R34; f07/R42; f07/R44
 - Amends: none
-- Amended by: 0077
+- Amended by: 0077; 0113
 - Superseded by: none
 
 ## Context

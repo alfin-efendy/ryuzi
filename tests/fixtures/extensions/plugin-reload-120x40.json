@@ -1,0 +1,3828 @@
+{
+  "case": "plugin-reload-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40, fullscreen renderer, WT_SESSION set",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-markets/driver/f10_40_tty.py",
+    "fixtureFile": "stock/cap-s1-markets/driver/f10_40_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "The directory marketplace probe-market in <run>/market has the plugin kit (and extra where named): a skill greet-<plugin>, a command ping-<plugin>, an agent helper-<plugin>, a UserPromptSubmit command hook that echoes HOOK-<plugin>-<mark>, and a stdio tool server srv-<plugin> with the tool alpha. mark is V1 at the start and V2 after a change; a change also adds the skill wave-kit and renames the server's tool to beta.",
+    "Manual (default) permission mode. The second process is a second start of the same build with the same profile and folder. Replies are the text ok unless a case holds a Bash call.",
+    "The git cases put git on PATH and rewrite https://git.example.test/ to folders of the run with url.insteadOf."
+  ],
+  "summary": [
+    "The report is 'Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers', with the line 'kit@probe-market re-read from its folder: ~\\market\\plugins\\kit' when a plugin of a directory marketplace changed since it was loaded.",
+    "Before /reload-plugins a change of an installed plugin shows nowhere: menu, skill list and hook stay V1. The server is restarted only when its config changed; a change behind the same config is not seen.",
+    "The warning 'This reload changes MCP tools (<server>) — your next message will re-read the whole conversation instead of using the cache. Run /reload-plugins --force to apply.' appears when a reload adds or removes a plugin server, tool search is off and a Turn has run. Nothing is applied then, the same command warns again, and --force applies it. A server with changed tools under the same name, or any change with tool search on, gives no warning.",
+    "A plugin that another process installs is loaded without a command, with the row '∷ Plugins: extra@probe-market installed and active.'. While a Turn runs the row comes after the Turn, and the Turn's later request is unchanged. Disable, enable and uninstall by another process change nothing until /reload-plugins.",
+    "An uninstall while the plugin's skill runs does not end the Turn; the command stays and still loads its body until /reload-plugins, after which it is 'Unknown command'.",
+    "/reload-plugins starts a server that had failed to start.",
+    "A project's plugin from a git marketplace, enabled and not installed, is loaded by /reload-plugins and not at start; one with its own git url source is not (1 error during load); one inside a directory marketplace is loaded at start.",
+    "--plugin-dir with one plugin: a file change waits for /reload-plugins with every variable. --plugin-dir with a folder of plugins: an added plugin is loaded and a removed one dropped without a command, unless CLAUDE_CODE_PLUGIN_DIR_WATCH=0; a plugin that cannot load gives the row '∷ pb: new in mods\\, not loaded; /plugin shows why' and loads once its file is whole."
+  ],
+  "coverage": {
+    "recorded": "the cases above",
+    "notRecorded": [
+      "The shell in a folder that is not trusted: the trust dialog comes before the composer, so /reload-plugins cannot be typed there.",
+      "The panel's own reload and a hooks module that changes on disk.",
+      "Any effect of CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH: none of the cases shows one.",
+      "An LSP server in a plugin, and the warning about the LSP tool.",
+      "The classic renderer."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder in any spelling; <time> the time of day after 'done'; '<verb> for <duration>' the completion line's word and seconds.",
+    "screens lists, for each snapshot, the rows that the snapshot before did not have, as 'row|text'. The header, rules, the footer, the spinner and an empty composer are left out.",
+    "A request is reduced to the tool-server tools it offers and the blocks that are new in it; the environment block to its length and the names it lists; a long line to its first 12 words, with the block's length and digest.",
+    "A case with sameAs gave the same screens and requests as the named case."
+  ],
+  "cases": [
+    {
+      "name": "t-change",
+      "does": "the installed plugin changes on disk while the shell is idle (the server's tool list file too, not its config); /kit, a prompt, /reload-plugins, /kit, a prompt, /reload-plugins --force, a prompt",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "18|❯ /reload-plugins",
+            "19|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+            "20|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "menu-between",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "22|❯ three",
+            "23|  ⎿  3 skills available",
+            "25|● ok",
+            "27|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "29|❯ /reload-plugins --force",
+            "30|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "four",
+          "rows": [
+            "30|❯ four",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "The following skills are available for use with the Skill tool:",
+                "- kit:ping-kit: Ping from kit V2",
+                "- kit:greet-kit: Greet from kit V2",
+                "- kit:wave-kit: Wave from kit V2",
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "four"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-config-defer",
+      "does": "t-change, and the server's config in .mcp.json changes too; tool search on (the default)",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "18|❯ /reload-plugins",
+            "19|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+            "20|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "menu-between",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "22|❯ three",
+            "23|  ⎿  3 skills available",
+            "25|● ok",
+            "27|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "29|❯ /reload-plugins --force",
+            "30|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "four",
+          "rows": [
+            "30|❯ four",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 751,
+              "sha256": "862b282934a3d667",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "mcp__plugin_kit_srv-kit__beta",
+                "The following deferred tools are no longer available. Do not search for …",
+                "mcp__plugin_kit_srv-kit__alpha",
+                "This is ambient context — do not narrate it to the user …",
+                "The following skills are available for use with the Skill tool:",
+                "- kit:ping-kit: Ping from kit V2",
+                "- kit:greet-kit: Greet from kit V2",
+                "- kit:wave-kit: Wave from kit V2",
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "four"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list",
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-config-always",
+      "does": "t-config-defer with alwaysLoad true on the server",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "18|❯ /reload-plugins",
+            "19|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+            "20|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "menu-between",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "22|❯ three",
+            "23|  ⎿  3 skills available",
+            "25|● ok",
+            "27|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "29|❯ /reload-plugins --force",
+            "30|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "four",
+          "rows": [
+            "30|❯ four",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11066,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha",
+            "mcp__plugin_kit_srv-kit__beta"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "The following tools just became available and are ready to use:",
+                "mcp__plugin_kit_srv-kit__beta",
+                "The following skills are available for use with the Skill tool:",
+                "- kit:ping-kit: Ping from kit V2",
+                "- kit:greet-kit: Greet from kit V2",
+                "- kit:wave-kit: Wave from kit V2",
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha",
+            "mcp__plugin_kit_srv-kit__beta"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "four"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list",
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-config-nosearch",
+      "does": "t-config-defer with ENABLE_TOOL_SEARCH=false",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "18|❯ /reload-plugins",
+            "19|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+            "20|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "menu-between",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "22|❯ three",
+            "23|  ⎿  3 skills available",
+            "25|● ok",
+            "27|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "29|❯ /reload-plugins --force",
+            "30|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "33|  ❯ /kit:wave-kit               (kit) Wave from kit V2",
+            "34|    /kit:ping-kit               (kit) Ping from kit V2",
+            "35|    /kit:greet-kit              (kit) Greet from kit V2",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "four",
+          "rows": [
+            "30|❯ four",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10412,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha",
+            "mcp__plugin_kit_srv-kit__beta"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "The following skills are available for use with the Skill tool:",
+                "- kit:ping-kit: Ping from kit V2",
+                "- kit:greet-kit: Greet from kit V2",
+                "- kit:wave-kit: Wave from kit V2",
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha",
+            "mcp__plugin_kit_srv-kit__beta"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "four"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V2"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list",
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-warn-add",
+      "does": "ENABLE_TOOL_SEARCH=false; after a Turn the plugin gets a second server extra-srv; /reload-plugins, a prompt, /reload-plugins, /reload-plugins --force, a prompt, /reload-plugins",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  This reload changes MCP tools (extra-srv) — your next message will re-read the whole conversation instead of using",
+            "14|     the cache. Run /reload-plugins --force to apply."
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "16|❯ two",
+            "18|● ok",
+            "20|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "again",
+          "rows": [
+            "22|❯ /reload-plugins",
+            "23|  ⎿  This reload changes MCP tools (extra-srv) — your next message will re-read the whole conversation instead of using",
+            "24|     the cache. Run /reload-plugins --force to apply."
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "26|❯ /reload-plugins --force",
+            "27|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers",
+            "28|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "30|❯ three",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "after",
+          "rows": [
+            "33|❯ /reload-plugins",
+            "34|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10412,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>This reload changes MCP tools (extra-srv) — your next message will re-read the whole conversation instead of using the cache. Run /reload-plugins --force to apply.</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_extra-srv__gamma",
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>This reload changes MCP tools (extra-srv) — your next message will re-read the whole conversation instead of using the cache. Run /reload-plugins --force to apply.</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ],
+        "two": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-warn-remove",
+      "does": "t-warn-add, but the plugin loses its only server",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  This reload changes MCP tools (srv-kit) — your next message will re-read the whole conversation instead of using",
+            "14|     the cache. Run /reload-plugins --force to apply."
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "16|❯ two",
+            "18|● ok",
+            "20|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "again",
+          "rows": [
+            "22|❯ /reload-plugins",
+            "23|  ⎿  This reload changes MCP tools (srv-kit) — your next message will re-read the whole conversation instead of using",
+            "24|     the cache. Run /reload-plugins --force to apply."
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "26|❯ /reload-plugins --force",
+            "27|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers",
+            "28|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "30|❯ three",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "after",
+          "rows": [
+            "33|❯ /reload-plugins",
+            "34|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10412,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>This reload changes MCP tools (srv-kit) — your next message will re-read the whole conversation instead of using the cache. Run /reload-plugins --force to apply.</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>This reload changes MCP tools (srv-kit) — your next message will re-read the whole conversation instead of using the cache. Run /reload-plugins --force to apply.</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-warn-add-search",
+      "does": "t-warn-add with tool search on",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers",
+            "14|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "16|❯ two",
+            "18|● ok",
+            "20|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "again",
+          "rows": [
+            "22|❯ /reload-plugins",
+            "23|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "25|❯ /reload-plugins --force",
+            "26|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "28|❯ three",
+            "30|● ok",
+            "32|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "after",
+          "rows": [
+            "33|❯ /reload-plugins",
+            "34|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 325,
+              "sha256": "515b3e8e1981cfae",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "mcp__plugin_kit_extra-srv__gamma",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ],
+        "two": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-warn-fresh",
+      "does": "t-warn-add before any Turn",
+      "screens": [
+        {
+          "at": "reload",
+          "rows": [
+            "06|❯ /reload-plugins",
+            "07|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers",
+            "08|     kit@probe-market re-read from its folder: ~\\market\\plugins\\kit"
+          ]
+        },
+        {
+          "at": "one",
+          "rows": [
+            "10|❯ one",
+            "12|● ok",
+            "14|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [
+            "mcp__plugin_kit_extra-srv__gamma",
+            "mcp__plugin_kit_srv-kit__alpha"
+          ],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 2 plugin MCP servers · 0 plugin LSP servers",
+                "`kit@probe-market` re-read from its folder: `~\\market\\plugins\\kit`</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10412,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ],
+        "two": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-other",
+      "does": "idle shell; a second process installs, disables, enables and uninstalls extra; then /reload-plugins, /reload-plugins --force",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "inst-4s",
+          "rows": [
+            "12|∷ Plugins: extra@probe-market installed and active."
+          ]
+        },
+        {
+          "at": "menu-inst",
+          "rows": [
+            "33|  ❯ /extra:ping-extra           (extra) Ping from extra V1",
+            "34|    /extra:greet-extra          (extra) Greet from extra V1",
+            "35|    /claude-api                 Build and debug apps that use the Claude API",
+            "37|❯ /extra"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "14|❯ two",
+            "15|  ⎿  1 agent type available",
+            "16|  ⎿  2 skills available",
+            "18|● ok",
+            "20|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-dis",
+          "rows": [
+            "33|  ❯ /extra:ping-extra           (extra) Ping from extra V1",
+            "34|    /extra:greet-extra          (extra) Greet from extra V1",
+            "35|    /claude-api                 Build and debug apps that use the Claude API",
+            "37|❯ /extra"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "22|❯ three",
+            "24|● ok",
+            "26|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "four",
+          "rows": [
+            "28|❯ four",
+            "30|● ok",
+            "32|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-un",
+          "rows": [
+            "33|  ❯ /extra:ping-extra           (extra) Ping from extra V1",
+            "34|    /extra:greet-extra          (extra) Greet from extra V1",
+            "35|    /claude-api                 Build and debug apps that use the Claude API",
+            "37|❯ /extra"
+          ]
+        },
+        {
+          "at": "five",
+          "rows": [
+            "28|✻ <verb> for <duration> · done <time>",
+            "30|❯ five",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "33|❯ /reload-plugins",
+            "34|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "33|❯ /reload-plugins --force",
+            "34|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "six",
+          "rows": [
+            "30|❯ six",
+            "32|● ok",
+            "34|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 634,
+              "sha256": "16ce6d7160dcee66",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "mcp__plugin_extra_srv-extra__alpha",
+                "New agent types are now available for the Agent tool:",
+                "- extra:helper-extra: Helper of extra V1 (Tools: All tools)",
+                "The following skills are available for use with the Skill tool:",
+                "- extra:ping-extra: Ping from extra V1",
+                "- extra:greet-extra: Greet from extra V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-extra-V1",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "four"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "five"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-extra-V1",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "six"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 499,
+              "sha256": "ef3cf30d0dc9e517",
+              "lines": [
+                "The following deferred tools are no longer available. Do not search for …",
+                "mcp__plugin_extra_srv-extra__alpha",
+                "This is ambient context — do not narrate it to the user …",
+                "The following agent types are no longer available:",
+                "- extra:helper-extra",
+                "This is ambient context — do not narrate it to the user …",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "extra": [
+          "start ok",
+          "tools/list"
+        ],
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "Installing plugin \"extra@probe-market\"...√ Successfully installed plugin: extra@probe-market (scope: user)"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully disabled plugin: extra (scope: user)"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully enabled plugin: extra (scope: user)"
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully uninstalled plugin: extra (scope: user)"
+        }
+      ]
+    },
+    {
+      "name": "t-enable",
+      "does": "extra is installed and disabled at start; a second process enables it while the shell is idle; then /reload-plugins",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-en",
+          "rows": [
+            "35|    /claude-api                 Build and debug apps that use the Claude API",
+            "37|❯ /extra"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "18|❯ /reload-plugins",
+            "19|  ⎿  Reloaded: 2 plugins · 4 skills · 8 agents · 2 hooks · 2 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "21|❯ three",
+            "22|  ⎿  1 agent type available",
+            "23|  ⎿  2 skills available",
+            "25|● ok",
+            "27|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 2 plugins · 4 skills · 8 agents · 2 hooks · 2 plugin MCP servers · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 634,
+              "sha256": "80b174e6a1684ce2",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "mcp__plugin_extra_srv-extra__alpha",
+                "New agent types are now available for the Agent tool:",
+                "- extra:helper-extra: Helper of extra V1 (Tools: All tools)",
+                "The following skills are available for use with the Skill tool:",
+                "- extra:ping-extra: Ping from extra V1",
+                "- extra:greet-extra: Greet from extra V1",
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "extra": [
+          "start ok",
+          "tools/list"
+        ],
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully enabled plugin: extra (scope: user)"
+        }
+      ]
+    },
+    {
+      "name": "t-during-install-long",
+      "does": "a second process installs extra while a Turn with a Bash call runs (the first reply is held 30 s)",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "running",
+          "rows": [
+            "12|❯ run"
+          ]
+        },
+        {
+          "at": "done",
+          "rows": [
+            "14|  Ran 1 shell command",
+            "16|● TURN-DONE",
+            "18|✻ <verb> for <duration> · done <time>",
+            "20|∷ Plugins: extra@probe-market installed and active."
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "22|❯ two",
+            "23|  ⎿  1 agent type available",
+            "24|  ⎿  2 skills available",
+            "26|● ok",
+            "28|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "run"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Bash",
+              "input": {
+                "command": "echo turn-step",
+                "description": "Print a word"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "turn-step"
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 634,
+              "sha256": "80b174e6a1684ce2",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "mcp__plugin_extra_srv-extra__alpha",
+                "New agent types are now available for the Agent tool:",
+                "- extra:helper-extra: Helper of extra V1 (Tools: All tools)",
+                "The following skills are available for use with the Skill tool:",
+                "- extra:ping-extra: Ping from extra V1",
+                "- extra:greet-extra: Greet from extra V1",
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "extra": [
+          "start ok",
+          "tools/list"
+        ],
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "Installing plugin \"extra@probe-market\"...√ Successfully installed plugin: extra@probe-market (scope: user)"
+        }
+      ]
+    },
+    {
+      "name": "t-during-disable",
+      "does": "a second process disables extra while a Turn runs",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "running",
+          "rows": [
+            "12|❯ run"
+          ]
+        },
+        {
+          "at": "acted-5s",
+          "rows": [
+            "14|  Ran 1 shell command",
+            "16|● TURN-DONE",
+            "18|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "20|❯ two",
+            "22|● ok",
+            "24|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11318,
+                "names": [
+                  "extra:greet-extra",
+                  "extra:helper-extra",
+                  "extra:ping-extra",
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_extra_srv-extra__alpha",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "run"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Bash",
+              "input": {
+                "command": "echo turn-step",
+                "description": "Print a word"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "turn-step"
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "extra": [
+          "start ok",
+          "tools/list"
+        ],
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully disabled plugin: extra (scope: user)"
+        }
+      ]
+    },
+    {
+      "name": "t-during-uninstall",
+      "does": "a second process uninstalls extra while a Turn runs",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "running",
+          "rows": [
+            "12|❯ run"
+          ]
+        },
+        {
+          "at": "acted-5s",
+          "rows": [
+            "14|  Ran 1 shell command",
+            "16|● TURN-DONE",
+            "18|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "20|❯ two",
+            "22|● ok",
+            "24|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11318,
+                "names": [
+                  "extra:greet-extra",
+                  "extra:helper-extra",
+                  "extra:ping-extra",
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_extra_srv-extra__alpha",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "run"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Bash",
+              "input": {
+                "command": "echo turn-step",
+                "description": "Print a word"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "turn-step"
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1",
+                "UserPromptSubmit hook success: HOOK-extra-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "extra": [
+          "start ok",
+          "tools/list"
+        ],
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "extra@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully uninstalled plugin: extra (scope: user)"
+        }
+      ]
+    },
+    {
+      "name": "t-skill-uninstall",
+      "does": "/kit:greet-kit; while its Turn runs a second process uninstalls kit; then /kit:greet-kit again, /reload-plugins, /kit:greet-kit",
+      "screens": [
+        {
+          "at": "running",
+          "rows": [
+            "06|❯ /kit:greet-kit"
+          ]
+        },
+        {
+          "at": "acted-9s",
+          "rows": [
+            "08|  Ran 1 shell command",
+            "10|● TURN-DONE",
+            "12|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "again",
+          "rows": [
+            "14|❯ /kit:greet-kit",
+            "16|● ok",
+            "18|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "20|❯ /reload-plugins",
+            "21|  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "again2",
+          "rows": [
+            "23|∷ Unknown command: /kit:greet-kit"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "<command-message>kit:greet-kit</command-message>",
+                "<command-name>/kit:greet-kit</command-name>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "Base directory for this skill: <run>\\market\\plugins\\kit\\skills\\greet-kit",
+                "Skill greet-kit body Greet from kit V1."
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "assistant",
+              "toolUse": "Bash",
+              "input": {
+                "command": "echo turn-step",
+                "description": "Print a word"
+              }
+            },
+            {
+              "role": "user",
+              "toolResult": "turn-step"
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "<command-message>kit:greet-kit</command-message>",
+                "<command-name>/kit:greet-kit</command-name>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "Base directory for this skill: <run>\\market\\plugins\\kit\\skills\\greet-kit",
+                "Skill greet-kit body Greet from kit V1."
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "kit@probe-market"
+          ],
+          "exit": 0,
+          "stdout": "√ Successfully uninstalled plugin: kit (scope: user)"
+        }
+      ]
+    },
+    {
+      "name": "t-fail",
+      "does": "kit's server exits 1 at start; the cause is removed; /reload-plugins, a prompt, --force, a prompt",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "15|❯ two",
+            "17|● ok",
+            "19|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "force",
+          "rows": [
+            "21|❯ /reload-plugins --force",
+            "22|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "24|❯ three",
+            "26|● ok",
+            "28|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11607,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "kit:srv-kit"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 387,
+              "sha256": "37e01336d8b6e324",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "ListMcpResourcesTool",
+                "ReadMcpResourceDirTool",
+                "ReadMcpResourceTool",
+                "mcp__plugin_kit_srv-kit__alpha",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args>--force</command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start failed",
+          "start failed",
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-project-gitmarket",
+      "does": "a git marketplace is added; the project enables kit, which is not installed; /kit, /reload-plugins, /kit",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "35|  No commands match \"/kit\"",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "15|❯ two",
+            "16|  ⎿  1 agent type available",
+            "17|  ⎿  2 skills available",
+            "19|● ok",
+            "21|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10836,
+                "names": []
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 630,
+              "sha256": "f927b7323f890df2",
+              "lines": [
+                "The following deferred tools are now available via ToolSearch. Their schemas are …",
+                "ListMcpResourcesTool",
+                "ReadMcpResourceDirTool",
+                "ReadMcpResourceTool",
+                "mcp__plugin_kit_srv-kit__alpha",
+                "New agent types are now available for the Agent tool:",
+                "- kit:helper-kit: Helper of kit V1 (Tools: All tools)",
+                "The following skills are available for use with the Skill tool:",
+                "- kit:ping-kit: Ping from kit V1",
+                "- kit:greet-kit: Greet from kit V1",
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "otherProcess": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://git.example.test/market.git"
+          ],
+          "exit": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://git.example.test/market.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)"
+        }
+      ],
+      "after": {
+        "installedPlugins": {},
+        "cacheFolders": [
+          "probe-market/kit/1.0.0"
+        ]
+      }
+    },
+    {
+      "name": "t-project-fetch",
+      "does": "the same with a directory marketplace whose entry for kit has a git url source",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "35|  No commands match \"/kit\"",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers",
+            "14|     1 error during load. Run /plugin for details."
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "35|  No commands match \"/kit\"",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "16|❯ two",
+            "18|● ok",
+            "20|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10836,
+                "names": []
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers",
+                "1 error during load. Run /plugin for details.</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            }
+          ]
+        }
+      ],
+      "after": {
+        "installedPlugins": {},
+        "cacheFolders": []
+      }
+    },
+    {
+      "name": "t-project-dir",
+      "does": "the same with a directory marketplace that holds kit's folder",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "12|❯ /reload-plugins",
+            "13|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "menu-after",
+          "rows": [
+            "34|  ❯ /kit:ping-kit               (kit) Ping from kit V1",
+            "35|    /kit:greet-kit              (kit) Greet from kit V1",
+            "37|❯ /kit"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "15|❯ two",
+            "17|● ok",
+            "19|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11097,
+                "names": [
+                  "kit:greet-kit",
+                  "kit:helper-kit",
+                  "kit:ping-kit",
+                  "mcp__plugin_kit_srv-kit__alpha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-kit-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "kit": [
+          "start ok",
+          "tools/list"
+        ]
+      },
+      "after": {
+        "installedPlugins": {},
+        "cacheFolders": []
+      }
+    },
+    {
+      "name": "t-pd-unset",
+      "does": "--plugin-dir pd (one plugin); its files change while idle; neither variable set",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-before",
+          "rows": [
+            "33|  ❯ /pd:ping-pd                 (pd) Ping from pd V1",
+            "34|    /pd:greet-pd                (pd) Greet from pd V1",
+            "35|    /update-config              Change settings: hooks, permissions, environment variables",
+            "37|❯ /pd"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "18|❯ /reload-plugins",
+            "19|  ⎿  Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "21|❯ three",
+            "22|  ⎿  3 skills available",
+            "24|● ok",
+            "26|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11085,
+                "names": [
+                  "mcp__plugin_pd_srv-pd__alpha",
+                  "pd:greet-pd",
+                  "pd:helper-pd",
+                  "pd:ping-pd"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-pd-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "chars": 218,
+              "sha256": "19cf21a5f4433d7b",
+              "lines": [
+                "<local-command-caveat>The command below was run directly in Claude Code, not sent to …"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<command-name>/reload-plugins</command-name>",
+                "            <command-message>reload-plugins</command-message>",
+                "            <command-args></command-args>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "<local-command-stdout>Reloaded: 1 plugin · 3 skills · 7 agents · 1 hook · 1 plugin MCP server · 0 plugin LSP servers</local-command-stdout>"
+              ]
+            },
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "The following skills are available for use with the Skill tool:",
+                "- pd:ping-pd: Ping from pd V2",
+                "- pd:greet-pd: Greet from pd V2",
+                "- pd:wave-pd: Wave from pd V2",
+                "UserPromptSubmit hook success: HOOK-pd-V2"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "pd": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-pd-watch1",
+      "does": "t-pd-unset with CLAUDE_CODE_PLUGIN_DIR_WATCH=1",
+      "sameAs": "t-pd-unset"
+    },
+    {
+      "name": "t-pd-watch0",
+      "does": "t-pd-unset with CLAUDE_CODE_PLUGIN_DIR_WATCH=0",
+      "sameAs": "t-pd-unset"
+    },
+    {
+      "name": "t-pd-refresh1",
+      "does": "t-pd-unset with CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH=1",
+      "sameAs": "t-pd-unset"
+    },
+    {
+      "name": "t-pd-watch0-refresh1",
+      "does": "both: watch 0 and refresh 1",
+      "sameAs": "t-pd-unset"
+    },
+    {
+      "name": "t-pd-half",
+      "does": "--plugin-dir pd; plugin.json is left half written and a skill added, later the whole plugin is written again",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "18|❯ three",
+            "20|● ok",
+            "22|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 11085,
+                "names": [
+                  "mcp__plugin_pd_srv-pd__alpha",
+                  "pd:greet-pd",
+                  "pd:helper-pd",
+                  "pd:ping-pd"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-pd-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-pd-V1"
+              ]
+            }
+          ]
+        }
+      ],
+      "toolServers": {
+        "pd": [
+          "start ok",
+          "tools/list"
+        ]
+      }
+    },
+    {
+      "name": "t-mods-unset",
+      "does": "--plugin-dir mods (a folder of plugin folders, pa); pb is added, later removed; neither variable set; then /reload-plugins",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-add",
+          "rows": [
+            "31|  ❯ /plan                       Turn on plan mode or view the plan",
+            "32|    /plugin (plugins)           Manage Claude Code plugins",
+            "33|    /powerup                    Learn Claude Code features in short lessons",
+            "34|    /pa:ping-pa                 (pa) Ping from pa V1",
+            "35|    /pb:ping-pb                 (pb) Ping from pb V1",
+            "37|❯ /p"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "13|  ⎿  1 agent type available",
+            "14|  ⎿  2 skills available",
+            "16|● ok",
+            "18|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-drop",
+          "rows": [
+            "31|  ❯ /plan                       Turn on plan mode or view the plan",
+            "32|    /plugin (plugins)           Manage Claude Code plugins",
+            "33|    /powerup                    Learn Claude Code features in short lessons",
+            "34|    /pa:ping-pa                 (pa) Ping from pa V1",
+            "35|    /pa:greet-pa                (pa) Greet from pa V1",
+            "37|❯ /p"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "20|❯ three",
+            "22|● ok",
+            "24|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "26|❯ /reload-plugins",
+            "27|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10992,
+                "names": [
+                  "pa:greet-pa",
+                  "pa:helper-pa",
+                  "pa:ping-pa"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "New agent types are now available for the Agent tool:",
+                "- pb:helper-pb: Helper of pb V1 (Tools: All tools)",
+                "The following skills are available for use with the Skill tool:",
+                "- pb:ping-pb: Ping from pb V1",
+                "- pb:greet-pb: Greet from pb V1",
+                "UserPromptSubmit hook success: HOOK-pb-V1",
+                "UserPromptSubmit hook success: HOOK-pa-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "chars": 226,
+              "sha256": "2181160f001b4da9",
+              "lines": [
+                "The following agent types are no longer available:",
+                "- pb:helper-pb",
+                "This is ambient context — do not narrate it to the user …",
+                "UserPromptSubmit hook success: HOOK-pa-V1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-mods-watch1",
+      "does": "t-mods-unset with CLAUDE_CODE_PLUGIN_DIR_WATCH=1",
+      "sameAs": "t-mods-unset"
+    },
+    {
+      "name": "t-mods-watch0",
+      "does": "t-mods-unset with CLAUDE_CODE_PLUGIN_DIR_WATCH=0",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-add",
+          "rows": [
+            "31|  ❯ /plan                       Turn on plan mode or view the plan",
+            "32|    /plugin (plugins)           Manage Claude Code plugins",
+            "33|    /powerup                    Learn Claude Code features in short lessons",
+            "34|    /pa:ping-pa                 (pa) Ping from pa V1",
+            "35|    /pa:greet-pa                (pa) Greet from pa V1",
+            "37|❯ /p"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "12|❯ two",
+            "14|● ok",
+            "16|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-drop",
+          "rows": [
+            "31|  ❯ /plan                       Turn on plan mode or view the plan",
+            "32|    /plugin (plugins)           Manage Claude Code plugins",
+            "33|    /powerup                    Learn Claude Code features in short lessons",
+            "34|    /pa:ping-pa                 (pa) Ping from pa V1",
+            "35|    /pa:greet-pa                (pa) Greet from pa V1",
+            "37|❯ /p"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "18|❯ three",
+            "20|● ok",
+            "22|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "reload",
+          "rows": [
+            "24|❯ /reload-plugins",
+            "25|  ⎿  Reloaded: 1 plugin · 2 skills · 7 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10992,
+                "names": [
+                  "pa:greet-pa",
+                  "pa:helper-pa",
+                  "pa:ping-pa"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-pa-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-pa-V1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-mods-refresh1",
+      "does": "t-mods-unset with CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH=1",
+      "sameAs": "t-mods-unset"
+    },
+    {
+      "name": "t-mods-half",
+      "does": "--plugin-dir mods; pb appears with a half written plugin.json, later whole",
+      "screens": [
+        {
+          "at": "one",
+          "rows": [
+            "06|❯ one",
+            "08|● ok",
+            "10|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "half-9s",
+          "rows": [
+            "12|∷ pb: new in mods\\, not loaded; /plugin shows why"
+          ]
+        },
+        {
+          "at": "menu-half",
+          "rows": [
+            "31|  ❯ /plan                       Turn on plan mode or view the plan",
+            "32|    /plugin (plugins)           Manage Claude Code plugins",
+            "33|    /powerup                    Learn Claude Code features in short lessons",
+            "34|    /pa:ping-pa                 (pa) Ping from pa V1",
+            "35|    /pa:greet-pa                (pa) Greet from pa V1",
+            "37|❯ /p"
+          ]
+        },
+        {
+          "at": "two",
+          "rows": [
+            "14|❯ two",
+            "16|● ok",
+            "18|✻ <verb> for <duration> · done <time>"
+          ]
+        },
+        {
+          "at": "menu-whole",
+          "rows": [
+            "31|  ❯ /plan                       Turn on plan mode or view the plan",
+            "32|    /plugin (plugins)           Manage Claude Code plugins",
+            "33|    /powerup                    Learn Claude Code features in short lessons",
+            "34|    /pa:ping-pa                 (pa) Ping from pa V1",
+            "35|    /pb:ping-pb                 (pb) Ping from pb V1",
+            "37|❯ /p"
+          ]
+        },
+        {
+          "at": "three",
+          "rows": [
+            "20|❯ three",
+            "21|  ⎿  1 agent type available",
+            "22|  ⎿  2 skills available",
+            "24|● ok",
+            "26|✻ <verb> for <duration> · done <time>"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "one"
+              ]
+            },
+            {
+              "role": "system",
+              "environmentBlock": {
+                "chars": 10992,
+                "names": [
+                  "pa:greet-pa",
+                  "pa:helper-pa",
+                  "pa:ping-pa"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "two"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "UserPromptSubmit hook success: HOOK-pa-V1"
+              ]
+            }
+          ]
+        },
+        {
+          "toolServerTools": [],
+          "new": [
+            {
+              "role": "user",
+              "lines": [
+                "three"
+              ]
+            },
+            {
+              "role": "system",
+              "lines": [
+                "New agent types are now available for the Agent tool:",
+                "- pb:helper-pb: Helper of pb V1 (Tools: All tools)",
+                "The following skills are available for use with the Skill tool:",
+                "- pb:ping-pb: Ping from pb V1",
+                "- pb:greet-pb: Greet from pb V1",
+                "UserPromptSubmit hook success: HOOK-pa-V1",
+                "UserPromptSubmit hook success: HOOK-pb-V1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "t-time",
+      "does": "idle shell, a second process installs extra; seconds from the end of that process to the row, three runs",
+      "secondsAfterInstallEnded": [
+        2.6,
+        2.7,
+        1.9
+      ]
+    }
+  ]
+}

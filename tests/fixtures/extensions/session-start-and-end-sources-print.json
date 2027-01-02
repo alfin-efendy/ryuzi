@@ -1,0 +1,2811 @@
+{
+  "case": "session-start-and-end-sources-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print mode with stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-hooks/driver/f10_08_cases.py",
+    "fixtureFile": "stock/cap-s1-hooks/driver/f10_08_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has a fresh folder <run> that is the home directory and holds ws (the trusted working folder), profile (CLAUDE_CONFIG_DIR), AppData, temp and out, with no .claude, CLAUDE.md, AGENTS.md or .git in any ancestor.",
+    "The environment is built from scratch: PATH holds system32, Windows, Wbem and WindowsPowerShell only; a random dummy key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL at a loopback mock; DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a port where nothing listens.",
+    "Git for Windows is at its default place; the comparator finds its bash there and runs shell commands and command hooks with it. The runs are made without a command sandbox.",
+    "The mock answers the requests of the target model with the case's scripted replies in order; every other request gets a text 'ok'.",
+    "Every run kept ended with no process left over and no connection to a host other than the loopback.",
+    "User settings hold the case's hooks and disableAutoMode. argv is complete. Hooks run under Git Bash with the Python that runs the harness.",
+    "{home}/hook.py <home> <tag> <mode> appends its stdin to {home}/out/hooks.jsonl. silent prints nothing; say prints SENT_<event>_<source> (the tag fixed prints SENT_SessionStart_FIXED); context-always prints hookSpecificOutput additionalContext CONTEXT_<event>; sleep<n> sleeps n seconds and then records that it finished; exit1 writes ERR_<event>_<tag> to stderr and exits 1; out-exit2 prints OUT_<event> and a systemMessage, writes the same stderr and exits 2.",
+    "The timed cases send one prompt 'Say hello.' with one scripted reply and were run three times; secondsFromHookStartToExit is taken from the first hook's start to the end of the process and includes up to about 1 s of process teardown."
+  ],
+  "summary": [
+    "Print runs SessionStart with source startup, resume (--resume, --continue) or fork (with --fork-session), and SessionEnd with reason other at every end, also after an API error.",
+    "On resume and fork the stdin adds seconds_since_last_response, context_tokens, prompt_cache_likely_expired and estimated_cache_write_usd, and prompt_id is absent. A print SessionStart has no model.",
+    "A resumed SessionStart adds its line to the request when its text differs from the one of startup; the same text is not added again.",
+    "A matcher is tested against the source of SessionStart and the reason of SessionEnd; startup|clear is an alternation.",
+    "A SessionEnd hook that fails prints 'SessionEnd hook [<command>] failed: <stderr>' on stderr and leaves the exit status 0.",
+    "A SessionEnd hook may run for its own timeout, else 1.5 s, or the value of CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS. The wait for all of them is the variable's value, else the longest timeout (at least 1.5 s, at most 60 s). The variable also cuts a hook with a longer timeout."
+  ],
+  "coverage": {
+    "recorded": [
+      "SessionStart sources startup, resume and fork, SessionEnd reason other, matchers, stdin members, hook lines in requests",
+      "failing SessionEnd hooks",
+      "SessionEnd time limits with and without timeout and the variable, and the 60 s cap"
+    ],
+    "notRecorded": [
+      "SessionEnd reason logout: it needs a sign-in",
+      "the upper limit of the variable itself",
+      "whether the reference ends a grandchild of a cancelled hook"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling (D:\\…, D:/…, /d/…); <run…> is such a path cut off by a screen row or a length limit.",
+    "<projectKey> is the profile's folder name for the working folder.",
+    "<uuidN> and <agentIdN> name session, prompt and agent ids in the order of first appearance within a case.",
+    "<dummyKey> is the made-up key, <time> a timestamp, <clock> a time of day on a screen, 127.0.0.1:<port> the mock's address, {python} the Python that runs the hook scripts.",
+    "A long text of the vendor is given as its length in characters and the SHA-256 of its UTF-8 bytes, with its first line where that line is short.",
+    "In stderr the command of a hook is written as the run had it, with <run> and {python}."
+  ],
+  "cases": [
+    {
+      "name": "print-start-end",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "Say hello.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "Hello."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ]
+        ],
+        "streamHookEvents": [
+          [
+            "hook_response SessionStart:startup success",
+            "hook_response SessionStart:startup success",
+            "hook_response SessionStart:startup success",
+            "hook_started SessionStart:startup",
+            "hook_started SessionStart:startup",
+            "hook_started SessionStart:startup"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-resume",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--resume",
+          "{sid}",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          },
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "resume",
+              "seconds_since_last_response": 1,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid3>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-resume",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup",
+            "SessionStart:resume hook success: SENT_SessionStart_resume"
+          ]
+        ],
+        "streamHookEvents": [
+          [
+            "hook_response SessionStart:startup success",
+            "hook_response SessionStart:startup success",
+            "hook_response SessionStart:startup success",
+            "hook_started SessionStart:startup",
+            "hook_started SessionStart:startup",
+            "hook_started SessionStart:startup"
+          ],
+          [
+            "hook_response SessionStart:resume success",
+            "hook_response SessionStart:resume success",
+            "hook_started SessionStart:resume",
+            "hook_started SessionStart:resume"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-continue",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--continue",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          },
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "resume",
+              "seconds_since_last_response": 1,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid3>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-resume",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup",
+            "SessionStart:resume hook success: SENT_SessionStart_resume"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-resume-fork",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--resume",
+          "{sid}",
+          "--fork-session",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          },
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid3>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid3>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "fork",
+              "seconds_since_last_response": 1,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid3>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid3>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid4>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-fork",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup",
+            "SessionStart:fork hook success: SENT_SessionStart_fork"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-continue-fork",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--continue",
+          "--fork-session",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          },
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid3>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid3>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "fork",
+              "seconds_since_last_response": 1,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid3>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid3>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid4>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-fork",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup",
+            "SessionStart:fork hook success: SENT_SessionStart_fork"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-session-id",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--session-id",
+          "<uuid1>",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-api-error",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start say"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-startup silent"
+              }
+            ],
+            "matcher": "startup"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-compact silent"
+              }
+            ],
+            "matcher": "compact"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-fork silent"
+              }
+            ],
+            "matcher": "fork"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" start-alternation silent"
+              }
+            ],
+            "matcher": "startup|clear"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-clear silent"
+              }
+            ],
+            "matcher": "clear"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-resume silent"
+              }
+            ],
+            "matcher": "resume"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-logout silent"
+              }
+            ],
+            "matcher": "logout"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-prompt_input_exit silent"
+              }
+            ],
+            "matcher": "prompt_input_exit"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-other silent"
+              }
+            ],
+            "matcher": "other"
+          },
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end-nomatch silent"
+              }
+            ],
+            "matcher": "nomatch"
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" precompact silent"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" postcompact silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "Say hello.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "status": 400,
+          "body": {
+            "type": "error",
+            "error": {
+              "type": "invalid_request_error",
+              "message": "BAD_REQUEST"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "start",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [
+          "SessionEnd:end-other",
+          "SessionStart:start-alternation",
+          "SessionStart:start-startup"
+        ],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_startup"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-end-exit2",
+      "hooks": {
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end out-exit2"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "Say hello.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "Hello."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          []
+        ],
+        "stderr": [
+          "SessionEnd hook [\"{python}\" -I \"<run>/hook.py\" \"<run>\" end out-exit2] failed: ERR_SessionEnd_end\r\n\n"
+        ],
+        "streamHookEvents": [
+          []
+        ]
+      }
+    },
+    {
+      "name": "print-end-exit1",
+      "hooks": {
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end exit1"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "Say hello.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "Hello."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          []
+        ],
+        "stderr": [
+          "SessionEnd hook [\"{python}\" -I \"<run>/hook.py\" \"<run>\" end exit1] failed: ERR_SessionEnd_end\r\n\n"
+        ]
+      }
+    },
+    {
+      "name": "print-end-say",
+      "hooks": {
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end say"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "Say hello.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "Hello."
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "end",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "prompt_id": "<uuid2>",
+              "hook_event_name": "SessionEnd",
+              "reason": "other"
+            }
+          }
+        ],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          []
+        ]
+      }
+    },
+    {
+      "name": "print-end-disabled",
+      "hooks": {
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" end silent"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "Say hello.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "Hello."
+        }
+      ],
+      "userSettingsExtra": {
+        "disableAllHooks": true
+      },
+      "expected": {
+        "exitStatus": [
+          0
+        ],
+        "hookRuns": [],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          []
+        ]
+      }
+    },
+    {
+      "name": "print-resume-same-output",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" fixed say"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--resume",
+          "{sid}",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "fixed",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "fixed",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "resume",
+              "seconds_since_last_response": 1,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          }
+        ],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_FIXED"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_FIXED"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-resume-same-context",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" fixed context-always"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--resume",
+          "{sid}",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "fixed",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "fixed",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "resume",
+              "seconds_since_last_response": 1,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          }
+        ],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart hook additional context: CONTEXT_SessionStart"
+          ],
+          [
+            "SessionStart hook additional context: CONTEXT_SessionStart"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "print-continue-same-output",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -I \"{home}/hook.py\" \"{home}\" fixed say"
+              }
+            ]
+          }
+        ]
+      },
+      "argv": [
+        [
+          "-p",
+          "First.",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        [
+          "-p",
+          "Second.",
+          "--continue",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--include-hook-events",
+          "--model",
+          "claude-opus-5-5"
+        ]
+      ],
+      "replies": [
+        {
+          "text": "ONE"
+        },
+        {
+          "text": "TWO"
+        }
+      ],
+      "expected": {
+        "exitStatus": [
+          0,
+          0
+        ],
+        "hookRuns": [
+          {
+            "group": "fixed",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            }
+          },
+          {
+            "group": "fixed",
+            "stdin": {
+              "session_id": "<uuid1>",
+              "transcript_path": "<run>\\profile\\projects\\<projectKey>\\<uuid1>.jsonl",
+              "cwd": "<run>\\ws",
+              "hook_event_name": "SessionStart",
+              "source": "resume",
+              "seconds_since_last_response": 2,
+              "context_tokens": 17,
+              "prompt_cache_likely_expired": false,
+              "estimated_cache_write_usd": 0.0001
+            }
+          }
+        ],
+        "otherGroupsThatRan": [],
+        "hookLinesPerRequest": [
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_FIXED"
+          ],
+          [
+            "SessionStart:startup hook success: SENT_SessionStart_FIXED"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "time-none",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "silent"
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 0.0,
+          "finished": [],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 0.3,
+          "finished": [],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 0.1,
+          "finished": [],
+          "hookCancelledLines": 0
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-default",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 1.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 2.2,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 1.7,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0,
+      "stderr": "SessionEnd hook [\"{python}\" -I \"<run>/hook.py\" \"<run>\" slow sleep5] failed: Hook cancelled\n"
+    },
+    {
+      "name": "time-timeout3",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5",
+          "timeout": 3
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 3.7,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 4.5,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 3.4,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-timeout10",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5",
+          "timeout": 10
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 5.3,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 5.4,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 5.2,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env500",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "500"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 1.2,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 1.7,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 0.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env3000",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "3000"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 3.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 3.6,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 3.4,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env8000",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "8000"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 5.1,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 5.4,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 5.1,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env3000-timeout10",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5",
+          "timeout": 10
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "3000"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 3.4,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 4.0,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 3.5,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env8000-timeout3",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5",
+          "timeout": 3
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "8000"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 5.4,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 4.3,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 3.4,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-other-hook-timeout10",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        },
+        {
+          "group": "fast",
+          "sleeps": "silent",
+          "timeout": 10
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 2.0,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 2.8,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 2.0,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-mixed-timeout3",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        },
+        {
+          "group": "other",
+          "sleeps": "sleep5",
+          "timeout": 3
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 3.6,
+          "finished": [],
+          "hookCancelledLines": 2
+        },
+        {
+          "secondsFromHookStartToExit": 3.5,
+          "finished": [],
+          "hookCancelledLines": 2
+        },
+        {
+          "secondsFromHookStartToExit": 3.5,
+          "finished": [],
+          "hookCancelledLines": 2
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env-zero",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "0"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 2.3,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 2.3,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 1.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env-word",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep5"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "abc"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 2.0,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 1.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 2.0,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-env3000-sleep2",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep2"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS": "3000"
+      },
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 2.2,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 2.1,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 2.1,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-other-hook-timeout10-sleep3",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep3"
+        },
+        {
+          "group": "fast",
+          "sleeps": "silent",
+          "timeout": 10
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 2.1,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 1.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 1.9,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-timeout10-sleep3",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep3",
+          "timeout": 10
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 3.1,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 3.3,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        },
+        {
+          "secondsFromHookStartToExit": 3.1,
+          "finished": [
+            "slow"
+          ],
+          "hookCancelledLines": 0
+        }
+      ],
+      "exitStatus": 0
+    },
+    {
+      "name": "time-cap-timeout90",
+      "sessionEndHooks": [
+        {
+          "group": "slow",
+          "sleeps": "sleep65",
+          "timeout": 90
+        }
+      ],
+      "env": {},
+      "runs": [
+        {
+          "secondsFromHookStartToExit": 60.3,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 60.8,
+          "finished": [],
+          "hookCancelledLines": 1
+        },
+        {
+          "secondsFromHookStartToExit": 61.2,
+          "finished": [],
+          "hookCancelledLines": 1
+        }
+      ],
+      "exitStatus": 0
+    }
+  ]
+}

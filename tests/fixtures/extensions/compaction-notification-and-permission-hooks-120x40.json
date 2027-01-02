@@ -1,0 +1,3209 @@
+{
+  "case": "compaction-notification-and-permission-hooks-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "piped stdio in print mode; conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set for the interactive cases, 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-compact/driver/f10_10_cases.py",
+    "fixtureFile": "stock/cap-s1-compact/driver/f10_10_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace under <run>. The Provider is a scripted mock on 127.0.0.1. No credential is real.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, proxy variables name 127.0.0.1:9.",
+    "The runs are made without a command sandbox, so tools and hooks of the comparator run. Every run used here ended with no process left and no connection to a host but the loopback.",
+    "Hooks are command hooks 'sh ../h.sh <tag>' in the profile's settings.json. The script writes its stdin and then does what the case's 'does' says (stdout, stderr, exit, sleep in seconds). <run>\\ws is the working folder.",
+    "The shell runs use --permission-mode default, except dialog-plan-mode which uses plan. The sdk cases are made by f10_10_sdk.py. mainRequestsBefore counts the main model requests the mock had when the hook started.",
+    "Every stdin begins with session_id, transcript_path, cwd and prompt_id. Their values are shown once, in compact-plain, and left out elsewhere."
+  ],
+  "summary": [
+    "Manual /compact: PreCompact runs before the summary request with {trigger, custom_instructions}, PostCompact after it with {trigger, compact_summary}. A matcher is tested against the trigger: 'manual' fits, 'auto' does not.",
+    "PreCompact stdout of exit 0 is added under 'Additional Instructions:' after the /compact text, several hooks in configuration order with a blank line between. Exit 2 or {\"decision\":\"block\"} stops the compaction ('Compaction blocked by PreCompact hook: [<command>]: <stderr or reason>'), and PostCompact does not run. Exit 1 does not stop it.",
+    "The result of /compact lists each hook as '<event> [<command>] completed successfully[: <stdout>]' or 'failed: <stderr>'.",
+    "Notification in the shell: {message, notification_type}. permission_prompt comes about 6 s after the dialog shows without a key; an earlier answer sends none. idle_prompt comes after a finished Turn without input, within the 75 s waited. The matcher is tested against notification_type.",
+    "CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS=1 does not stop the Notification of the shell's dialog. It stops the one for a permission request that a --permission-prompt-tool client answers.",
+    "PermissionRequest runs when a dialog would show, with the dialog already on screen while the hook runs; whoever answers first wins, the user or a hook. Its stdin has no tool_use_id.",
+    "allow runs the call (row 'Allowed by PermissionRequest hook'); updatedInput replaces the input and deny rules are checked again on it; updatedPermissions are saved at their destination. deny sends 'Permission denied by hook' or the message; interrupt true ends the Turn. Exit 2, exit 1, a top-level decision 'block' and no output decide nothing: the dialog stays, and print refuses the call as it does without a hook.",
+    "Of two PermissionRequest hooks, the first decision to arrive wins, also when it is allow and a later one is deny."
+  ],
+  "coverage": {
+    "recorded": [
+      "PreCompact and PostCompact around manual /compact with matchers, output and exit statuses",
+      "Notification for a permission dialog, a question, a plan approval and an idle prompt",
+      "the notify variable, in the shell and with a permission prompt tool",
+      "PermissionRequest decisions, updatedInput, updatedPermissions to four destinations and setMode, two hooks, timing against the user"
+    ],
+    "notRecorded": [
+      "PreCompact and PostCompact around an automatic compaction (ticket 46)",
+      "PermissionDenied (needs an auto mode)",
+      "Notification types other than permission_prompt and idle_prompt",
+      "HTTP, prompt and mcp_tool hooks for these events",
+      "a PermissionRequest hook that runs past its timeout",
+      "PermissionRequest of a sub-agent"
+    ]
+  },
+  "normalizations": [
+    "<run> is the folder of the run (Windows and /d/ spellings), <run-slug> is the same path as the name of its projects folder.",
+    "<uuid> replaces ids, <time> replaces timestamps, <dummyKey> the API key, done <clock> the time of a completion row.",
+    "Long prose of the vendor is kept as chars, sha256 and its first words. Its number of characters counts the run's own paths before they are replaced."
+  ],
+  "cases": [
+    {
+      "name": "compact-plain",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact"
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "session_id": "<session>",
+            "transcript_path": "<transcript>",
+            "cwd": "<run>\\ws",
+            "prompt_id": "<prompt>",
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.3,
+          "stdin": {
+            "session_id": "<session>",
+            "transcript_path": "<transcript>",
+            "cwd": "<run>\\ws",
+            "prompt_id": "<prompt>",
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6070,
+        "customInstructions": null
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully\nPostCompact [sh ../h.sh post] completed successfully</local-command-stdout>"
+      ],
+      "screenAfterCompact": {
+        "18": "❯ /compact",
+        "19": "  ⎿  Compacted (ctrl+o to see full summary)",
+        "20": "     PreCompact [sh ../h.sh pre] completed successfully",
+        "21": "     PostCompact [sh ../h.sh post] completed successfully",
+        "37": "❯",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    {
+      "name": "compact-with-text",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact"
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": "KEEP_THE_NUMBERS"
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.5,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact KEEP_THE_NUMBERS",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6113,
+        "customInstructions": "Additional Instructions:\nKEEP_THE_NUMBERS",
+        "followedBy": "the closing REMINDER paragraph"
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully\nPostCompact [sh ../h.sh post] completed successfully</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "compact-matchers",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre-manual",
+          "event": "PreCompact",
+          "matcher": "manual"
+        },
+        {
+          "hook": "pre-auto",
+          "event": "PreCompact",
+          "matcher": "auto"
+        },
+        {
+          "hook": "post-manual",
+          "event": "PostCompact",
+          "matcher": "manual"
+        },
+        {
+          "hook": "post-auto",
+          "event": "PostCompact",
+          "matcher": "auto"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre-manual",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post-manual",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.3,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6070,
+        "customInstructions": null
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre-manual] completed successfully\nPostCompact [sh ../h.sh post-manual] completed successfully</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "pre-prints",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stdout": "HOOK_INSTRUCTION\n"
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.3,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6113,
+        "customInstructions": "Additional Instructions:\nHOOK_INSTRUCTION",
+        "followedBy": "the closing REMINDER paragraph"
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully: HOOK_INSTRUCTION\nPostCompact [sh ../h.sh post] completed successfully</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "pre-prints-with-text",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stdout": "HOOK_INSTRUCTION\n"
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": "KEEP_THE_NUMBERS"
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.2,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact KEEP_THE_NUMBERS",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6131,
+        "customInstructions": "Additional Instructions:\nKEEP_THE_NUMBERS\n\nHOOK_INSTRUCTION",
+        "followedBy": "the closing REMINDER paragraph"
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully: HOOK_INSTRUCTION\nPostCompact [sh ../h.sh post] completed successfully</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "pre-two-print",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stdout": "HOOK_FIRST\n",
+            "sleep": 1
+          }
+        },
+        {
+          "hook": "pre2",
+          "event": "PreCompact",
+          "does": {
+            "stdout": "HOOK_SECOND\n"
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre2",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 1.3,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6120,
+        "customInstructions": "Additional Instructions:\nHOOK_FIRST\n\nHOOK_SECOND",
+        "followedBy": "the closing REMINDER paragraph"
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully: HOOK_FIRST\nPreCompact [sh ../h.sh pre2] completed successfully: HOOK_SECOND\nPostCompact [sh ../h.sh post] completed successfully</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "pre-prints-json",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stdout": "{\"systemMessage\": \"SYS_NOTE\", \"hookSpecificOutput\": {\"hookEventName\": \"PreCompact\", \"additionalContext\": \"EXTRA_CTX\"}}"
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.4,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6070,
+        "customInstructions": null
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        {
+          "chars": 2224,
+          "starts": "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] failed: Hook JSON output validation failed — hookSpecificOutput.hookEventName: expected one of \"PreToolUse\" | \""
+        }
+      ]
+    },
+    {
+      "name": "pre-exit-2",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stderr": "PRE_BLOCK_STDERR\n",
+            "stdout": "PRE_BLOCK_STDOUT\n",
+            "exit": 2
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": null,
+      "compactions": 0,
+      "commandOutputRecords": [],
+      "screenAfterCompact": {
+        "18": "❯ /compact",
+        "19": "  ⎿  Compaction blocked by PreCompact hook: [sh ../h.sh pre]: PRE_BLOCK_STDERR",
+        "35": "                                                                                 compaction blocked by PreCompact hook",
+        "37": "❯",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    {
+      "name": "pre-block-json",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stdout": "{\"decision\": \"block\", \"reason\": \"PRE_BLOCK_REASON\"}"
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": null,
+      "compactions": 0,
+      "commandOutputRecords": [],
+      "screenAfterCompact": {
+        "18": "❯ /compact",
+        "19": "  ⎿  Compaction blocked by PreCompact hook: [sh ../h.sh pre]: PRE_BLOCK_REASON",
+        "35": "                                                                                 compaction blocked by PreCompact hook",
+        "37": "❯",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    {
+      "name": "pre-exit-1",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact",
+          "does": {
+            "stderr": "PRE_ERR_STDERR\n",
+            "stdout": "PRE_ERR_STDOUT\n",
+            "exit": 1
+          }
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.4,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6070,
+        "customInstructions": null
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] failed: PRE_ERR_STDERR\nPostCompact [sh ../h.sh post] completed successfully</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "post-prints",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact"
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact",
+          "does": {
+            "stdout": "POST_STDOUT\n"
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.3,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6070,
+        "customInstructions": null
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully\nPostCompact [sh ../h.sh post] completed successfully: POST_STDOUT</local-command-stdout>"
+      ]
+    },
+    {
+      "name": "post-exit-2",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "pre",
+          "event": "PreCompact"
+        },
+        {
+          "hook": "post",
+          "event": "PostCompact",
+          "does": {
+            "stderr": "POST_STDERR\n",
+            "exit": 2
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "pre",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          }
+        },
+        {
+          "hook": "post",
+          "mainRequestsBefore": 3,
+          "secondsAfterFirstHook": 0.2,
+          "stdin": {
+            "hook_event_name": "PostCompact",
+            "trigger": "manual",
+            "compact_summary": "<summary>SUMMARY_ONE</summary>"
+          }
+        }
+      ],
+      "typed": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact",
+        "After prompt."
+      ],
+      "summaryRequest": {
+        "chars": 6070,
+        "customInstructions": null
+      },
+      "compactions": 1,
+      "commandOutputRecords": [
+        "<local-command-stdout>Compacted (ctrl+o to see full summary)\nPreCompact [sh ../h.sh pre] completed successfully\nPostCompact [sh ../h.sh post] failed: POST_STDERR</local-command-stdout>"
+      ],
+      "screenAfterCompact": {
+        "18": "❯ /compact",
+        "19": "  ⎿  Compacted (ctrl+o to see full summary)",
+        "20": "     PreCompact [sh ../h.sh pre] completed successfully",
+        "21": "     PostCompact [sh ../h.sh post] failed: POST_STDERR",
+        "37": "❯",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    {
+      "name": "perm-no-hook",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to <run>\\ws",
+          "35": "      from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "perm-silent-hook",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash"
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "permission_mode": "default",
+            "effort": {
+              "level": "medium"
+            },
+            "model": "claude-opus-5-5",
+            "context_window": {
+              "context_window_size": 1000000
+            },
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mkdir made-dir",
+              "description": "Make a folder"
+            },
+            "permission_suggestions": [
+              {
+                "type": "addDirectories",
+                "directories": [
+                  "<run>\\ws"
+                ],
+                "destination": "session"
+              },
+              {
+                "type": "setMode",
+                "mode": "acceptEdits",
+                "destination": "session"
+              }
+            ]
+          }
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 6.6,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to",
+          "35": "      <run>\\ws from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        },
+        "after-0": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Interrupted · What should Claude do instead?",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-allow",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 1 shell command",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Cooked for 1s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-allow-updated-input",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedInput\": {\"command\": \"mkdir other-dir\", \"description\": \"Make another folder\"}}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "other-dir"
+      ],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 1 shell command",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Cooked for 1s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-input-hits-deny",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedInput\": {\"command\": \"mkdir denied-dir\", \"description\": \"Denied\"}}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Bash(mkdir denied*)"
+          ]
+        }
+      },
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "Permission to use Bash with command mkdir denied-dir has been denied."
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "permissionRulesAfter": {
+        "workspace .claude/settings.local.json": {
+          "deny": [
+            "Bash(mkdir denied*)"
+          ]
+        }
+      },
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Not run · permission denied · rule from project local settings",
+          "11": "     │ Reason: Permission to use Bash with command mkdir denied-dir has been denied.",
+          "13": "● Done.",
+          "15": "✻ Sautéed for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-permissions-session",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedPermissions\": [{\"type\": \"addRules\", \"rules\": [{\"toolName\": \"Bash\", \"ruleContent\": \"mkdir *\"}], \"behavior\": \"allow\", \"destination\": \"session\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "tool_use_id": "toolu_t2",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 3,
+      "foldersAndFilesAfter": [
+        "made-dir",
+        "second-dir"
+      ],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 2 shell commands",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Churned for 1s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-permissions-local",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedPermissions\": [{\"type\": \"addRules\", \"rules\": [{\"toolName\": \"Bash\", \"ruleContent\": \"mkdir *\"}], \"behavior\": \"allow\", \"destination\": \"localSettings\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "tool_use_id": "toolu_t2",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 3,
+      "foldersAndFilesAfter": [
+        "made-dir",
+        "second-dir"
+      ],
+      "permissionRulesAfter": {
+        "workspace .claude/settings.local.json": {
+          "allow": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 2 shell commands",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Cogitated for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-permissions-user",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedPermissions\": [{\"type\": \"addRules\", \"rules\": [{\"toolName\": \"Bash\", \"ruleContent\": \"mkdir *\"}], \"behavior\": \"allow\", \"destination\": \"userSettings\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "tool_use_id": "toolu_t2",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 3,
+      "foldersAndFilesAfter": [
+        "made-dir",
+        "second-dir"
+      ],
+      "permissionRulesAfter": {
+        "profile settings.json": {
+          "allow": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 2 shell commands",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Cogitated for 3s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-permissions-project",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedPermissions\": [{\"type\": \"addRules\", \"rules\": [{\"toolName\": \"Bash\", \"ruleContent\": \"mkdir *\"}], \"behavior\": \"allow\", \"destination\": \"projectSettings\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "tool_use_id": "toolu_t2",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 3,
+      "foldersAndFilesAfter": [
+        "made-dir",
+        "second-dir"
+      ],
+      "permissionRulesAfter": {
+        "workspace .claude/settings.json": {
+          "allow": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 2 shell commands",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Cogitated for 4s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-permissions-mode",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Write",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedPermissions\": [{\"type\": \"setMode\", \"mode\": \"acceptEdits\", \"destination\": \"session\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "permission_mode": "default",
+            "effort": {
+              "level": "medium"
+            },
+            "model": "claude-opus-5-5",
+            "context_window": {
+              "context_window_size": 1000000
+            },
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Write",
+            "tool_input": {
+              "file_path": "<run>\\ws\\made.txt",
+              "content": "one\n"
+            },
+            "permission_suggestions": [
+              {
+                "type": "setMode",
+                "mode": "acceptEdits",
+                "destination": "session"
+              }
+            ]
+          }
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_w1",
+          "is_error": false,
+          "content": {
+            "chars": 200,
+            "sha256": "8ea81a93501b692b182d6e92a09ecdc934dd7430f73b9c2be314f6d67dbfe371",
+            "starts": "File created successfully at: <run>\\ws\\made.txt (file state is",
+            "phrases": []
+          }
+        },
+        {
+          "tool_use_id": "toolu_w2",
+          "is_error": false,
+          "content": {
+            "chars": 201,
+            "sha256": "6e71453317870c36ce15c95e40b9636c928d62fb0f3600c4dd2f9577d78bff16",
+            "starts": "File created successfully at: <run>\\ws\\made2.txt (file state is",
+            "phrases": []
+          }
+        }
+      ],
+      "modelRequests": 3,
+      "foldersAndFilesAfter": [
+        "made.txt",
+        "made2.txt"
+      ],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "● Write(made.txt)",
+          "9": "  ⎿  Wrote 1 line to made.txt",
+          "10": "      1 one",
+          "11": "  ⎿  Allowed by PermissionRequest hook",
+          "13": "● Write(made2.txt)",
+          "14": "  ⎿  Wrote 1 line to made2.txt",
+          "15": "      1 two",
+          "17": "● Done.",
+          "19": "✻ Crunched for 1s · done <clock>",
+          "37": "❯",
+          "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+        }
+      }
+    },
+    {
+      "name": "perm-updated-permissions-with-deny-rule",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\", \"updatedPermissions\": [{\"type\": \"addRules\", \"rules\": [{\"toolName\": \"Bash\", \"ruleContent\": \"mkdir *\"}], \"behavior\": \"allow\", \"destination\": \"localSettings\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "hookRuns": [],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "Permission to use Bash with command mkdir made-dir has been denied."
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "permissionRulesAfter": {
+        "workspace .claude/settings.local.json": {
+          "deny": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Not run · permission denied · rule from project local settings",
+          "11": "     │ Reason: Permission to use Bash with command mkdir made-dir has been denied.",
+          "13": "● Done.",
+          "15": "✻ Churned for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-deny-with-updated-permissions",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"updatedPermissions\": [{\"type\": \"addRules\", \"rules\": [{\"toolName\": \"Bash\", \"ruleContent\": \"mkdir *\"}], \"behavior\": \"allow\", \"destination\": \"localSettings\"}]}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "Permission denied by hook"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Not run · permission denied",
+          "11": "     │ Reason: Permission denied by hook",
+          "12": "  ⎿  Denied by PermissionRequest hook",
+          "14": "● Done.",
+          "16": "✻ Brewed for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-ask-rule",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "localSettings": {
+        "permissions": {
+          "ask": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "permission_mode": "default",
+            "effort": {
+              "level": "medium"
+            },
+            "model": "claude-opus-5-5",
+            "context_window": {
+              "context_window_size": 1000000
+            },
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mkdir made-dir",
+              "description": "Make a folder"
+            }
+          }
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "permissionRulesAfter": {
+        "workspace .claude/settings.local.json": {
+          "ask": [
+            "Bash(mkdir *)"
+          ]
+        }
+      },
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Ran 1 shell command",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Baked for 1s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-deny",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "Permission denied by hook"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Not run · permission denied",
+          "11": "     │ Reason: Permission denied by hook",
+          "12": "  ⎿  Denied by PermissionRequest hook",
+          "14": "● Done.",
+          "16": "✻ Worked for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-deny-message",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"HOOK_DENY_MESSAGE\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "HOOK_DENY_MESSAGE"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Not run · permission denied",
+          "11": "     │ Reason: HOOK_DENY_MESSAGE",
+          "12": "  ⎿  Denied by PermissionRequest hook",
+          "14": "● Done.",
+          "16": "✻ Worked for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-deny-interrupt",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"HOOK_DENY_MESSAGE\", \"interrupt\": true}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Interrupted · What should Claude do instead?",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-deny-interrupt-only",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"interrupt\": true}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Did not run 1 call",
+          "9": "  ⎿  $ mkdir made-dir",
+          "10": "  ⎿  Interrupted · What should Claude do instead?",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-exit-2",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stderr": "PERM_STDERR\n",
+            "exit": 2
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 6.4,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "● Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to <run>\\ws",
+          "35": "      from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "perm-exit-1",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stderr": "PERM_STDERR\n",
+            "stdout": "PERM_STDOUT\n",
+            "exit": 1
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 6.4,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to <run>\\ws",
+          "35": "      from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "perm-top-level-block",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"decision\": \"block\", \"reason\": \"TOP_REASON\"}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 6.4,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "● Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to",
+          "35": "      <run>\\ws from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "perm-other-matcher",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Write",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to",
+          "35": "      <run>\\ws from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "perm-slow-allow",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}",
+            "sleep": 12
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to <run>\\ws",
+          "35": "      from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        },
+        "after-0": {
+          "6": "❯ Run it.",
+          "8": "● Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": "   1. Yes",
+          "34": " ❯ 2. Yes, and always allow access to <run>\\ws",
+          "35": "      from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " esc to cancel"
+        },
+        "late": {
+          "6": "❯ Run it.",
+          "8": "  Ran 1 shell command",
+          "9": "  ⎿  Allowed by PermissionRequest hook",
+          "11": "● Done.",
+          "13": "✻ Churned for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "perm-slow-then-user",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}",
+            "sleep": 12
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to",
+          "35": "      <run>\\ws from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        },
+        "after-0": {
+          "6": "❯ Run it.",
+          "8": "  Ran 1 shell command",
+          "10": "● Done.",
+          "12": "✻ Churned for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "late": {
+          "6": "❯ Run it.",
+          "8": "  Ran 1 shell command",
+          "10": "● Done.",
+          "12": "✻ Churned for 0s · done <clock>",
+          "37": "❯",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        }
+      }
+    },
+    {
+      "name": "perm-two-hooks",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "a",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        },
+        {
+          "hook": "b",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"B_DENIES\"}}}"
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "a",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "b",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "allRuns": [
+        {
+          "hooksStartedInOrder": [
+            "a",
+            "b"
+          ],
+          "callRan": true
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": false
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": false
+        },
+        {
+          "hooksStartedInOrder": [
+            "a",
+            "b"
+          ],
+          "callRan": true
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": false
+        },
+        {
+          "hooksStartedInOrder": [
+            "a",
+            "b"
+          ],
+          "callRan": true
+        }
+      ]
+    },
+    {
+      "name": "notify-permission",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "● Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to",
+          "35": "      <run>\\ws from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "notify-permission-disabled",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS": "1"
+      },
+      "hookRuns": [
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to",
+          "35": "      <run>\\ws from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "notify-matchers",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "n-permission",
+          "event": "Notification",
+          "matcher": "permission_prompt"
+        },
+        {
+          "hook": "n-idle",
+          "event": "Notification",
+          "matcher": "idle_prompt"
+        },
+        {
+          "hook": "n-all",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "n-all",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        },
+        {
+          "hook": "n-permission",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "25": " Bash command",
+          "26": " Make a folder",
+          "29": " mkdir made-dir",
+          "32": " Do you want to proceed?",
+          "33": " ❯ 1. Yes",
+          "34": "   2. Yes, and always allow access to <run>\\ws",
+          "35": "      from this project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "notify-permission-quick-answer",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "  Making a folder",
+          "9": "  ⎿  $ mkdir made-dir",
+          "24": " Bash command",
+          "25": " Make a folder",
+          "28": " mkdir made-dir",
+          "31": " Do you want to proceed?",
+          "32": " ❯ 1. Yes",
+          "33": "   2. Yes, and always allow access to",
+          "34": "      <run>\\ws from this",
+          "35": "      project",
+          "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "37": "   4. No",
+          "39": " tab to amend · esc to cancel"
+        }
+      }
+    },
+    {
+      "name": "notify-idle",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "n-permission",
+          "event": "Notification",
+          "matcher": "permission_prompt"
+        },
+        {
+          "hook": "n-idle",
+          "event": "Notification",
+          "matcher": "idle_prompt"
+        },
+        {
+          "hook": "n-all",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "n-all",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude is waiting for your input",
+            "notification_type": "idle_prompt"
+          }
+        },
+        {
+          "hook": "n-idle",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude is waiting for your input",
+            "notification_type": "idle_prompt"
+          }
+        }
+      ],
+      "typed": [
+        "One.",
+        "nothing for 75 s"
+      ]
+    },
+    {
+      "name": "notify-idle-disabled-variable",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS": "1"
+      },
+      "hookRuns": [
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude is waiting for your input",
+            "notification_type": "idle_prompt"
+          }
+        }
+      ],
+      "typed": [
+        "One.",
+        "nothing for 75 s"
+      ]
+    },
+    {
+      "name": "two-allow-fast-deny-slow",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "a",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        },
+        {
+          "hook": "b",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"B_DENIES\"}}}",
+            "sleep": 3
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "a",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "b",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "screens": {
+        "after-0": "as dialog"
+      }
+    },
+    {
+      "name": "two-allow-slow-deny-fast",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "a",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}",
+            "sleep": 3
+          }
+        },
+        {
+          "hook": "b",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"B_DENIES\"}}}"
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "a",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "b",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.1,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "B_DENIES"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "after-0": "as dialog"
+      }
+    },
+    {
+      "name": "two-deny-first-allow-second",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "a",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"A_DENIES\"}}}"
+          }
+        },
+        {
+          "hook": "b",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "b",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "a",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "allRuns": [
+        {
+          "hooksStartedInOrder": [
+            "a",
+            "b"
+          ],
+          "callRan": false
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": true
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": true
+        },
+        {
+          "hooksStartedInOrder": [
+            "a",
+            "b"
+          ],
+          "callRan": false
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": true
+        },
+        {
+          "hooksStartedInOrder": [
+            "b",
+            "a"
+          ],
+          "callRan": true
+        }
+      ]
+    },
+    {
+      "name": "two-silent-first-deny-second",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "a",
+          "event": "PermissionRequest",
+          "matcher": "Bash"
+        },
+        {
+          "hook": "b",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"B_DENIES\"}}}"
+          }
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "a",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        },
+        {
+          "hook": "b",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "B_DENIES"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "after-0": "as dialog"
+      }
+    },
+    {
+      "name": "dialog-question",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest"
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "permission_mode": "default",
+            "effort": {
+              "level": "medium"
+            },
+            "model": "claude-opus-5-5",
+            "context_window": {
+              "context_window_size": 1000000
+            },
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {
+              "questions": [
+                {
+                  "question": "Which one?",
+                  "header": "Pick",
+                  "options": [
+                    {
+                      "label": "First",
+                      "description": "one"
+                    },
+                    {
+                      "label": "Second",
+                      "description": "two"
+                    }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 6.4,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "30": "  Ask · Pick",
+          "32": "  Which one?",
+          "33": "  ❯ 1. First",
+          "34": "       one",
+          "35": "    2. Second",
+          "36": "       two",
+          "37": "    3. Type something else",
+          "39": "  ↑/↓ to navigate · enter to select · esc to cancel"
+        },
+        "after-0": {
+          "6": "❯ Run it.",
+          "8": "● Declined to answer Claude's questions:",
+          "9": "  ⎿  · Which one? (First / Second)",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "dialog-plan-mode",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest"
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "permission_mode": "plan",
+            "effort": {
+              "level": "medium"
+            },
+            "model": "claude-opus-5-5",
+            "context_window": {
+              "context_window_size": 1000000
+            },
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "ExitPlanMode",
+            "tool_input": {
+              "plan": "Step one.",
+              "planFilePath": "<run>\\profile\\plans\\run-it-rosy-hare.md"
+            }
+          }
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 2,
+          "secondsAfterFirstHook": 6.1,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude Code needs your approval for the plan",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_w1",
+          "is_error": false,
+          "content": {
+            "chars": 209,
+            "sha256": "f9191f1337ea113b2e7654f928c43d2675bf3c04a86073c73f2a26000159cdae",
+            "starts": "File created successfully at: <run>\\profile\\plans\\run-it-rosy-hare.md (file state is",
+            "phrases": []
+          }
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "7": "   Step one.",
+          "32": "   Would you like to proceed?",
+          "34": "   ❯ 1. Yes, and use auto mode",
+          "35": "     2. Yes, manually approve edits",
+          "36": "     3. Tell Claude what to change",
+          "37": "        shift+tab to approve with this feedback",
+          "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\run-it-rosy-hare.md · esc to cancel"
+        },
+        "after-0": {
+          "6": "❯ Run it.",
+          "8": "● Updated plan",
+          "9": "  ⎿  /plan to preview",
+          "10": "  ⎿  Rejected Claude's plan:",
+          "11": "     ╭─────────────────────╮",
+          "12": "     │ Step one.           │",
+          "13": "     ╰─────────────────────╯",
+          "37": "❯",
+          "39": "  ⏸ plan mode on (shift+tab to cycle)"
+        }
+      }
+    },
+    {
+      "name": "dialog-write",
+      "kind": "shell",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest"
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "permission_mode": "default",
+            "effort": {
+              "level": "medium"
+            },
+            "model": "claude-opus-5-5",
+            "context_window": {
+              "context_window_size": 1000000
+            },
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Write",
+            "tool_input": {
+              "file_path": "<run>\\ws\\made.txt",
+              "content": "one"
+            },
+            "permission_suggestions": [
+              {
+                "type": "setMode",
+                "mode": "acceptEdits",
+                "destination": "session"
+              }
+            ]
+          }
+        },
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 6.4,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "screens": {
+        "dialog": {
+          "6": "❯ Run it.",
+          "8": "● Write(made.txt)",
+          "27": " Create file",
+          "28": " made.txt",
+          "31": "  1 one",
+          "34": " Do you want to create made.txt?",
+          "35": " ❯ 1. Yes",
+          "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+          "37": "   3. No",
+          "39": " tab to amend · esc to cancel"
+        },
+        "after-0": {
+          "6": "❯ Run it.",
+          "8": "● Write(made.txt)",
+          "9": "  ⎿  Rejected write to made.txt",
+          "10": "      1 one",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      }
+    },
+    {
+      "name": "print-perm-allow",
+      "kind": "print",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"allow\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [
+        "made-dir"
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "terminal_reason": "completed",
+        "permission_denials": []
+      },
+      "exit": 0
+    },
+    {
+      "name": "print-perm-silent",
+      "kind": "print",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash"
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": {
+            "chars": 353,
+            "sha256": "54fa9a5aa56dab491be8da555bce63713e18c9aa91293486a9818d467edb5d75",
+            "starts": "mkdir in '<run>\\ws\\made-dir' needs approval. The path is",
+            "phrases": [
+              "needs approval",
+              "mkdir in"
+            ]
+          }
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "terminal_reason": "completed",
+        "permission_denials": [
+          {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mkdir made-dir",
+              "description": "Make a folder"
+            }
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "name": "print-perm-deny-message",
+      "kind": "print",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"HOOK_DENY_MESSAGE\"}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": "HOOK_DENY_MESSAGE"
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "terminal_reason": "completed",
+        "permission_denials": [
+          {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mkdir made-dir",
+              "description": "Make a folder"
+            }
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "name": "print-perm-deny-interrupt",
+      "kind": "print",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"HOOK_DENY_MESSAGE\", \"interrupt\": true}}}"
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [],
+      "modelRequests": 1,
+      "foldersAndFilesAfter": [],
+      "result": {
+        "subtype": "error_during_execution",
+        "is_error": true,
+        "result": null,
+        "terminal_reason": "aborted_tools",
+        "permission_denials": [
+          {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mkdir made-dir",
+              "description": "Make a folder"
+            }
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
+      "name": "print-perm-exit-2",
+      "kind": "print",
+      "hooks": [
+        {
+          "hook": "perm",
+          "event": "PermissionRequest",
+          "matcher": "Bash",
+          "does": {
+            "stderr": "PERM_STDERR",
+            "exit": 2
+          }
+        },
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "perm",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": "as the PermissionRequest stdin of case perm-silent-hook"
+        }
+      ],
+      "toolResultsToModel": [
+        {
+          "tool_use_id": "toolu_t1",
+          "is_error": true,
+          "content": {
+            "chars": 353,
+            "sha256": "4ef57f2cc4ae2a18dee0a65cd546ad89726f889120a7d7b00a911320abff9bc8",
+            "starts": "mkdir in '<run>\\ws\\made-dir' needs approval. The path is",
+            "phrases": [
+              "needs approval",
+              "mkdir in"
+            ]
+          }
+        }
+      ],
+      "modelRequests": 2,
+      "foldersAndFilesAfter": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "terminal_reason": "completed",
+        "permission_denials": [
+          {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mkdir made-dir",
+              "description": "Make a folder"
+            }
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "name": "sdk-notify",
+      "kind": "print with stream-json input and --permission-prompt-tool stdio",
+      "env": {},
+      "clientAnswers": "allow, 12 s after the can_use_tool request",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [
+        {
+          "hook": "note",
+          "mainRequestsBefore": 1,
+          "secondsAfterFirstHook": 0.0,
+          "stdin": {
+            "hook_event_name": "Notification",
+            "message": "Claude needs your permission to use Bash",
+            "notification_type": "permission_prompt"
+          }
+        }
+      ],
+      "secondsFromTheRequestToTheHook": [
+        6.2
+      ],
+      "exit": 0
+    },
+    {
+      "name": "sdk-notify-disabled",
+      "kind": "print with stream-json input and --permission-prompt-tool stdio",
+      "env": {
+        "CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS": "1"
+      },
+      "clientAnswers": "allow, 12 s after the can_use_tool request",
+      "hooks": [
+        {
+          "hook": "note",
+          "event": "Notification"
+        }
+      ],
+      "hookRuns": [],
+      "secondsFromTheRequestToTheHook": [],
+      "exit": 0
+    }
+  ]
+}

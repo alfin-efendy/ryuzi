@@ -1,0 +1,3627 @@
+{
+  "case": "plugin-update-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr are pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-plugins/driver/f10_36_cases.py",
+    "fixtureFile": "stock/cap-s1-plugins/driver/f10_36_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline through the probe harness. HOME and USERPROFILE are <run>, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, APPDATA, LOCALAPPDATA and TEMP are under <run>. Each case has a fresh run folder; its launches share it and start in <run>\\ws, which is trusted.",
+    "DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1. Both proxy variables point at 127.0.0.1:9, where nothing listens, and NO_PROXY names the loopback. The model is a scripted mock on a loopback port.",
+    "Every launch of every case used here ended with no process left and no connection to a host other than the loopback.",
+    "The launches of a case run in order in the same folder and start with plugin marketplace add. Cases of f10_36b_cases.py and f10_36c_cases.py share the driver of f10_36_cases.py."
+  ],
+  "summary": [
+    "A newer version in the marketplace is copied to cache\\<marketplace>\\<plugin>\\<version>, the record takes the new installPath and version, and the old folder gets .orphaned_at when no record names it any more (dir-newer, dir-all-scopes).",
+    "Any other version is taken, also an older one. A version that already has a cache folder reuses that folder without copying (dir-older, git-refreshed-two).",
+    "A plugin of a directory marketplace is read from its folder: when the version is the same, the command says so and changes nothing (dir-current, dir-edited-same-version).",
+    "plugin update does not fetch a git marketplace. It sees a new commit only after plugin marketplace update (git-newer, git-refreshed).",
+    "A plugin without a version has the version unknown in a directory marketplace and is refreshed at every update; in a git marketplace its version is the commit's first 12 digits (dir-no-version, git-no-version, git-refreshed-no-version).",
+    "Without --scope the most local install is updated, one scope for each run: local, then project, then user (dir-all-scopes).",
+    "A changed command of a command entry is shown and not run without -y, --yes or the sha256 of --accept-command; --json then adds shownCommand (command-changed, command-accept*). An unchanged command runs again without a question (command-same).",
+    "Refusals are on stderr with exit 1 after the 'Checking for updates' line; --json adds one line with failureCode (not-installed, entry-gone, folder-gone)."
+  ],
+  "coverage": {
+    "recorded": "F10 f10-extensions-and-hooks R61: plugin update with --scope and without, --yes, --accept-command and --json, for a directory marketplace, a git marketplace and an entry installed by running a command.",
+    "notRecorded": [
+      "The question at a terminal about a changed command.",
+      "A headersHelper archive entry: it needs an https archive.",
+      "A command entry with mode link where links are supported.",
+      "The managed scope with an install, an organization's rules, --cowork, and automatic updates.",
+      "A real git host, ssh and https transport."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder, in every spelling. <run>\\ws is the working folder and <run>\\profile the profile.",
+    "<port> is a loopback port that the run picked; port 9 has no listener. <hex16> is random for each run.",
+    "<isoTime> is a time the run wrote.",
+    "<commit1>, <commit2> are commit ids of the run's repository and <commit1Start> their first 12 digits.",
+    "changed.installedPlugins holds the records of the ids that the launch changed. cacheAdded and cacheRemoved are paths under the profile; the empty .in_use folders are left out. cacheAfter maps each cache folder to its command's text after the case. A record keeps its scope, projectPath, installPath, version and gitCommitSha. The built-in plugins are cut from the output of plugin list."
+  ],
+  "seeds": {
+    "directoryMarketplace": "dir-* and the refusals: ws\\market is the directory marketplace probe-market with the plugins a and b at 1.0.0 and nover without a version, each from ./plugins/<name> with commands/hello.md holding 'Say hello from <name>.'.",
+    "commandEntry": "command-*: ws\\market lists a with the source {\"source\": \"command\", \"command\": \"echo %CD%\\\\made\"}. The command runs in <run>, where made and made2 hold the plugin a at 1.0.0 and 2.0.0. The install of these cases has --yes.",
+    "gitMarketplace": "git-*: the same files as the directory marketplace in the repository <run>\\remotes\\tools.git, added as https://example.invalid/tools.git, which a url.insteadOf rule of <run>\\.gitconfig sends to that repository. git is on PATH and only the file protocol is allowed."
+  },
+  "cases": [
+    {
+      "name": "dir-newer",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0 and its command's text changed."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.1.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "list"
+          ],
+          "exitCode": 0,
+          "stdout": "Installed plugins:\n\n  > a@probe-market\n    Version: 1.1.0\n    Read from: <run>\\ws\\market\\plugins\\a\n    Scope: user\n    Status: √ enabled\n\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "dir-newer-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"a\\\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\",\"updateOutcome\":\"updated\",\"oldVersion\":\"1.0.0\",\"newVersion\":\"1.1.0\"}\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0 and its command's text changed."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (1.1.0).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"1.1.0\",\"newVersion\":\"1.1.0\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "dir-current",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (1.0.0).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"1.0.0\",\"newVersion\":\"1.0.0\"}\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--accept-command",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "dir-edited-same-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": "",
+          "before": "a's command text changed; the version stayed 1.0.0."
+        }
+      ]
+    },
+    {
+      "name": "dir-older",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 0.9.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\0.9.0",
+                  "version": "0.9.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/0.9.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/0.9.0/commands/hello.md",
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at"
+          ],
+          "before": "a's version became 0.9.0 and its command's text changed."
+        }
+      ],
+      "cacheAfter": {
+        "probe-market/a/0.9.0": "Say hello again.\n",
+        "probe-market/a/1.0.0": "Say hello from a.\n"
+      }
+    },
+    {
+      "name": "dir-no-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "nover@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"nover@probe-market\"...√ Successfully installed plugin: nover@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "nover@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\nover\\unknown",
+                  "version": "unknown"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/nover/unknown/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/nover/unknown/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\n√ Plugin \"nover\" refreshed from source for scope user. Restart to apply changes.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\n√ Plugin \"nover\" refreshed from source for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "before": "nover's command text changed."
+        }
+      ]
+    },
+    {
+      "name": "dir-entry-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "nover@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"nover@probe-market\"...√ Successfully installed plugin: nover@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "nover@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\nover\\unknown",
+                  "version": "unknown"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/nover/unknown/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/nover/unknown/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\n√ Plugin \"nover\" updated from unknown to 3.0.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "nover@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\nover\\3.0.0",
+                  "version": "3.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/nover/3.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/nover/3.0.0/commands/hello.md",
+            "profile/plugins/cache/probe-market/nover/unknown/.orphaned_at"
+          ],
+          "before": "nover's marketplace entry got \"version\": \"3.0.0\"."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\nnover is read from its folder, <run>\\ws\\market\\plugins\\nover: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ nover is already at the latest version (3.0.0).\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "dir-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "project",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "projectPath": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope project (<run>\\ws). Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at project scope…\n√ Plugin \"a\" updated from 1.1.0 to 1.2.0 for scope project (<run>\\ws). Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.2.0",
+                  "version": "1.2.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.1.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.2.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.2.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.2.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at user scope…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" is not installed at scope user\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at local scope…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" is not installed at scope local (<run>\\ws)\n"
+        }
+      ]
+    },
+    {
+      "name": "dir-local",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "local",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "projectPath": "<run>\\ws"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope local (<run>\\ws). Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "local",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0."
+        }
+      ]
+    },
+    {
+      "name": "dir-all-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                },
+                {
+                  "scope": "project",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "projectPath": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                },
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                },
+                {
+                  "scope": "local",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "projectPath": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope local (<run>\\ws). Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                },
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                },
+                {
+                  "scope": "local",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.1.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at user scope…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                },
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                },
+                {
+                  "scope": "local",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at project scope…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope project (<run>\\ws). Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                },
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                },
+                {
+                  "scope": "local",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "not-installed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" is not installed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"message\":\"Plugin \\\"a\\\" is not installed\",\"failureCode\":\"not_installed\"}\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" is not installed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nope@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"nope@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"nope@probe-market\": Plugin \"nope\" not found\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@nomarket"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@nomarket\"…\n",
+          "stderr": "× Failed to update plugin \"a@nomarket\": Plugin \"a\" not found\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a\"…\n",
+          "stderr": "× Failed to update plugin \"a\": Plugin \"a\" is not installed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nope"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"nope\"…\n",
+          "stderr": "× Failed to update plugin \"nope\": Plugin \"nope\" is not installed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "b@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"b@probe-market\"...√ Successfully installed plugin: b@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "b@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\b\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/b/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/b/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" is not installed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a\" at project scope…\n",
+          "stderr": "× Failed to update plugin \"a\": Plugin \"a\" is not installed\n"
+        }
+      ]
+    },
+    {
+      "name": "bare-name",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "A@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"A@probe-market\"…\nA is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ A is already at the latest version (1.1.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (1.1.0).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"1.1.0\",\"newVersion\":\"1.1.0\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "words",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "bogus"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Unknown scope \"bogus\". Use one of: user, project, local, managed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "managed"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at managed scope…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" is not installed at scope managed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "bogus",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Unknown scope \"bogus\". Use one of: user, project, local, managed\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            ""
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "error: missing required argument 'plugin'\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "error: missing required argument 'plugin'\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "b@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\na is read from its folder, <run>\\ws\\market\\plugins\\a: nothing to update. Edits there take effect at the next session start or /reload-plugins.\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--all"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "error: unknown option '--all'\n"
+        }
+      ]
+    },
+    {
+      "name": "entry-gone",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" not found\n",
+          "before": "the marketplace's plugins list was emptied."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"message\":\"Plugin \\\"a\\\" not found\",\"failureCode\":\"not_found\"}\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" not found\n"
+        }
+      ]
+    },
+    {
+      "name": "folder-gone",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin source not found at <run>\\ws\\market\\plugins\\a\n",
+          "before": "the folder plugins/a was removed."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"message\":\"Plugin source not found at <run>\\\\ws\\\\market\\\\plugins\\\\a\",\"failureCode\":\"source_missing\"}\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin source not found at <run>\\ws\\market\\plugins\\a\n"
+        }
+      ]
+    },
+    {
+      "name": "market-gone",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" not found\n",
+          "before": "marketplace.json was removed."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"message\":\"Plugin \\\"a\\\" not found\",\"failureCode\":\"not_found\"}\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" not found\n"
+        }
+      ]
+    },
+    {
+      "name": "market-removed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "remove",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully removed marketplace: probe-market\nAlso uninstalled 1 plugin from this marketplace:\n  a@probe-market\nThe removal also deletes their saved options, secrets and data where it can.\nTo use a plugin again, add the marketplace back and reinstall the plugin.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {},
+            "removedIds": [
+              "a@probe-market"
+            ]
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin \"a\" not found\n"
+        }
+      ]
+    },
+    {
+      "name": "bad-manifest",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to unknown for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\unknown",
+                  "version": "unknown"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/unknown/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/unknown/commands/hello.md"
+          ],
+          "before": "a's plugin.json was set to the text {nope."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"a\\\" refreshed from source for scope user. Restart to apply changes.\",\"updateOutcome\":\"updated\",\"oldVersion\":\"unknown\",\"newVersion\":\"unknown\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "disabled",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ],
+          "before": "a's version became 1.1.0."
+        }
+      ]
+    },
+    {
+      "name": "command-same",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0-7ef2457473d4).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0-7ef2457473d4 to 1.1.0-5e76d451c022 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0-5e76d451c022",
+                  "version": "1.1.0-5e76d451c022",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0-5e76d451c022/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0-5e76d451c022/commands/hello.md"
+          ],
+          "before": "the folder the command prints got a plugin.json with version 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (1.1.0-5e76d451c022).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"1.1.0-5e76d451c022\",\"newVersion\":\"1.1.0-5e76d451c022\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "command-changed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\nNot an interactive terminal, so the command was only displayed, not accepted. Re-run in a terminal to confirm it, or pass -y/--yes to accept the command shown above.\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n",
+          "before": "the entry's command became echo %CD%\\made2."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\nNot an interactive terminal, so the command was only displayed, not accepted. Re-run in a terminal to confirm it, or pass -y/--yes to accept the command shown above.\n{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\",\"failureCode\":\"command_source_refused\",\"shownCommand\":{\"kind\":\"command_source\",\"pluginId\":\"a@probe-market\",\"command\":\"echo %CD%\\\\made2\",\"mode\":\"copy\",\"catalogRevision\":\"sha256:39b2e8f5f993a49c0adf687f61e110f7403332355f0c2908968b3a839b71914d\",\"previousAcceptance\":\"changed\",\"sha256\":\"a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395\"}}\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--accept-command",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n--accept-command does not name the command shown above (it may have changed since it was shown), so it was not run. Show it to the person again before accepting it.\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--accept-command",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n--accept-command does not name the command shown above (it may have changed since it was shown), so it was not run. Show it to the person again before accepting it.\n{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\",\"failureCode\":\"command_source_refused\",\"shownCommand\":{\"kind\":\"command_source\",\"pluginId\":\"a@probe-market\",\"command\":\"echo %CD%\\\\made2\",\"mode\":\"copy\",\"catalogRevision\":\"sha256:39b2e8f5f993a49c0adf687f61e110f7403332355f0c2908968b3a839b71914d\",\"acceptCommandMatched\":false,\"previousAcceptance\":\"changed\",\"sha256\":\"a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395\"}}\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n√ Plugin \"a\" updated from 1.0.0-7ef2457473d4 to 2.0.0-090f09012dee for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\2.0.0-090f09012dee",
+                  "version": "2.0.0-090f09012dee",
+                  "sourceCommand": "echo %CD%\\made2",
+                  "sourceProducerPath": "<run>\\made2",
+                  "previousProducerPaths": [
+                    "<run>\\made"
+                  ]
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/commands/hello.md"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "command-changed-yes-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--yes",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"a\\\" updated from 1.0.0-7ef2457473d4 to 2.0.0-090f09012dee for scope user. Restart to apply changes.\",\"updateOutcome\":\"updated\",\"oldVersion\":\"1.0.0-7ef2457473d4\",\"newVersion\":\"2.0.0-090f09012dee\"}\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\2.0.0-090f09012dee",
+                  "version": "2.0.0-090f09012dee",
+                  "sourceCommand": "echo %CD%\\made2",
+                  "sourceProducerPath": "<run>\\made2",
+                  "previousProducerPaths": [
+                    "<run>\\made"
+                  ]
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/commands/hello.md"
+          ],
+          "before": "the entry's command became echo %CD%\\made2."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (2.0.0-090f09012dee).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"2.0.0-090f09012dee\",\"newVersion\":\"2.0.0-090f09012dee\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "command-changed-short-yes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "-y"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n√ Plugin \"a\" updated from 1.0.0-7ef2457473d4 to 2.0.0-090f09012dee for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\2.0.0-090f09012dee",
+                  "version": "2.0.0-090f09012dee",
+                  "sourceCommand": "echo %CD%\\made2",
+                  "sourceProducerPath": "<run>\\made2",
+                  "previousProducerPaths": [
+                    "<run>\\made"
+                  ]
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/commands/hello.md"
+          ],
+          "before": "the entry's command became echo %CD%\\made2."
+        }
+      ]
+    },
+    {
+      "name": "command-yes-unchanged",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0-7ef2457473d4).\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "command-accept",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\nNot an interactive terminal, so the command was only displayed, not accepted. Re-run in a terminal to confirm it, or pass -y/--yes to accept the command shown above.\n{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\",\"failureCode\":\"command_source_refused\",\"shownCommand\":{\"kind\":\"command_source\",\"pluginId\":\"a@probe-market\",\"command\":\"echo %CD%\\\\made2\",\"mode\":\"copy\",\"catalogRevision\":\"sha256:39b2e8f5f993a49c0adf687f61e110f7403332355f0c2908968b3a839b71914d\",\"previousAcceptance\":\"changed\",\"sha256\":\"a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395\"}}\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n",
+          "before": "the entry's command became echo %CD%\\made2."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--accept-command",
+            "a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n√ Plugin \"a\" updated from 1.0.0-7ef2457473d4 to 2.0.0-090f09012dee for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\2.0.0-090f09012dee",
+                  "version": "2.0.0-090f09012dee",
+                  "sourceCommand": "echo %CD%\\made2",
+                  "sourceProducerPath": "<run>\\made2",
+                  "previousProducerPaths": [
+                    "<run>\\made"
+                  ]
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/commands/hello.md"
+          ],
+          "before": "the sha256 is the one launch 3 printed."
+        }
+      ]
+    },
+    {
+      "name": "command-accept-json-upper",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\nNot an interactive terminal, so the command was only displayed, not accepted. Re-run in a terminal to confirm it, or pass -y/--yes to accept the command shown above.\n{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\",\"failureCode\":\"command_source_refused\",\"shownCommand\":{\"kind\":\"command_source\",\"pluginId\":\"a@probe-market\",\"command\":\"echo %CD%\\\\made2\",\"mode\":\"copy\",\"catalogRevision\":\"sha256:39b2e8f5f993a49c0adf687f61e110f7403332355f0c2908968b3a839b71914d\",\"previousAcceptance\":\"changed\",\"sha256\":\"a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395\"}}\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n",
+          "before": "the entry's command became echo %CD%\\made2."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--accept-command",
+            "A938EC4C8CB1493B8938D3593C2DBDABE9911755139F694F0CDDF4CCF1F9D395",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"a\\\" updated from 1.0.0-7ef2457473d4 to 2.0.0-090f09012dee for scope user. Restart to apply changes.\",\"updateOutcome\":\"updated\",\"oldVersion\":\"1.0.0-7ef2457473d4\",\"newVersion\":\"2.0.0-090f09012dee\"}\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\2.0.0-090f09012dee",
+                  "version": "2.0.0-090f09012dee",
+                  "sourceCommand": "echo %CD%\\made2",
+                  "sourceProducerPath": "<run>\\made2",
+                  "previousProducerPaths": [
+                    "<run>\\made"
+                  ]
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/2.0.0-090f09012dee/commands/hello.md"
+          ],
+          "before": "the sha256 is the one launch 3 printed, in upper case."
+        }
+      ]
+    },
+    {
+      "name": "command-accept-changed-again",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%\\made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\nNot an interactive terminal, so the command was only displayed, not accepted. Re-run in a terminal to confirm it, or pass -y/--yes to accept the command shown above.\n{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\",\"failureCode\":\"command_source_refused\",\"shownCommand\":{\"kind\":\"command_source\",\"pluginId\":\"a@probe-market\",\"command\":\"echo %CD%\\\\made2\",\"mode\":\"copy\",\"catalogRevision\":\"sha256:39b2e8f5f993a49c0adf687f61e110f7403332355f0c2908968b3a839b71914d\",\"previousAcceptance\":\"changed\",\"sha256\":\"a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395\"}}\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%\\made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n",
+          "before": "the entry's command became echo %CD%\\made2."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--accept-command",
+            "a938ec4c8cb1493b8938d3593c2dbdabe9911755139f694f0cddf4ccf1f9d395"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n\"a\" is installed by running a command from marketplace \"probe-market\" on this machine — and that command (or how its output is used) CHANGED since you accepted it:\n  echo %CD%/made2\n  (mode \"copy\": its output directory is copied into the plugin cache)\n--accept-command does not name the command shown above (it may have changed since it was shown), so it was not run. Show it to the person again before accepting it.\n",
+          "stderr": "a@probe-market's marketplace changed the command that installs it, or how its output is used (now `echo %CD%/made2`), since it was accepted, so it was not run. Review and accept the new command: run `claude plugin update a@probe-market` in a terminal (add `--scope` for a project/local install).\n",
+          "before": "the command became echo %CD%/made2; the sha256 is still the one launch 3 printed."
+        }
+      ]
+    },
+    {
+      "name": "command-fails",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin source command `echo %CD%\\made` printed `<run>\\made`, but that path could not be resolved (ENOENT).\n",
+          "before": "the folder the command prints was removed."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"Plugin source command `echo %CD%\\\\made` printed `<run>\\\\made`, but that path could not be resolved (ENOENT).\",\"failureCode\":\"error_unknown\"}\n",
+          "stderr": "× Failed to update plugin \"a@probe-market\": Plugin source command `echo %CD%\\made` printed `<run>\\made`, but that path could not be resolved (ENOENT).\n"
+        }
+      ]
+    },
+    {
+      "name": "command-link-mode-changed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--yes"
+          ],
+          "exitCode": 0,
+          "stdout": "\"a\" is installed by running a command from marketplace \"probe-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0-7ef2457473d4",
+                  "version": "1.0.0-7ef2457473d4",
+                  "sourceCommand": "echo %CD%\\made",
+                  "sourceProducerPath": "<run>\\made"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0-7ef2457473d4/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\nThis plugin source uses mode \"link\", which is not supported on Windows yet; the marketplace can use mode \"copy\" instead.\n",
+          "stderr": "This plugin source uses mode \"link\", which is not supported on Windows yet; the marketplace can use mode \"copy\" instead.\n",
+          "before": "the entry got \"mode\": \"link\"."
+        }
+      ]
+    },
+    {
+      "name": "git-newer",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": "",
+          "before": "a new commit raised a to 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "list"
+          ],
+          "exitCode": 0,
+          "stdout": "Installed plugins:\n\n  > a@probe-market\n    Version: 1.0.0\n    Scope: user\n    Status: √ enabled\n\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "git-no-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "nover@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"nover@probe-market\"...√ Successfully installed plugin: nover@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "nover@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\nover\\<commit1Start>",
+                  "version": "<commit1Start>",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/nover/<commit1Start>/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/nover/<commit1Start>/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\n√ nover is already at the latest version (<commit1Start>).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\n√ nover is already at the latest version (<commit1Start>).\n",
+          "stderr": "",
+          "before": "a new commit changed nover's command text."
+        }
+      ]
+    },
+    {
+      "name": "git-same-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": "",
+          "before": "a new commit changed a's command text."
+        }
+      ]
+    },
+    {
+      "name": "git-repo-gone",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": "",
+          "before": "the repository's folder was renamed."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (1.0.0).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"1.0.0\",\"newVersion\":\"1.0.0\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "git-refreshed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit raised a to 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.1.0).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "list"
+          ],
+          "exitCode": 0,
+          "stdout": "Installed plugins:\n\n  > a@probe-market\n    Version: 1.1.0\n    Scope: user\n    Status: √ enabled\n\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "git-refreshed-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit raised a to 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"a\\\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\",\"updateOutcome\":\"updated\",\"oldVersion\":\"1.0.0\",\"newVersion\":\"1.1.0\"}\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"update\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"a is already at the latest version (1.1.0).\",\"updateOutcome\":\"up_to_date\",\"oldVersion\":\"1.1.0\",\"newVersion\":\"1.1.0\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "git-refreshed-no-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "nover@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"nover@probe-market\"...√ Successfully installed plugin: nover@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "nover@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\nover\\<commit1Start>",
+                  "version": "<commit1Start>",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/nover/<commit1Start>/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/nover/<commit1Start>/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit changed nover's command text."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "nover@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"nover@probe-market\"…\n√ Plugin \"nover\" updated from <commit1Start> to <commit2Start> for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "nover@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\nover\\<commit2Start>",
+                  "version": "<commit2Start>",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/nover/<commit1Start>/.orphaned_at",
+            "profile/plugins/cache/probe-market/nover/<commit2Start>/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/nover/<commit2Start>/commands/hello.md"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "git-refreshed-same-version",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit changed a's command text."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ a is already at the latest version (1.0.0).\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "git-refreshed-older",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit set a to 0.9.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 0.9.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\0.9.0",
+                  "version": "0.9.0",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/0.9.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/0.9.0/commands/hello.md",
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "git-refreshed-two",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit raised a to 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit raised a to 1.2.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.1.0 to 1.2.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.2.0",
+                  "version": "1.2.0",
+                  "gitCommitSha": "<commit3>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.1.0/.orphaned_at",
+            "profile/plugins/cache/probe-market/a/1.2.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.2.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit set a to 1.0.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.2.0 to 1.0.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit4>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.2.0/.orphaned_at"
+          ],
+          "cacheRemoved": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at"
+          ]
+        }
+      ],
+      "cacheAfter": {
+        "probe-market/a/1.0.0": "Say hello from a.\n",
+        "probe-market/a/1.1.0": "Say hello from a 1.1.0.\n",
+        "probe-market/a/1.2.0": "Say hello from a 1.2.0.\n"
+      }
+    },
+    {
+      "name": "git-refreshed-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "https://example.invalid/tools.git"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.0.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"a@probe-market\"...√ Successfully installed plugin: a@probe-market (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                },
+                {
+                  "scope": "project",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>",
+                  "projectPath": "<run>\\ws"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "update",
+            "probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://example.invalid/tools.git\nReplacing the existing marketplace clone…\nClone complete, validating marketplace…\n√ Successfully updated marketplace: probe-market\n",
+          "stderr": "",
+          "before": "a new commit raised a to 1.1.0."
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\"…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope project (<run>\\ws). Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+                  "version": "1.0.0",
+                  "gitCommitSha": "<commit1>"
+                },
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.1.0/.claude-plugin/plugin.json",
+            "profile/plugins/cache/probe-market/a/1.1.0/commands/hello.md"
+          ]
+        },
+        {
+          "argv": [
+            "plugin",
+            "update",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "Checking for updates for plugin \"a@probe-market\" at user scope…\n√ Plugin \"a\" updated from 1.0.0 to 1.1.0 for scope user. Restart to apply changes.\n",
+          "stderr": "",
+          "changed": {
+            "installedPlugins": {
+              "a@probe-market": [
+                {
+                  "scope": "user",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0",
+                  "gitCommitSha": "<commit2>"
+                },
+                {
+                  "scope": "project",
+                  "projectPath": "<run>\\ws",
+                  "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.1.0",
+                  "version": "1.1.0",
+                  "gitCommitSha": "<commit2>"
+                }
+              ]
+            }
+          },
+          "cacheAdded": [
+            "profile/plugins/cache/probe-market/a/1.0.0/.orphaned_at"
+          ]
+        }
+      ]
+    }
+  ]
+}

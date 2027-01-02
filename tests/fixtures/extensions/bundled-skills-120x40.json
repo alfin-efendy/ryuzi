@@ -1,0 +1,908 @@
+{
+  "case": "bundled-skills-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost)",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-hooks/driver/f10_25_cases.py",
+    "fixtureFile": "stock/cap-s1-hooks/driver/f10_25_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has a fresh folder <run> that is the home directory and holds ws (the trusted working folder), profile (CLAUDE_CONFIG_DIR), AppData, temp and out, with no .claude, CLAUDE.md, AGENTS.md or .git in any ancestor.",
+    "The environment is built from scratch: PATH holds system32, Windows, Wbem and WindowsPowerShell only; a random dummy key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL at a loopback mock; DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a port where nothing listens.",
+    "Git for Windows is at its default place; the comparator finds its bash there and runs shell commands and command hooks with it. The runs are made without a command sandbox.",
+    "The mock answers the requests of the target model with the case's scripted replies in order; every other request gets a text 'ok'.",
+    "Every run kept ended with no process left over and no connection to a host other than the loopback.",
+    "The profile has completed onboarding; theme auto, tui fullscreen. argv: --permission-mode default --model claude-opus-5-5. Screen 120x40 on conhost with WT_SESSION set."
+  ],
+  "summary": [
+    "The / menu lists the built-in commands first in alphabetic order, then the prompt commands and bundled skills in alphabetic order.",
+    "With disableBundledSkills the bundled skill rows are gone; doctor, init, insights, plugin-authoring, security-review, statusline and team-onboarding stay.",
+    "Argument hints: simplify [<target>], loop [interval] [prompt], batch <instruction>, debug [issue description], deep-research none.",
+    "A turned-off name typed in the shell sends no request: the transcript says that it is disabled via disableBundledSkills and repeats the arguments. A typed name in the menu shows 'No commands match'."
+  ],
+  "coverage": {
+    "recorded": [
+      "the / menu with and without bundled skills",
+      "argument hints",
+      "/simplify in the shell and a Skill call of it",
+      "turned-off names typed in the shell"
+    ],
+    "notRecorded": [
+      "the classic renderer",
+      "the menu when a user or project skill replaces a bundled one",
+      "colours and styles of the rows"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling (D:\\…, D:/…, /d/…); <run…> is such a path cut off by a screen row or a length limit.",
+    "<projectKey> is the profile's folder name for the working folder.",
+    "<uuidN> and <agentIdN> name session, prompt and agent ids in the order of first appearance within a case.",
+    "<dummyKey> is the made-up key, <time> a timestamp, <clock> a time of day on a screen, 127.0.0.1:<port> the mock's address, {python} the Python that runs the hook scripts.",
+    "A long text of the vendor is given as its length in characters and the SHA-256 of its UTF-8 bytes, with its first line where that line is short.",
+    "A menu row's description is given as its length and hash, with wrapped lines joined by one space. Rows leave out the three banner lines and empty lines."
+  ],
+  "cases": [
+    {
+      "name": "tty-menu",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen"
+      },
+      "typed": "/, then Down until the list repeats",
+      "menuRows": [
+        {
+          "name": "add-dir",
+          "description": {
+            "length": 23,
+            "sha256": "b2c451349d5cd33d1d59ca5690b19038a6ccf3bb9e09b84d1b85160240734450"
+          }
+        },
+        {
+          "name": "auto-mode-setup",
+          "description": {
+            "length": 38,
+            "sha256": "1e06971a4d592234f3c4eb0ea91c28dbcc3383cda0d6d689cebbd6f15303edfb"
+          }
+        },
+        {
+          "name": "autocompact",
+          "description": {
+            "length": 53,
+            "sha256": "4d1077363f02747be1340972b6f69f238fd3518bf957adcc92724b301656336a"
+          }
+        },
+        {
+          "name": "background",
+          "description": {
+            "length": 57,
+            "sha256": "857fbe9acd701760b7b1181e38353980b7ebc46fb3cc86331c1b33f9031601ea"
+          }
+        },
+        {
+          "name": "branch",
+          "description": {
+            "length": 57,
+            "sha256": "2ca12f2828f4f3d8ec4dab3645d51b9bf1b8dffefa7f735eeefbd65467895110"
+          }
+        },
+        {
+          "name": "btw",
+          "description": {
+            "length": 47,
+            "sha256": "dea14e5f7820635582779578009ca643d6fd2b362d3cc0f39419f4d9898df392"
+          }
+        },
+        {
+          "name": "bug",
+          "description": {
+            "length": 34,
+            "sha256": "ace356ad5d4f9324b2c95818ba4ae31dd1daeaea4944217cb5e6d0c7d1a63f1f"
+          }
+        },
+        {
+          "name": "cd",
+          "description": {
+            "length": 44,
+            "sha256": "0c544764b01f6154265cc5c83e5f845f803ed1be83929ef556e09138822bb78b"
+          }
+        },
+        {
+          "name": "changelog",
+          "description": {
+            "length": 18,
+            "sha256": "959277cecafbca06a302cfb36325c8a1a69ee5a55f7a625ce01bf8cbe971f620"
+          }
+        },
+        {
+          "name": "clear",
+          "description": {
+            "length": 90,
+            "sha256": "19ad5dd5074b2c912dd34f41c739d7cea6bfe9c6f9b8498bbf038124216a111f"
+          }
+        },
+        {
+          "name": "color",
+          "description": {
+            "length": 41,
+            "sha256": "70d461afed1db28235f874d195426fd85f18f6e9f4d1d0e1dc732958dee58038"
+          }
+        },
+        {
+          "name": "compact",
+          "description": {
+            "length": 54,
+            "sha256": "98917d774a83dd772b32494d9cb226539df40bc46babbd8434cd5d31f63db8e6"
+          }
+        },
+        {
+          "name": "config",
+          "description": {
+            "length": 13,
+            "sha256": "ca381c1e76e681b6c18fa984a2e2fda6ed4a9f28e914f539db34a6dcb3737149"
+          }
+        },
+        {
+          "name": "context",
+          "description": {
+            "length": 27,
+            "sha256": "9c49987fbd7345531e61a7afd4a3e6a67fa45e8b1722975bc04e327e0f2091ea"
+          }
+        },
+        {
+          "name": "copy",
+          "description": {
+            "length": 64,
+            "sha256": "2d53ea805bd99f7e6dc471b7bab572ee682e7b20b6cb7c74163ac6516b4fc1eb"
+          }
+        },
+        {
+          "name": "diff",
+          "description": {
+            "length": 49,
+            "sha256": "1e42af85bcd76f5a382b4da2871452aced22c7aeae01587cba3d51a358165785"
+          }
+        },
+        {
+          "name": "effort",
+          "description": {
+            "length": 28,
+            "sha256": "b1e5d1d141cff8a5e513613e2051120a34f65a38c0e383f13f76f152f4ae37b3"
+          }
+        },
+        {
+          "name": "exit",
+          "description": {
+            "length": 12,
+            "sha256": "bbc92f6d58e59dfbb464d6d71f1b175d0d0c4f23a7400cd417d51c3b482c6573"
+          }
+        },
+        {
+          "name": "export",
+          "description": {
+            "length": 42,
+            "sha256": "ea5b28f5c84c612b5eb9d29658737ff2d7a4ec2b8fe17f7b75d97a1172295753"
+          }
+        },
+        {
+          "name": "fast",
+          "description": {
+            "length": 27,
+            "sha256": "5a48dc2204e31cf10ee097e4e35592305235f821b24d0dde88f2d432cdfc3283"
+          }
+        },
+        {
+          "name": "feedback",
+          "description": {
+            "length": 42,
+            "sha256": "abe54006b8c3b1685697be8759628e575aa45b40149c713616b9db032c66cf02"
+          }
+        },
+        {
+          "name": "focus",
+          "description": {
+            "length": 58,
+            "sha256": "e64d5754a7c891d320489b0fc8fae1432bc22a7046895421f7e7fb31a1fe17dc"
+          }
+        },
+        {
+          "name": "fork",
+          "description": {
+            "length": 74,
+            "sha256": "5daf122c9cff5ef447e08216fbf2bd170ccc849903aa301e222309fff75b39e5"
+          }
+        },
+        {
+          "name": "goal",
+          "description": {
+            "length": 40,
+            "sha256": "d620f70c70e8d1ba406f3df0c97375d17df3f9191177f3461ba1126f45446076"
+          }
+        },
+        {
+          "name": "help",
+          "description": {
+            "length": 32,
+            "sha256": "0b9103d0139d88aa054c36716b237920ac771158afcb459111caa610b5e55e4b"
+          }
+        },
+        {
+          "name": "hooks",
+          "description": {
+            "length": 40,
+            "sha256": "2582af0dc2f232d7e715e5992480513118aef7491cd5a963268e5cfa4b8dc7dd"
+          }
+        },
+        {
+          "name": "ide",
+          "description": {
+            "length": 39,
+            "sha256": "e9009e8b69513baa28bbcd44eb956df5a3d3cbe5221740892874ff1067885647"
+          }
+        },
+        {
+          "name": "keybindings",
+          "description": {
+            "length": 33,
+            "sha256": "726b65a940e9dbcf43dd314aa680e62b963528127eb65a04db4712afa06c8411"
+          }
+        },
+        {
+          "name": "list-agents",
+          "description": {
+            "length": 68,
+            "sha256": "b86e28928cd88651995655771c0d6496991bf8869b60156e11e8d25ee70c02c1"
+          }
+        },
+        {
+          "name": "login",
+          "description": {
+            "length": 25,
+            "sha256": "8f694dc98f838c4ece9cddfa32dd9fab03748dc8422c88e3eddecf29e86c1edd"
+          }
+        },
+        {
+          "name": "logout",
+          "description": {
+            "length": 36,
+            "sha256": "b03cd13445c941dba04862fee45118396da7927e37a9feb496482b8816ac3ba5"
+          }
+        },
+        {
+          "name": "mcp",
+          "description": {
+            "length": 18,
+            "sha256": "196720ccc0b3e120393d7b4e4caea1f011d13c13db4277047cb4090d97c42c6c"
+          }
+        },
+        {
+          "name": "memory",
+          "description": {
+            "length": 40,
+            "sha256": "f87492deee42ec2befe23f772e874a80c720fa8e1bec94006176087404e0fd9c"
+          }
+        },
+        {
+          "name": "mobile",
+          "description": {
+            "length": 46,
+            "sha256": "ad85c0b9b89c7942d20421b11b48880f017c1f3a00617120e98ecfde0826f6e3"
+          }
+        },
+        {
+          "name": "model",
+          "description": {
+            "length": 33,
+            "sha256": "4d71f982625d8ea5ec791b668e242ea7093f0c6659d686e8154c2261aaa99cd5"
+          }
+        },
+        {
+          "name": "output-style",
+          "description": {
+            "length": 35,
+            "sha256": "ec2d2d2f5067a922525327def51e6840a4bfdce8a661bcd36f015214273f9c11"
+          }
+        },
+        {
+          "name": "permissions",
+          "description": {
+            "length": 43,
+            "sha256": "3286e842e3709ed96d60301c06aa06fd7b7a63309cd8c29fbbbd685c25fed1ad"
+          }
+        },
+        {
+          "name": "plan",
+          "description": {
+            "length": 34,
+            "sha256": "9c8ff4554a1012fc6b21419997f9cdb73d6b6b7144e10ce850c0fe74dc166b39"
+          }
+        },
+        {
+          "name": "plugin",
+          "description": {
+            "length": 26,
+            "sha256": "e2d3e2f448e8a99e03011bcafe0a9ee771980bad7bf01a0f4190855ec3984688"
+          }
+        },
+        {
+          "name": "powerup",
+          "description": {
+            "length": 43,
+            "sha256": "4078f7d4697d4cf73224c384b8c8b988fbd5753a38460e5b6172651213504e2a"
+          }
+        },
+        {
+          "name": "radio",
+          "description": {
+            "length": 31,
+            "sha256": "ccc942e57fd21199fa43047ad73220824fb92c209cd201dfa0b41e264d8a820c"
+          }
+        },
+        {
+          "name": "recap",
+          "description": {
+            "length": 37,
+            "sha256": "85eedf3fb1fc60aeb6b87b71582c7604715c45a04e81c19f862a79760a314554"
+          }
+        },
+        {
+          "name": "reload-plugins",
+          "description": {
+            "length": 54,
+            "sha256": "db84d17682e482943c091aa45b22fd8c70708dadf2fe40aeb45ce9101fbddac9"
+          }
+        },
+        {
+          "name": "reload-skills",
+          "description": {
+            "length": 59,
+            "sha256": "d1c09c3572af5b5f91e265557439097a36bdef35e680f910a9d96742f137df74"
+          }
+        },
+        {
+          "name": "rename",
+          "description": {
+            "length": 31,
+            "sha256": "75b92bf45cad1542477b131a5fe10a4048338fa4f5e50bc6d3092e3681f3c901"
+          }
+        },
+        {
+          "name": "resume",
+          "description": {
+            "length": 25,
+            "sha256": "9c77772042a353bf5a97192bde271cef33d361cee97c2ffabe4fd9bb2b56ad62"
+          }
+        },
+        {
+          "name": "rewind",
+          "description": {
+            "length": 43,
+            "sha256": "f7fbf2e33038aa1cda96edd26ab99fff6e65a251abf15b866566114214b8b9e9"
+          }
+        },
+        {
+          "name": "scroll-speed",
+          "description": {
+            "length": 31,
+            "sha256": "e602bb4d95c8d87b54a1fae461ac169aaa66fd82aec74271905270aab06bdcf1"
+          }
+        },
+        {
+          "name": "skills",
+          "description": {
+            "length": 21,
+            "sha256": "6d4a7a66ee22516f019f8e0bb93d76cf734dce505cbca59db131624002ab28ad"
+          }
+        },
+        {
+          "name": "status",
+          "description": {
+            "length": 61,
+            "sha256": "fc30da760f01990a3524f3c49b9aab6dfb56cb46ccbbcbbe64966fea9efcb1cf"
+          }
+        },
+        {
+          "name": "stickers",
+          "description": {
+            "length": 38,
+            "sha256": "df66012689cf8cdaef6412f6adb30bb5766f2697a8652cf1491c2fb2f85b64e3"
+          }
+        },
+        {
+          "name": "subtask",
+          "description": {
+            "length": 70,
+            "sha256": "8ea57131276fd8cac31ce50e720146068d3b73bd29f5029c3d0739b4c654b161"
+          }
+        },
+        {
+          "name": "tasks",
+          "description": {
+            "length": 46,
+            "sha256": "1ee9d392bd3c151d46746e0e7963f41c0d199c90a1eb677cea1cb29dc8ce2e3a"
+          }
+        },
+        {
+          "name": "terminal-setup",
+          "description": {
+            "length": 82,
+            "sha256": "e6f84e3cc06c50cd5bc61de461451a75808d06dbfc04805a3a9c073904fe8843"
+          }
+        },
+        {
+          "name": "theme",
+          "description": {
+            "length": 16,
+            "sha256": "1c6bc8fecf1f38e195823d7b8ded28839598a0012139d0e67bc7d42b76220326"
+          }
+        },
+        {
+          "name": "tui",
+          "description": {
+            "length": 51,
+            "sha256": "e4d207ee9a629505499a2418b2788764ce358b5b88dd9da4cff16e5970a24aeb"
+          }
+        },
+        {
+          "name": "usage",
+          "description": {
+            "length": 49,
+            "sha256": "b5a186015c50eb916b0934cd3f4c37f286df5c0990d3377045f14912b133422b"
+          }
+        },
+        {
+          "name": "workflows",
+          "description": {
+            "length": 38,
+            "sha256": "0a19c1d98ee68b370a4dd3ed26e4f747d7d47f48973c22e1e7676ef5311d1895"
+          }
+        },
+        {
+          "name": "batch",
+          "description": {
+            "length": 53,
+            "sha256": "1cbe550de78a1bc3d967d6408f974e9342b5bd553f433066c56561417a00aa43"
+          }
+        },
+        {
+          "name": "claude-api",
+          "description": {
+            "length": 44,
+            "sha256": "358844cea9a9b14dc6fc31873c06e32e6588e9e07ad4b1a7a6a46e8db1a73900"
+          }
+        },
+        {
+          "name": "code-review",
+          "description": {
+            "length": 40,
+            "sha256": "d47b0ba48f5bf66f3866847729a6001d3113148ddf84bb91ec3e3691d2cdcae0"
+          }
+        },
+        {
+          "name": "dataviz",
+          "description": {
+            "length": 35,
+            "sha256": "a69515145e3178da01376ba3cfd2c129f611985ec17f66cb01654a8719110f98"
+          }
+        },
+        {
+          "name": "debug",
+          "description": {
+            "length": 46,
+            "sha256": "58c09345bab0f6ac2a19535dbce932239f986dad39b791016897520a8cf47047"
+          }
+        },
+        {
+          "name": "deep-research",
+          "description": {
+            "length": 135,
+            "sha256": "dd9de99588b2b421649219ee79d899c753a495fb67a3e323aed181f57be04129"
+          }
+        },
+        {
+          "name": "doctor",
+          "description": {
+            "length": 141,
+            "sha256": "54721fb9dfdcb90a861d24c3ec4a41be16d8cd2134ac80b81994dfa767ba90c4"
+          }
+        },
+        {
+          "name": "fewer-permission-prompts",
+          "description": {
+            "length": 55,
+            "sha256": "df95df5d0db1b085a364287728d31edc7cc38193c6a04d80d495a95764921285"
+          }
+        },
+        {
+          "name": "init",
+          "description": {
+            "length": 59,
+            "sha256": "8bbd147819053c3454f48d6820e36b9854497357a2bc8e4218f2f46d1e9ceabc"
+          }
+        },
+        {
+          "name": "insights",
+          "description": {
+            "length": 53,
+            "sha256": "77df6c9b6b262acb78b555f55fac44cfe2cf5ad151dabcf4c1c21bcd425fdcea"
+          }
+        },
+        {
+          "name": "loop",
+          "description": {
+            "length": 62,
+            "sha256": "0f3a40fb75b7411b028ff1b1116c4d5f3fa7c33b39b34398667e1180d307b6f8"
+          }
+        },
+        {
+          "name": "plugin-authoring",
+          "description": {
+            "length": 65,
+            "sha256": "fa76663269b7d419c8c45c0c9cbb58f3e5504a894ce569d7d8562db6daae39b2"
+          }
+        },
+        {
+          "name": "run",
+          "description": {
+            "length": 52,
+            "sha256": "4787382573d636ee65637ab6367da5b9a16e263f0431a935e12ed2fb53cdfaf7"
+          }
+        },
+        {
+          "name": "run-skill-generator",
+          "description": {
+            "length": 55,
+            "sha256": "51e0844dbec650adf95ba33f5720114dab159ece11fd455565f9484976866692"
+          }
+        },
+        {
+          "name": "security-review",
+          "description": {
+            "length": 71,
+            "sha256": "99012032bc93d8e321638d7026cb0302c7ed8ece24a7e2c99b186ad5916fafdc"
+          }
+        },
+        {
+          "name": "simplify",
+          "description": {
+            "length": 51,
+            "sha256": "d0fb788f7c29e1085a9065559840b97d7d07793ae7f1487aa296845b518ce390"
+          }
+        },
+        {
+          "name": "statusline",
+          "description": {
+            "length": 22,
+            "sha256": "c62a1d601ac496d04664549e78dd64e4e6f2f2c7e9851f8e2034e32f0d58a1d4"
+          }
+        },
+        {
+          "name": "team-onboarding",
+          "description": {
+            "length": 63,
+            "sha256": "1cf42d17139a3989f007b2f848d7c5a748b8ce4711469806e644134e5851d312"
+          }
+        },
+        {
+          "name": "update-config",
+          "description": {
+            "length": 58,
+            "sha256": "e962933e46c3c773712a5dc79c3876271a10f5bb43ea2445ac6ee308930bb949"
+          }
+        },
+        {
+          "name": "verify",
+          "description": {
+            "length": 38,
+            "sha256": "1aa1e7498d846c607777de025b1337691c687621e8774d68e14a07ca36c7e870"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tty-menu-off",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen",
+        "disableBundledSkills": true
+      },
+      "menuRowNames": [
+        "add-dir",
+        "auto-mode-setup",
+        "autocompact",
+        "background",
+        "branch",
+        "btw",
+        "bug",
+        "cd",
+        "changelog",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "context",
+        "copy",
+        "diff",
+        "effort",
+        "exit",
+        "export",
+        "fast",
+        "feedback",
+        "focus",
+        "fork",
+        "goal",
+        "help",
+        "hooks",
+        "ide",
+        "keybindings",
+        "list-agents",
+        "login",
+        "logout",
+        "mcp",
+        "memory",
+        "mobile",
+        "model",
+        "output-style",
+        "permissions",
+        "plan",
+        "plugin",
+        "powerup",
+        "radio",
+        "recap",
+        "reload-plugins",
+        "reload-skills",
+        "rename",
+        "resume",
+        "rewind",
+        "scroll-speed",
+        "skills",
+        "status",
+        "stickers",
+        "subtask",
+        "tasks",
+        "terminal-setup",
+        "theme",
+        "tui",
+        "usage",
+        "workflows",
+        "doctor",
+        "init",
+        "insights",
+        "plugin-authoring",
+        "security-review",
+        "statusline",
+        "team-onboarding"
+      ],
+      "gone": [
+        "batch",
+        "claude-api",
+        "code-review",
+        "dataviz",
+        "debug",
+        "deep-research",
+        "fewer-permission-prompts",
+        "loop",
+        "run",
+        "run-skill-generator",
+        "simplify",
+        "update-config",
+        "verify"
+      ]
+    },
+    {
+      "name": "tty-hints",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen"
+      },
+      "typed": {
+        "simplify": {
+          "menuRowsAfterTypingTheName": [
+            "/simplify",
+            "/code-review"
+          ],
+          "composerAfterASpace": "❯ /simplify  [<target>]"
+        },
+        "loop": {
+          "menuRowsAfterTypingTheName": [
+            "/loop",
+            "/clear"
+          ],
+          "composerAfterASpace": "❯ /loop  [interval] [prompt]"
+        },
+        "batch": {
+          "menuRowsAfterTypingTheName": [
+            "/batch"
+          ],
+          "composerAfterASpace": "❯ /batch  <instruction>"
+        },
+        "debug": {
+          "menuRowsAfterTypingTheName": [
+            "/debug",
+            "/update-config",
+            "/claude-api",
+            "/plugin-authoring"
+          ],
+          "composerAfterASpace": "❯ /debug  [issue description]"
+        },
+        "deep-research": {
+          "menuRowsAfterTypingTheName": [
+            "/deep-research"
+          ],
+          "composerAfterASpace": "❯ /deep-research"
+        }
+      }
+    },
+    {
+      "name": "tty-simplify",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen"
+      },
+      "files": {
+        "src/a.py": "def add(a, b):\n    return a + b\n"
+      },
+      "gitRepository": true,
+      "typed": "/simplify src, Enter",
+      "rows": [
+        "❯ /simplify src",
+        "● SHELL-DONE",
+        "✻ Brewed for 0s · done <clock>",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      ],
+      "userTexts": [
+        {
+          "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>src</command-args>\n"
+        },
+        {
+          "length": 2839,
+          "sha256": "4126f7832709d99ee24268f0e6ed0a881c6e3aed275715fad90a90c771327900",
+          "kind": "body of the bundled simplify",
+          "holds": [
+            "4 cleanup agents in parallel → apply the fixes",
+            "not hunting for bugs",
+            "that is what `/code-review` is for",
+            "`git diff @{upstream}...HEAD`",
+            "`git diff main...HEAD`",
+            "`git diff HEAD~1`",
+            "`git diff HEAD`",
+            "file path was passed as an argument",
+            "via the Agent tool",
+            "single message so they run concurrently",
+            "Pass each agent the diff",
+            "### Reuse",
+            "### Simplification",
+            "### Efficiency",
+            "### Altitude",
+            "Wait for all four agents to complete",
+            "dedup findings that point at the same",
+            "change intended behavior",
+            "well outside the reviewed",
+            "false positive",
+            "Review target: `src`"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tty-simplify-off",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen",
+        "disableBundledSkills": true
+      },
+      "typed": "/simplify, then Enter",
+      "rowsBeforeEnter": [
+        "  No commands match \"/simplify\"",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ /simplify",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏸ manual mode on"
+      ],
+      "rowsAfterEnter": [
+        "∷ Skill \"simplify\" is disabled via disableBundledSkills. Remove that setting to run it. If your organization set",
+        "  it, only an admin can remove it.",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      ],
+      "providerRequests": 0
+    },
+    {
+      "name": "tty-simplify-off-args",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen",
+        "disableBundledSkills": true
+      },
+      "typed": "/simplify src, Enter",
+      "rows": [
+        "∷ Skill \"simplify\" is disabled via disableBundledSkills. Remove that setting to run it. If your organization set",
+        "  it, only an admin can remove it.",
+        "∷ Args from /simplify: src",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      ],
+      "providerRequests": 0
+    },
+    {
+      "name": "tty-off-typed-others",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen",
+        "disableBundledSkills": true
+      },
+      "typed": "/loop src, /batch src, /debug src, /deep-research src, each with Enter",
+      "rows": [
+        "∷ Skill \"loop\" is disabled via disableBundledSkills. Remove that setting to run it. If your organization set it,",
+        "  only an admin can remove it.",
+        "∷ Args from /loop: src",
+        "∷ Skill \"batch\" is disabled via disableBundledSkills. Remove that setting to run it. If your organization set",
+        "  it, only an admin can remove it.",
+        "∷ Args from /batch: src",
+        "∷ Skill \"debug\" is disabled via disableBundledSkills. Remove that setting to run it. If your organization set",
+        "  it, only an admin can remove it.",
+        "∷ Args from /debug: src",
+        "∷ Workflow \"deep-research\" is disabled via disableBundledSkills. Remove that setting to run it. If your",
+        "  organization set it, only an admin can remove it.",
+        "∷ Args from /deep-research: src",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏸ manual mode on · ? for shortcuts"
+      ],
+      "providerRequests": 0
+    },
+    {
+      "name": "tty-call-simplify",
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "fullscreen"
+      },
+      "typed": "Use the skill. Enter",
+      "rows": [
+        "❯ Use the skill.",
+        "● Skill(simplify)",
+        "  ⎿  Loaded skill",
+        "● SHELL-DONE",
+        "✻ Baked for 0s · done <clock>",
+        "                                                                                                    ◐ medium · /effort",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify"
+          }
+        },
+        {
+          "text": "SHELL-DONE"
+        }
+      ]
+    }
+  ]
+}

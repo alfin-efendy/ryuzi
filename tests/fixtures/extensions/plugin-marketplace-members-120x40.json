@@ -1,0 +1,472 @@
+{
+  "case": "plugin-marketplace-members-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40, fullscreen renderer, WT_SESSION set",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-markets/driver/f10_63_more.py",
+    "fixtureFile": "stock/cap-s1-markets/driver/f10_63_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "The marketplaces of plugin-marketplace-members-print.json. The change is made before the shell starts; the official marketplace's installation is off."
+  ],
+  "summary": [
+    "No row at start tells of a rename, a removal by renames null, or an uninstall.",
+    "/plugin, Installed lists a force-removed plugin under 'Needs attention' as '⚠ kit  Plugin  removed · probe-market'. Enter shows '⚠ Removed from its marketplace', 'Marketplace:', 'Reason:       delisted', 'Flagged:' and Dismiss.",
+    "The shell's uninstall of a force-removed plugin also removes its pluginConfigs entry and its data folder with the files in it; print mode keeps the data folder and removes pluginConfigs in some runs only (print fixture, u-unlisted-true). renames null in the shell removes the pluginConfigs entry and keeps the data folder. A rename keeps the old data folder.",
+    "plugins/flagged-plugins.json holds the id with flaggedAt, and seenAt once the panel showed it.",
+    "A settings marketplace is added at the shell's start and its plugin is listed under Discover."
+  ],
+  "coverage": {
+    "recorded": "the cases above",
+    "notRecorded": [
+      "Dismiss on the removed plugin, and how long the entry stays."
+    ]
+  },
+  "normalizations": [
+    "<run>, <isoTime>, <date> the day in 'Flagged:', <time>.",
+    "screens lists for each snapshot the rows that the one before did not have; the Built-in tab is left out."
+  ],
+  "cases": [
+    {
+      "name": "t-rename",
+      "does": "shell start after kit was renamed to kit2; /plugin, Right to Installed, Right to Built-in",
+      "screens": [
+        {
+          "at": "start",
+          "rows": [
+            "05|▎ Auto mode is now Claude Code's default permission mode.",
+            "06|▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "07|▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "08|▎ https://code.claude.com/docs/en/permission-modes"
+          ]
+        },
+        {
+          "at": "panel",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] other   probe-market",
+            "37|        Probe plugin other V1",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "panel-right",
+          "rows": [
+            "32|  ⌕ Search installed items…",
+            "34|    User",
+            "35|  ❯ ✔ kit2                  Plugin  probe-market",
+            "37|    All 12 built-in plugins →",
+            "39|  ↑/↓ to navigate · ←/→ to switch · space to toggle · f to favorite · / to search · enter to select · esc to close"
+          ]
+        }
+      ],
+      "stateAfter": {
+        "user settings": {
+          "enabledPlugins": {
+            "kit2@probe-market": true
+          },
+          "pluginConfigs": {
+            "kit2@probe-market": {
+              "options": {
+                "greeting": "hello"
+              }
+            }
+          },
+          "theme": "auto"
+        },
+        "plugins/installed_plugins.json": {
+          "kit2@probe-market": [
+            "scope=user installPath=cache/probe-market/kit2/1.0.0 version=1.0.0"
+          ]
+        },
+        "cache": [
+          "probe-market/kit/1.0.0  .orphaned_at"
+        ],
+        "data": [
+          "kit-probe-market",
+          "kit-probe-market/note.txt"
+        ]
+      }
+    },
+    {
+      "name": "t-null",
+      "does": "the same after renames says null",
+      "screens": [
+        {
+          "at": "start",
+          "rows": [
+            "05|▎ Auto mode is now Claude Code's default permission mode.",
+            "06|▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "07|▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "08|▎ https://code.claude.com/docs/en/permission-modes"
+          ]
+        },
+        {
+          "at": "panel",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] other   probe-market",
+            "37|        Probe plugin other V1",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "panel-right",
+          "rows": [
+            "35|  ⌕ Search installed items…",
+            "37|  ❯ All 12 built-in plugins →",
+            "39|  ↑ to navigate · ←/→ to switch · / to search · enter to select · esc to close"
+          ]
+        }
+      ],
+      "stateAfter": {
+        "user settings": {
+          "enabledPlugins": {},
+          "pluginConfigs": {},
+          "theme": "auto"
+        },
+        "plugins/installed_plugins.json": {
+          "kit@probe-market": [
+            "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+          ]
+        },
+        "cache": [
+          "probe-market/kit/1.0.0"
+        ],
+        "data": [
+          "kit-probe-market",
+          "kit-probe-market/note.txt"
+        ]
+      }
+    },
+    {
+      "name": "t-unlisted-true",
+      "does": "the same after kit left a marketplace with forceRemoveDeletedPlugins true",
+      "screens": [
+        {
+          "at": "start",
+          "rows": [
+            "05|▎ Auto mode is now Claude Code's default permission mode.",
+            "06|▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "07|▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "08|▎ https://code.claude.com/docs/en/permission-modes"
+          ]
+        },
+        {
+          "at": "panel",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] other   probe-market",
+            "37|        Probe plugin other V1",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "panel-right",
+          "rows": [
+            "32|  ⌕ Search installed items…",
+            "34|    Needs attention",
+            "35|  ❯ ⚠ kit                   Plugin  removed · probe-market",
+            "37|    All 12 built-in plugins →",
+            "39|  ↑/↓ to navigate · ←/→ to switch · space to toggle · f to favorite · / to search · enter to select · esc to close"
+          ]
+        }
+      ],
+      "stateAfter": {
+        "user settings": {
+          "enabledPlugins": {},
+          "pluginConfigs": {},
+          "theme": "auto"
+        },
+        "plugins/flagged-plugins.json": {
+          "plugins": {
+            "kit@probe-market": {
+              "flaggedAt": "<isoTime>",
+              "seenAt": "<isoTime>"
+            }
+          }
+        },
+        "plugins/installed_plugins.json": {},
+        "cache": [
+          "probe-market/kit/1.0.0  .orphaned_at"
+        ],
+        "data": []
+      }
+    },
+    {
+      "name": "t-unlisted-false",
+      "does": "the same with false",
+      "screens": [
+        {
+          "at": "start",
+          "rows": [
+            "05|▎ Auto mode is now Claude Code's default permission mode.",
+            "06|▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "07|▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "08|▎ https://code.claude.com/docs/en/permission-modes"
+          ]
+        },
+        {
+          "at": "panel",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors (1)",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] other   probe-market",
+            "37|        Probe plugin other V1",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "panel-right",
+          "rows": [
+            "32|  ⌕ Search installed items…",
+            "34|    Needs attention",
+            "35|  ❯ ✘ kit                   Plugin  couldn't load · 1 error · probe-market",
+            "37|    All 12 built-in plugins →",
+            "39|  ↑/↓ to navigate · ←/→ to switch · space to toggle · f to favorite · / to search · enter to select · esc to close"
+          ]
+        }
+      ],
+      "stateAfter": {
+        "user settings": {
+          "theme": "auto",
+          "enabledPlugins": {
+            "kit@probe-market": true
+          },
+          "pluginConfigs": {
+            "kit@probe-market": {
+              "options": {
+                "greeting": "hello"
+              }
+            }
+          }
+        },
+        "plugins/installed_plugins.json": {
+          "kit@probe-market": [
+            "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+          ]
+        },
+        "cache": [
+          "probe-market/kit/1.0.0"
+        ],
+        "data": [
+          "kit-probe-market",
+          "kit-probe-market/note.txt"
+        ]
+      }
+    },
+    {
+      "name": "t-unlisted-true-detail",
+      "does": "t-unlisted-true; Enter on the removed plugin, back, close, /plugin again",
+      "screens": [
+        {
+          "at": "start",
+          "rows": [
+            "05|▎ Auto mode is now Claude Code's default permission mode.",
+            "06|▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "07|▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "08|▎ https://code.claude.com/docs/en/permission-modes"
+          ]
+        },
+        {
+          "at": "panel",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] other   probe-market",
+            "37|        Probe plugin other V1",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "installed-tab",
+          "rows": [
+            "32|  ⌕ Search installed items…",
+            "34|    Needs attention",
+            "35|  ❯ ⚠ kit                   Plugin  removed · probe-market",
+            "37|    All 12 built-in plugins →",
+            "39|  ↑/↓ to navigate · ←/→ to switch · space to toggle · f to favorite · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "detail",
+          "rows": [
+            "29|  kit",
+            "31|  ⚠ Removed from its marketplace",
+            "33|  Marketplace:  probe-market",
+            "34|  Reason:       delisted",
+            "35|  Flagged:      <date>",
+            "37|  ❯ Dismiss",
+            "39|  ←/→ to switch · enter to select · esc to go back"
+          ]
+        },
+        {
+          "at": "back",
+          "rows": [
+            "32|  ⌕ Search installed items…",
+            "34|    Needs attention",
+            "35|  ❯ ⚠ kit                   Plugin  removed · probe-market",
+            "37|    All 12 built-in plugins →",
+            "39|  ↑/↓ to navigate · ←/→ to switch · space to toggle · f to favorite · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "closed",
+          "rows": [
+            "10|❯ /plugin"
+          ]
+        },
+        {
+          "at": "panel-again",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] other   probe-market",
+            "37|        Probe plugin other V1",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "installed-again",
+          "rows": [
+            "32|  ⌕ Search installed items…",
+            "34|    Needs attention",
+            "35|  ❯ ⚠ kit                   Plugin  removed · probe-market",
+            "37|    All 12 built-in plugins →",
+            "39|  ↑/↓ to navigate · ←/→ to switch · space to toggle · f to favorite · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "closed-again",
+          "rows": [
+            "12|❯ /plugin"
+          ]
+        }
+      ],
+      "stateAfter": {
+        "user settings": {
+          "enabledPlugins": {},
+          "pluginConfigs": {},
+          "theme": "auto"
+        },
+        "plugins/flagged-plugins.json": {
+          "plugins": {
+            "kit@probe-market": {
+              "flaggedAt": "<isoTime>",
+              "seenAt": "<isoTime>"
+            }
+          }
+        },
+        "plugins/installed_plugins.json": {},
+        "cache": [
+          "probe-market/kit/1.0.0  .orphaned_at"
+        ],
+        "data": []
+      }
+    },
+    {
+      "name": "t-inline",
+      "does": "shell start with a settings marketplace in user settings; /plugin",
+      "screens": [
+        {
+          "at": "start",
+          "rows": [
+            "05|▎ Auto mode is now Claude Code's default permission mode.",
+            "06|▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "07|▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "08|▎ https://code.claude.com/docs/en/permission-modes"
+          ]
+        },
+        {
+          "at": "panel",
+          "rows": [
+            "28|▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "29|  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "31|  ⌕ Search plugins…",
+            "33|  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34|    reached; check your network connection. Showing available plugins.",
+            "36|  ❯ [ ] kit   inline-market",
+            "37|        From settings",
+            "39|  ↑ to navigate · ←/→ to switch · space to toggle · / to search · enter to select · esc to close"
+          ]
+        },
+        {
+          "at": "panel-right",
+          "rows": [
+            "35|  ⌕ Search installed items…",
+            "37|  ❯ All 12 built-in plugins →",
+            "39|  ↑ to navigate · ←/→ to switch · / to search · enter to select · esc to close"
+          ]
+        }
+      ],
+      "stateAfter": {
+        "user settings": {
+          "extraKnownMarketplaces": {
+            "inline-market": {
+              "source": {
+                "source": "settings",
+                "name": "inline-market",
+                "plugins": [
+                  {
+                    "name": "kit",
+                    "source": {
+                      "source": "url",
+                      "url": "https://git.example.test/kit.git"
+                    },
+                    "description": "From settings"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "plugins/known_marketplaces.json": {
+          "inline-market": {
+            "source": {
+              "source": "settings",
+              "name": "inline-market",
+              "plugins": [
+                {
+                  "name": "kit",
+                  "source": {
+                    "source": "url",
+                    "url": "https://git.example.test/kit.git"
+                  },
+                  "description": "From settings"
+                }
+              ]
+            },
+            "installLocation": "<run>\\profile\\plugins\\marketplaces\\inline-market"
+          }
+        },
+        "cache": [],
+        "data": []
+      }
+    }
+  ]
+}

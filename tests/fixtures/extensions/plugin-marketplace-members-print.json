@@ -1,0 +1,5496 @@
+{
+  "case": "plugin-marketplace-members-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-markets/driver/f10_63_cases.py and f10_63_more.py",
+    "fixtureFile": "stock/cap-s1-markets/driver/f10_63_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Directory marketplaces are folders of the run. A git marketplace is a repository in <run>/remotes, reached as https://git.example.test/ through url.insteadOf in the run's .gitconfig, with git on PATH and the variables of product-parity D38.",
+    "probe-market holds kit and other (version 1.0.0). kit has one skill greet-kit and one userConfig option greeting. A rename moves the folder to kit2, which also gets a skill greet-kit2.",
+    "An install record is written as one line, with installPath reduced to its last four parts. known_marketplaces.json and extraKnownMarketplaces are left out unless the marketplace is of source settings; baselineFiles holds them once.",
+    "Every step is a new process of the build. -p go gets the reply ok from a scripted mock Provider. A state lists the files that changed since the state before."
+  ],
+  "baseline": {
+    "directory": {
+      "user settings": {
+        "enabledPlugins": {
+          "kit@probe-market": true
+        },
+        "pluginConfigs": {
+          "kit@probe-market": {
+            "options": {
+              "greeting": "hello"
+            }
+          }
+        }
+      },
+      "project settings": {
+        "enabledPlugins": {
+          "kit@probe-market": true
+        }
+      },
+      "local settings": {
+        "enabledPlugins": {
+          "kit@probe-market": true
+        }
+      },
+      "plugins/installed_plugins.json": {
+        "kit@probe-market": [
+          "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+        ]
+      },
+      "cache": [
+        "probe-market/kit/1.0.0"
+      ],
+      "data": [
+        "kit-probe-market",
+        "kit-probe-market/note.txt"
+      ]
+    },
+    "git": {
+      "user settings": {
+        "enabledPlugins": {
+          "kit@probe-market": true
+        },
+        "pluginConfigs": {
+          "kit@probe-market": {
+            "options": {
+              "greeting": "hello"
+            }
+          }
+        }
+      },
+      "project settings": {
+        "enabledPlugins": {
+          "kit@probe-market": true
+        }
+      },
+      "local settings": {
+        "enabledPlugins": {
+          "kit@probe-market": true
+        }
+      },
+      "plugins/installed_plugins.json": {
+        "kit@probe-market": [
+          "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+        ]
+      },
+      "cache": [
+        "probe-market/kit/1.0.0"
+      ],
+      "data": [
+        "kit-probe-market",
+        "kit-probe-market/note.txt"
+      ]
+    }
+  },
+  "baselineFiles": {
+    "plugins/installed_plugins.json": {
+      "version": 2,
+      "plugins": {
+        "kit@probe-market": [
+          {
+            "scope": "user",
+            "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+            "version": "1.0.0",
+            "installedAt": "<isoTime>",
+            "lastUpdated": "<isoTime>",
+            "entryDeclarations": {
+              "strict": true,
+              "relativeSource": "./plugins/kit"
+            }
+          }
+        ]
+      }
+    },
+    "plugins/known_marketplaces.json": {
+      "probe-market": {
+        "source": {
+          "source": "directory",
+          "path": "<run>\\probe-market"
+        },
+        "installLocation": "<run>\\probe-market",
+        "lastUpdated": "<isoTime>"
+      }
+    },
+    "user settings": {
+      "extraKnownMarketplaces": {
+        "probe-market": {
+          "source": {
+            "source": "directory",
+            "path": "<run>\\probe-market"
+          }
+        }
+      },
+      "enabledPlugins": {
+        "kit@probe-market": true
+      },
+      "pluginConfigs": {
+        "kit@probe-market": {
+          "options": {
+            "greeting": "hello"
+          }
+        }
+      }
+    }
+  },
+  "summary": [
+    "A rename is followed when a session starts and the old name is not found: install record, enabledPlugins of user, project and local settings and pluginConfigs take the new name, the new name is copied into the cache, the old folder gets .orphaned_at, and the plugin loads in that same start. A chain ends at its last listed name. A circle, a chain or a rename that ends at a name that is not listed, and an old name that is still listed change nothing. A disabled plugin is not moved. A git marketplace needs marketplace update first.",
+    "The data folder is not moved: the old folder stays with its files and the new name gets an empty folder <name>-<marketplace>.",
+    "renames null removes the enabledPlugins entries and pluginConfigs; the install record stays and plugin list shows it disabled.",
+    "With a marketplace file that is not JSON or is gone, no record or setting changes, and the plugin is not loaded: plugin list says 'Marketplace probe-market failed to load: cache-miss'. A git marketplace whose update fails keeps its installed copy and the plugin loads.",
+    "forceRemoveDeletedPlugins true uninstalls a plugin that is no longer listed at the next start: record and user and local enabledPlugins entries go, the cache folder gets .orphaned_at, in print mode the data folder stays (the shell removes it, see the 120x40 fixture). pluginConfigs is removed in some print runs and not in others, also when the run lasts four seconds (the case's repeats); the shell removes it. A project's entry stays with a local record. false or absent: 'Plugin kit not found in marketplace probe-market' and nothing changes.",
+    "A dependency in the same marketplace, or in one that the root marketplace's allowCrossMarketplaceDependenciesOn names, is installed with auto true. Another one is not installed and install still succeeds without a word about it; the plugin then fails to load with a dependency-unsatisfied error. Only the root's list counts. Removing the allowance later changes nothing.",
+    "A new description of an entry shows in plugin details at once. A directory marketplace takes up edited hooks and source at the next start. A git marketplace keeps the installed hooks and source until a new version or a reinstall, and plugin update says so.",
+    "A settings marketplace is added by a -p run or with CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1; plugin commands alone do not add it. A relative plugin source makes its settings entry invalid."
+  ],
+  "coverage": {
+    "recorded": "the cases above",
+    "notRecorded": [
+      "Managed pluginRedirects (ticket 64) and marketplaces from a web address or GitHub.",
+      "Automatic update of a git marketplace in the background: every git change is taken up by marketplace update.",
+      "A marketplace file without read permission; 'cannot be read' is a file that is gone."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder in any spelling; <isoTime> a time; <commit> a commit id.",
+    "Times of install records are left out. Built-in plugins are left out of lists and of init. plugin details is reduced to name, description, source, skills and hooks. A successful marketplace add is left out.",
+    "plugin list --json is kept only in some cases. plugin list is one line for each plugin, its rows joined by a bar."
+  ],
+  "cases": [
+    {
+      "name": "u-rename",
+      "does": "user scope only, with saved options and a file in the data folder: kit renamed to kit2",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit2"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              },
+              "pluginConfigs": {
+                "kit2@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=user installPath=cache/probe-market/kit2/1.0.0 version=1.0.0"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit2@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit2 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit2@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit2\\1.0.0",
+              "readFromFolder": "<run>\\probe-market\\plugins\\kit2",
+              "folderVersion": "1.0.0",
+              "projectEnabled": false,
+              "hasUserConfig": true
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-rename-git",
+      "does": "user scope only, with saved options and a file in the data folder: the same in a git marketplace",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2, committed"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              },
+              "pluginConfigs": {
+                "kit2@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=user installPath=cache/probe-market/kit2/1.0.0 version=1.0.0 gitCommitSha=<commit>"
+              ]
+            },
+            "cache": [
+              "probe-market/kit2/1.0.0",
+              "probe-market/kit/1.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit2@probe-market | Version: 1.0.0 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit2\\1.0.0"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the second start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=user installPath=cache/probe-market/kit2/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit2\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit2/1.0.0",
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "u-rename-data",
+      "does": "user scope only, with saved options and a file in the data folder: kit renamed to kit2; the plugin's hook prints its data folder and option variables",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit2"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1",
+            "hookOutput": "PROBE data: dir: kit2-probe-market CLAUDE_PLUGIN_OPTION_GREETING=hello"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              },
+              "pluginConfigs": {
+                "kit2@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=user installPath=cache/probe-market/kit2/1.0.0 version=1.0.0"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ],
+            "data": [
+              "kit-probe-market",
+              "kit-probe-market/note.txt",
+              "kit2-probe-market"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit2@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit2 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-rename-disabled",
+      "does": "user scope only, with saved options and a file in the data folder: kit disabled, then renamed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "run": "plugin disable kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully disabled plugin: kit (scope: user)"
+          ]
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": false
+              },
+              "pluginConfigs": {
+                "kit@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": [
+              "kit-probe-market",
+              "kit-probe-market/note.txt"
+            ]
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × disabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-rename-project",
+      "does": "kit installed at project scope, then renamed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market --scope project",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: project)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "pluginConfigs": {
+                "kit@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "project settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=project installPath=cache/probe-market/kit/1.0.0 version=1.0.0 projectPath=<run>\\ws entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": [
+              "kit-probe-market",
+              "kit-probe-market/note.txt"
+            ]
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit2"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "pluginConfigs": {
+                "kit2@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "project settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {}
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-chain",
+      "does": "user scope only, with saved options and a file in the data folder: renames kit to kit2 to kit3, kit3 listed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "renames is kit to kit2 to kit3; kit3 is listed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit3@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit3"
+            ],
+            "skills": [
+              "kit3:greet-kit",
+              "kit3:greet-kit3"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit3@probe-market": true
+              },
+              "pluginConfigs": {
+                "kit3@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit3@probe-market": [
+                "scope=user installPath=cache/probe-market/kit3/1.0.0 version=1.0.0"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit3@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit3 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-null",
+      "does": "user scope only, with saved options and a file in the data folder: kit removed, renames says null",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is removed and renames says null"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {}
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × disabled"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": false,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "projectEnabled": false
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-rename",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: kit renamed to kit2",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is renamed to kit2 (folder, entry, renames)"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit2"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              },
+              "pluginConfigs": {
+                "kit2@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "project settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              }
+            },
+            "local settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=local installPath=cache/probe-market/kit2/1.0.0 version=1.0.0 projectPath=<run>\\ws"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit2@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit2 | Scope: local | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit2@probe-market",
+              "version": "1.0.0",
+              "scope": "local",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit2\\1.0.0",
+              "readFromFolder": "<run>\\probe-market\\plugins\\kit2",
+              "folderVersion": "1.0.0",
+              "projectPath": "<run>\\ws",
+              "projectEnabled": true,
+              "hasUserConfig": true
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "g-rename",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: the same in a git marketplace",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is renamed to kit2 (folder, entry, renames), committed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after a start before the update",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              },
+              "pluginConfigs": {
+                "kit2@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "project settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              }
+            },
+            "local settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=local installPath=cache/probe-market/kit2/1.0.0 version=1.0.0 gitCommitSha=<commit> projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit2@probe-market | Version: 1.0.0 | Scope: local | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit2\\1.0.0"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the second start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit2@probe-market": [
+                "scope=local projectPath=<run>\\ws installPath=cache/probe-market/kit2/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit2\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit2/1.0.0",
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "d-rename-only-map",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: renames says kit is kit2 while kit is still listed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "renames says kit is kit2, and kit is still listed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: √ enabled",
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: local | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-rename-nowhere",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: renamed to a name that is not listed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "renames says kit is kit2, kit2 is not listed, kit is removed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-chain",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: a chain that ends at a name that is not listed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "renames is kit to kit2 to kit3; kit3 is listed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-circle",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: a circle of renames",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "renames is kit to kit2 to kit; neither is listed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-null",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: renamed to null",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is removed and renames says null"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {}
+            },
+            "project settings": {
+              "enabledPlugins": {}
+            },
+            "local settings": {
+              "enabledPlugins": {}
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × disabled"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": false,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "projectEnabled": false
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "g-null",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: renamed to null, git",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is removed and renames says null, committed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after a start before the update",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {}
+            },
+            "project settings": {
+              "enabledPlugins": {}
+            },
+            "local settings": {
+              "enabledPlugins": {}
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × disabled",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × disabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-both-new-false",
+      "does": "user settings enable kit true and kit2 false; kit renamed to kit2",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "user settings enable kit (True) and kit2 (False)"
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "kit2@probe-market": false
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit2@probe-market": false
+              }
+            },
+            "plugins/installed_plugins.json": {}
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-both-old-false",
+      "does": "user settings enable kit false and kit2 true; kit renamed to kit2",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "user settings enable kit (False) and kit2 (True)"
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": false,
+                "kit2@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "kit is renamed to kit2"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit2@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit2"
+            ],
+            "skills": [
+              "kit2:greet-kit",
+              "kit2:greet-kit2"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "kit2@probe-market": [
+                "scope=user installPath=cache/probe-market/kit2/1.0.0 version=1.0.0"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit2@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit2 | Scope: user | Status: √ enabled",
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × disabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-badjson",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: marketplace.json is not JSON and holds a rename",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "marketplace.json is not JSON (and holds a rename)"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "errors": [
+                "Marketplace probe-market failed to load: cache-miss"
+              ],
+              "errorDetails": [
+                {
+                  "type": "marketplace-load-failed",
+                  "marketplace": "probe-market",
+                  "cause": "load-failed"
+                }
+              ],
+              "projectEnabled": true
+            },
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "local",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "projectPath": "<run>\\ws",
+              "errors": [
+                "Marketplace probe-market failed to load: cache-miss"
+              ],
+              "errorDetails": [
+                {
+                  "type": "marketplace-load-failed",
+                  "marketplace": "probe-market",
+                  "cause": "load-failed"
+                }
+              ],
+              "projectEnabled": true
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-missing",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: marketplace.json is gone",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "marketplace.json is gone"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "g-badjson-copy",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: the installed copy of a git marketplace's file is not JSON",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "the installed copy of marketplace.json is not JSON"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "g-missing-copy",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: the installed copy of a git marketplace's file is gone",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "the installed copy of marketplace.json is gone"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "g-badjson-update",
+      "does": "the git repository's file becomes not JSON, then marketplace update",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "data": [],
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "the repository's marketplace.json becomes not JSON"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 1,
+          "stdout": [
+            "Updating marketplace: probe-market..."
+          ],
+          "stderr": [
+            "× Failed to update marketplace(s): Failed to refresh marketplace 'probe-market': The marketplace.json file is no longer present in this repository.",
+            "This marketplace may have been deprecated or moved to a new location.",
+            "Source: https://git.example.test/probe-market.git",
+            "You can remove this marketplace with: claude plugin marketplace remove probe-market",
+            "Details: the repository does have a marketplace.json, but it isn't a valid marketplace file: Invalid JSON in <run>\\profile\\plugins\\marketplaces\\probe-market..~zvpxgb\\.claude-plugin\\marketplace.json: JSON Parse error: Unexpected EOF"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the first start",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-unlisted-true",
+      "repeats": {
+        "runs": 8,
+        "pluginConfigsRemoved": 4,
+        "dataFolderRemoved": 0,
+        "note": "Three of the runs held the reply back for four seconds; two of them removed pluginConfigs. The steps below are those of a run that kept it. The git case was run twice: one kept it, one removed it."
+      },
+      "does": "user scope only, with saved options and a file in the data folder: kit no longer listed, forceRemoveDeletedPlugins true",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is no longer listed, forceRemoveDeletedPlugins true"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {
+                "kit@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {},
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-unlisted-false",
+      "does": "user scope only, with saved options and a file in the data folder: the same with false",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is no longer listed, forceRemoveDeletedPlugins false"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "errors": [
+                "Plugin kit not found in marketplace probe-market"
+              ],
+              "errorDetails": [
+                {
+                  "type": "plugin-not-found",
+                  "plugin": "kit",
+                  "marketplace": "probe-market",
+                  "cause": "not-listed"
+                }
+              ],
+              "projectEnabled": false
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-unlisted-true-git",
+      "does": "user scope only, with saved options and a file in the data folder: true, git marketplace",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file, user scope only"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "kit is no longer listed, forceRemoveDeletedPlugins true, committed"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {
+                "kit@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "plugins/installed_plugins.json": {},
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "u-unlisted-true-badjson",
+      "does": "user scope only, with saved options and a file in the data folder: true, in a file that is not JSON",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "saved options and a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {
+            "project settings": null,
+            "local settings": null
+          }
+        },
+        {
+          "changed": "forceRemoveDeletedPlugins true in a file that is not JSON"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Marketplace probe-market failed to load: cache-miss"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-unlisted-absent",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: kit no longer listed, no forceRemoveDeletedPlugins",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is no longer listed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-unlisted-false",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: false",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is no longer listed, forceRemoveDeletedPlugins false"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "d-unlisted-true",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: true",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is no longer listed, forceRemoveDeletedPlugins true"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {
+                "kit@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            },
+            "local settings": {
+              "enabledPlugins": {}
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=local projectPath=<run>\\ws installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "changed": {
+            "plugins/installed_plugins.json": {},
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "g-unlisted-true",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: true, git",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is no longer listed, forceRemoveDeletedPlugins true"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after a start before the update",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {
+                "kit@probe-market": {
+                  "options": {
+                    "greeting": "hello"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=local projectPath=<run>\\ws installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "g-unlisted-absent",
+      "does": "kit installed at user scope, enabled also by project and local settings, with saved options and a data file: absent, git",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "options, project and local enabledPlugins, a data file"
+        },
+        {
+          "state": "installed",
+          "differsFromBaseline": {}
+        },
+        {
+          "changed": "kit is no longer listed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after a start before the update",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}",
+                "scope=local installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"} projectPath=<run>\\ws"
+              ]
+            }
+          }
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "state": "after marketplace update",
+          "unchanged": true
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the first start",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Scope: user | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market",
+            "kit@probe-market | Version: 1.0.0 | Scope: local | Status: × failed to load | Error: Plugin kit not found in marketplace probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "after the second start",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "name": "dep-same",
+      "does": "kit depends on near, near on nearer, all in probe-market",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user) (+ 2 dependencies: near, nearer)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "near@probe-market": true,
+                "nearer@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "near@probe-market": [
+                "scope=user installPath=cache/probe-market/near/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/near\"}"
+              ],
+              "nearer@probe-market": [
+                "scope=user installPath=cache/probe-market/nearer/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/nearer\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0",
+              "probe-market/near/1.0.0",
+              "probe-market/nearer/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: √ enabled",
+            "near@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\near | Scope: user | Status: √ enabled",
+            "nearer@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\nearer | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit",
+              "near@probe-market 1.0.0 <run>\\probe-market\\plugins\\near",
+              "nearer@probe-market 1.0.0 <run>\\probe-market\\plugins\\nearer"
+            ],
+            "skills": [
+              "kit:greet-kit",
+              "near:greet-near",
+              "nearer:greet-nearer"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-allowed",
+      "does": "kit depends on dep@friend-market; probe-market allows friend-market",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user) (+ 1 dependency: dep)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "dep@friend-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "dep@friend-market": [
+                "scope=user installPath=cache/friend-market/dep/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/dep\"}"
+              ]
+            },
+            "cache": [
+              "friend-market/dep/1.0.0",
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "dep@friend-market | Version: 1.0.0 | Read from: <run>\\friend-market\\plugins\\dep | Scope: user | Status: √ enabled",
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "dep@friend-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\friend-market\\dep\\1.0.0",
+              "readFromFolder": "<run>\\friend-market\\plugins\\dep",
+              "folderVersion": "1.0.0",
+              "projectEnabled": false,
+              "hasUserConfig": true
+            },
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "readFromFolder": "<run>\\probe-market\\plugins\\kit",
+              "folderVersion": "1.0.0",
+              "projectEnabled": false,
+              "hasUserConfig": true
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit",
+              "dep@friend-market 1.0.0 <run>\\friend-market\\plugins\\dep"
+            ],
+            "skills": [
+              "kit:greet-kit",
+              "dep:greet-dep"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-denied",
+      "does": "the same without the allowance",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit@probe-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0",
+              "readFromFolder": "<run>\\probe-market\\plugins\\kit",
+              "folderVersion": "1.0.0",
+              "errors": [
+                "Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+              ],
+              "errorDetails": [
+                {
+                  "type": "dependency-unsatisfied",
+                  "plugin": "kit",
+                  "dependency": "dep@friend-market",
+                  "cause": "not-found"
+                }
+              ],
+              "projectEnabled": false,
+              "hasUserConfig": true
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-denied-other-allowed",
+      "does": "probe-market allows far-market only",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-root-only",
+      "does": "probe-market allows friend-market; dep depends on far@far-market, which friend-market allows",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user) (+ 1 dependency: dep)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "dep@friend-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "dep@friend-market": [
+                "scope=user installPath=cache/friend-market/dep/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/dep\"}"
+              ]
+            },
+            "cache": [
+              "friend-market/dep/1.0.0",
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "dep@friend-market | Version: 1.0.0 | Read from: <run>\\friend-market\\plugins\\dep | Scope: user | Status: × failed to load | Error: Dependency \"far@far-market\" is not installed — run `claude plugin install far@far-market`, or check that its marketplace is added",
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"dep@friend-market\" is disabled — enable it or remove the dependency"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "dep@friend-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"far@far-market\" is not installed — run `claude plugin install far@far-market`, or check that its marketplace is added"
+              },
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"dep@friend-market\" is disabled — enable it or remove the dependency"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-root-names-far",
+      "does": "probe-market allows friend-market and far-market; dep depends on far@far-market",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user) (+ 2 dependencies: dep, far)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "dep@friend-market": true,
+                "far@far-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "dep@friend-market": [
+                "scope=user installPath=cache/friend-market/dep/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/dep\"}"
+              ],
+              "far@far-market": [
+                "scope=user installPath=cache/far-market/far/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/far\"}"
+              ]
+            },
+            "cache": [
+              "far-market/far/1.0.0",
+              "friend-market/dep/1.0.0",
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "dep@friend-market | Version: 1.0.0 | Read from: <run>\\friend-market\\plugins\\dep | Scope: user | Status: √ enabled",
+            "far@far-market | Version: 1.0.0 | Read from: <run>\\far-market\\plugins\\far | Scope: user | Status: √ enabled",
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit",
+              "dep@friend-market 1.0.0 <run>\\friend-market\\plugins\\dep",
+              "far@far-market 1.0.0 <run>\\far-market\\plugins\\far"
+            ],
+            "skills": [
+              "kit:greet-kit",
+              "dep:greet-dep",
+              "far:greet-far"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-near-then-far",
+      "does": "kit depends on near of its own marketplace, near on dep@friend-market, not allowed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user) (+ 1 dependency: near)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "near@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "near@probe-market": [
+                "scope=user installPath=cache/probe-market/near/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/near\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0",
+              "probe-market/near/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"near@probe-market\" is disabled — enable it or remove the dependency",
+            "near@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\near | Scope: user | Status: × failed to load | Error: Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "near@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+              },
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"near@probe-market\" is disabled — enable it or remove the dependency"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-market-not-added",
+      "does": "allowed, but friend-market is not added",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user). Warning: dependency \"dep@friend-market\" was not installed (no marketplace you have added lists it). \"kit\" will not load without it",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-missing",
+      "does": "a dependency that no marketplace lists",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user). Warning: dependency \"absent@probe-market\" was not installed (no marketplace you have added lists it). \"kit\" will not load without it",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"absent@probe-market\" is not installed — run `claude plugin install absent@probe-market`, or check that its marketplace is added"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"absent@probe-market\" is not installed — run `claude plugin install absent@probe-market`, or check that its marketplace is added"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dep-allow-removed",
+      "does": "installed while allowed, then the allowance is removed",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user) (+ 1 dependency: dep)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "dep@friend-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "dep@friend-market": [
+                "scope=user installPath=cache/friend-market/dep/1.0.0 version=1.0.0 auto=True entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/dep\"}"
+              ]
+            },
+            "cache": [
+              "friend-market/dep/1.0.0",
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the allowance is removed"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit",
+              "dep@friend-market 1.0.0 <run>\\friend-market\\plugins\\dep"
+            ],
+            "skills": [
+              "kit:greet-kit",
+              "dep:greet-dep"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the start",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "dep@friend-market | Version: 1.0.0 | Read from: <run>\\friend-market\\plugins\\dep | Scope: user | Status: √ enabled",
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: √ enabled"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dep-by-hand",
+      "does": "dep-denied, then plugin install dep@friend-market",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "after install",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: × failed to load | Error: Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": [],
+            "plugin_errors": [
+              {
+                "plugin": "kit@probe-market",
+                "type": "dependency-unsatisfied",
+                "message": "Dependency \"dep@friend-market\" is not installed — run `claude plugin install dep@friend-market`, or check that its marketplace is added"
+              }
+            ]
+          }
+        },
+        {
+          "run": "plugin install dep@friend-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"dep@friend-market\"...√ Successfully installed plugin: dep@friend-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure dep@friend-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "dep@friend-market | Version: 1.0.0 | Read from: <run>\\friend-market\\plugins\\dep | Scope: user | Status: √ enabled",
+            "kit@probe-market | Version: 1.0.0 | Read from: <run>\\probe-market\\plugins\\kit | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit",
+              "dep@friend-market 1.0.0 <run>\\friend-market\\plugins\\dep"
+            ],
+            "skills": [
+              "kit:greet-kit",
+              "dep:greet-dep"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "after the dependency",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true,
+                "dep@friend-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ],
+              "dep@friend-market": [
+                "scope=user installPath=cache/friend-market/dep/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/dep\"}"
+              ]
+            },
+            "cache": [
+              "friend-market/dep/1.0.0",
+              "probe-market/kit/1.0.0"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "d-edit-description",
+      "does": "directory marketplace: the entry's description changes; update; then a new version; update",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the entry's description changes, no new version"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "look",
+          "unchanged": true
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: Edited description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "kit is read from its folder, <run>\\probe-market\\plugins\\kit: nothing to update. Edits there take effect at the next session start or /reload-plugins.",
+            "√ kit is already at the latest version (1.0.0)."
+          ]
+        },
+        {
+          "state": "after plugin update",
+          "unchanged": true
+        },
+        {
+          "changed": "plugin.json of both folders and the entry say version 2.0.0"
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ Plugin \"kit\" updated from 1.0.0 to 2.0.0 for scope user. Restart to apply changes."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 2.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/2.0.0 version=2.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at",
+              "probe-market/kit/2.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 2.0.0",
+            "Description: Edited description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d-edit-hooks",
+      "does": "the same for the entry's hooks",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the entry's hooks changes, no new version"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1",
+            "hookOutput": "ENTRY-HOOK"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "data": [
+              "kit-probe-market"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (1)  UserPromptSubmit  (harness-only — no model context cost)"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "kit is read from its folder, <run>\\probe-market\\plugins\\kit: nothing to update. Edits there take effect at the next session start or /reload-plugins.",
+            "√ kit is already at the latest version (1.0.0)."
+          ]
+        },
+        {
+          "state": "after plugin update",
+          "unchanged": true
+        },
+        {
+          "changed": "plugin.json of both folders and the entry say version 2.0.0"
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ Plugin \"kit\" updated from 1.0.0 to 2.0.0 for scope user. Restart to apply changes."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 2.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1",
+            "hookOutput": "ENTRY-HOOK"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/2.0.0 version=2.0.0 entryDeclarations={\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo ENTRY-HOOK\"}]}]},\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at",
+              "probe-market/kit/2.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 2.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (1)  UserPromptSubmit  (harness-only — no model context cost)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d-edit-source",
+      "does": "the same for the entry's source",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the entry's source changes, no new version"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\probe-market\\plugins\\kit2src"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit SRC2"
+          }
+        },
+        {
+          "state": "look",
+          "unchanged": true
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "kit is read from its folder, <run>\\probe-market\\plugins\\kit2src: nothing to update. Edits there take effect at the next session start or /reload-plugins.",
+            "√ kit is already at the latest version (1.0.0)."
+          ]
+        },
+        {
+          "state": "after plugin update",
+          "unchanged": true
+        },
+        {
+          "changed": "plugin.json of both folders and the entry say version 2.0.0"
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ Plugin \"kit\" updated from 1.0.0 to 2.0.0 for scope user. Restart to apply changes."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 2.0.0 <run>\\probe-market\\plugins\\kit2src"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit SRC2"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/2.0.0 version=2.0.0 entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit2src\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at",
+              "probe-market/kit/2.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 2.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "g-edit-description",
+      "does": "git marketplace: the entry's description changes; update; then a new version; update",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the entry's description changes, no new version"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "look",
+          "unchanged": true
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: Edited description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ kit is already at the latest version (1.0.0)."
+          ]
+        },
+        {
+          "state": "after plugin update",
+          "unchanged": true
+        },
+        {
+          "changed": "plugin.json of both folders and the entry say version 2.0.0"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ Plugin \"kit\" updated from 1.0.0 to 2.0.0 for scope user. Restart to apply changes."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 2.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\2.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/2.0.0 version=2.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at",
+              "probe-market/kit/2.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 2.0.0",
+            "Description: Edited description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "g-edit-hooks",
+      "does": "the same for the entry's hooks",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the entry's hooks changes, no new version"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "look",
+          "unchanged": true
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (1)  UserPromptSubmit  (harness-only — no model context cost)"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "Some of the marketplace's changes to \"kit\" aren't applied. They arrive with the next version. To take them now, if you trust them, uninstall and reinstall.",
+            "√ kit is already at the latest version (1.0.0)."
+          ]
+        },
+        {
+          "state": "after plugin update",
+          "unchanged": true
+        },
+        {
+          "changed": "plugin.json of both folders and the entry say version 2.0.0"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ Plugin \"kit\" updated from 1.0.0 to 2.0.0 for scope user. Restart to apply changes."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 2.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\2.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1",
+            "hookOutput": "ENTRY-HOOK"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/2.0.0 version=2.0.0 gitCommitSha=<commit> entryDeclarations={\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo ENTRY-HOOK\"}]}]},\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at",
+              "probe-market/kit/2.0.0"
+            ],
+            "data": [
+              "kit-probe-market"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 2.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (1)  UserPromptSubmit  (harness-only — no model context cost)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "g-edit-source",
+      "does": "the same for the entry's source",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "changed": "the entry's source changes, no new version"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "sameAsTheStartBefore": true
+        },
+        {
+          "state": "look",
+          "unchanged": true
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "Some of the marketplace's changes to \"kit\" aren't applied. They arrive with the next version. To take them now, if you trust them, uninstall and reinstall.",
+            "√ kit is already at the latest version (1.0.0)."
+          ]
+        },
+        {
+          "state": "after plugin update",
+          "unchanged": true
+        },
+        {
+          "changed": "plugin.json of both folders and the entry say version 2.0.0"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "plugin update kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Checking for updates for plugin \"kit@probe-market\"…",
+            "√ Plugin \"kit\" updated from 1.0.0 to 2.0.0 for scope user. Restart to apply changes."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 2.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\2.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit SRC2"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/2.0.0 version=2.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit2src\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0  .orphaned_at",
+              "probe-market/kit/2.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 2.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "g-reinstall-description",
+      "does": "git: the entry's description changes, then uninstall and install",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "the entry's description changes, no new version"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "plugin uninstall kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully uninstalled plugin: kit (scope: user)"
+          ]
+        },
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: Edited description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "g-reinstall-hooks",
+      "does": "the same for hooks",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "the entry's hooks changes, no new version"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "plugin uninstall kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully uninstalled plugin: kit (scope: user)"
+          ]
+        },
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1",
+            "hookOutput": "ENTRY-HOOK"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"echo ENTRY-HOOK\"}]}]},\"strict\":true,\"relativeSource\":\"./plugins/kit\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": [
+              "kit-probe-market"
+            ]
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (1)  UserPromptSubmit  (harness-only — no model context cost)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "g-reinstall-source",
+      "does": "the same for source",
+      "steps": [
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "changed": "the entry's source changes, no new version"
+        },
+        {
+          "run": "plugin marketplace update probe-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: probe-market...Refreshing marketplace cache (timeout: 120s)…",
+            "Cloning repository (timeout: 120s): https://git.example.test/probe-market.git",
+            "Replacing the existing marketplace clone…",
+            "Clone complete, validating marketplace…",
+            "√ Successfully updated marketplace: probe-market"
+          ]
+        },
+        {
+          "run": "plugin uninstall kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully uninstalled plugin: kit (scope: user)"
+          ]
+        },
+        {
+          "run": "plugin install kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@probe-market\"...√ Successfully installed plugin: kit@probe-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@probe-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@probe-market 1.0.0 <run>\\profile\\plugins\\cache\\probe-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit SRC2"
+          }
+        },
+        {
+          "state": "look",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {
+                "kit@probe-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@probe-market": [
+                "scope=user installPath=cache/probe-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"relativeSource\":\"./plugins/kit2src\"}"
+              ]
+            },
+            "cache": [
+              "probe-market/kit/1.0.0"
+            ],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin details kit@probe-market",
+          "exit": 0,
+          "stdout": [
+            "kit 1.0.0",
+            "Description: First description",
+            "Source: kit@probe-market",
+            "Skills (1)  greet-kit",
+            "Hooks (0)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "set-url",
+      "does": "a settings marketplace, not yet added: marketplace list, install, -p, update",
+      "steps": [
+        {
+          "run": "plugin marketplace list",
+          "exit": 0,
+          "stdout": [
+            "Configured marketplaces:",
+            "> anthropic-plugin-directory",
+            "Source: Built in (Anthropic Directory)"
+          ]
+        },
+        {
+          "run": "plugin marketplace list --json",
+          "exit": 0,
+          "stdout": [
+            "[]"
+          ]
+        },
+        {
+          "run": "plugin install kit@inline-market",
+          "exit": 1,
+          "stdout": [
+            "Installing plugin \"kit@inline-market\"..."
+          ],
+          "stderr": [
+            "× Failed to install plugin \"kit@inline-market\": Plugin \"kit\" not found in marketplace \"inline-market\". That marketplace has an entry under extraKnownMarketplaces in your settings, but it hasn't been added. To add it, run `claude -p /usage` with the environment variable CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1 set, then run the install again. If it still isn't added, check or change that entry."
+          ]
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "run": "plugin marketplace update inline-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: inline-market...√ Successfully updated marketplace: inline-market"
+          ]
+        },
+        {
+          "state": "after update",
+          "changed": {
+            "plugins/known_marketplaces.json": {
+              "inline-market": {
+                "source": {
+                  "source": "settings",
+                  "name": "inline-market",
+                  "plugins": [
+                    {
+                      "name": "kit",
+                      "source": {
+                        "source": "url",
+                        "url": "https://git.example.test/kit.git"
+                      },
+                      "description": "From settings"
+                    }
+                  ]
+                },
+                "installLocation": "<run>\\profile\\plugins\\marketplaces\\inline-market"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-add-cli",
+      "does": "marketplace remove of a settings marketplace that is not yet added",
+      "steps": [
+        {
+          "run": "plugin marketplace remove inline-market",
+          "exit": 1,
+          "stdout": [],
+          "stderr": [
+            "× Failed to remove marketplace: Marketplace 'inline-market' not found"
+          ]
+        },
+        {
+          "state": "after remove",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-enabled-only",
+      "does": "enabledPlugins names kit@inline-market, then one -p go",
+      "steps": [
+        {
+          "changed": "enabledPlugins names kit@inline-market"
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "after the start",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              },
+              "enabledPlugins": {
+                "kit@inline-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {},
+            "plugins/known_marketplaces.json": {
+              "inline-market": {
+                "source": {
+                  "source": "settings",
+                  "name": "inline-market",
+                  "plugins": [
+                    {
+                      "name": "kit",
+                      "source": {
+                        "source": "url",
+                        "url": "https://git.example.test/kit.git"
+                      },
+                      "description": "From settings"
+                    }
+                  ]
+                },
+                "installLocation": "<run>\\profile\\plugins\\marketplaces\\inline-market"
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        }
+      ]
+    },
+    {
+      "name": "set-update",
+      "does": "marketplace update first, then install, -p, update, remove",
+      "steps": [
+        {
+          "run": "plugin marketplace update inline-market",
+          "exit": 1,
+          "stdout": [
+            "Updating marketplace: inline-market..."
+          ],
+          "stderr": [
+            "× Failed to update marketplace(s): Marketplace 'inline-market' not found. Available marketplaces: anthropic-plugin-directory"
+          ]
+        },
+        {
+          "state": "before install",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin marketplace list",
+          "exit": 0,
+          "stdout": [
+            "Configured marketplaces:",
+            "> anthropic-plugin-directory",
+            "Source: Built in (Anthropic Directory)"
+          ]
+        },
+        {
+          "run": "plugin marketplace list --json",
+          "exit": 0,
+          "stdout": [
+            "[]"
+          ]
+        },
+        {
+          "run": "plugin install kit@inline-market",
+          "exit": 1,
+          "stdout": [
+            "Installing plugin \"kit@inline-market\"..."
+          ],
+          "stderr": [
+            "× Failed to install plugin \"kit@inline-market\": Plugin \"kit\" not found in marketplace \"inline-market\". That marketplace has an entry under extraKnownMarketplaces in your settings, but it hasn't been added. To add it, run `claude -p /usage` with the environment variable CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1 set, then run the install again. If it still isn't added, check or change that entry."
+          ]
+        },
+        {
+          "state": "installed",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "run": "plugin marketplace update inline-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: inline-market...√ Successfully updated marketplace: inline-market"
+          ]
+        },
+        {
+          "run": "plugin marketplace remove inline-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully removed marketplace: inline-market"
+          ]
+        },
+        {
+          "state": "after remove",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-sync",
+      "does": "CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1 and -p /usage first, then install, -p, update, remove",
+      "steps": [
+        {
+          "run": "-p /usage",
+          "exit": 0,
+          "stdout": "the usage report"
+        },
+        {
+          "state": "before install",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "plugins/known_marketplaces.json": {
+              "inline-market": {
+                "source": {
+                  "source": "settings",
+                  "name": "inline-market",
+                  "plugins": [
+                    {
+                      "name": "kit",
+                      "source": {
+                        "source": "url",
+                        "url": "https://git.example.test/kit.git"
+                      },
+                      "description": "From settings"
+                    }
+                  ]
+                },
+                "installLocation": "<run>\\profile\\plugins\\marketplaces\\inline-market"
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin marketplace list",
+          "exit": 0,
+          "stdout": [
+            "Configured marketplaces:",
+            "> anthropic-plugin-directory",
+            "Source: Built in (Anthropic Directory)",
+            "> inline-market"
+          ]
+        },
+        {
+          "run": "plugin marketplace list --json",
+          "exit": 0,
+          "stdout": [
+            "[",
+            "{",
+            "\"name\": \"inline-market\",",
+            "\"source\": \"settings\",",
+            "\"installLocation\": \"<run>\\\\profile\\\\plugins\\\\marketplaces\\\\inline-market\"",
+            "}",
+            "]"
+          ]
+        },
+        {
+          "run": "plugin install kit@inline-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@inline-market\"...√ Successfully installed plugin: kit@inline-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@inline-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              },
+              "enabledPlugins": {
+                "kit@inline-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@inline-market": [
+                "scope=user installPath=cache/inline-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"sourceIsExternal\":true}"
+              ]
+            },
+            "cache": [
+              "inline-market/kit/1.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@inline-market | Version: 1.0.0 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "plugin list --json",
+          "exit": 0,
+          "plugins": [
+            {
+              "id": "kit@inline-market",
+              "version": "1.0.0",
+              "scope": "user",
+              "enabled": true,
+              "installPath": "<run>\\profile\\plugins\\cache\\inline-market\\kit\\1.0.0",
+              "projectEnabled": false,
+              "hasUserConfig": true
+            }
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@inline-market 1.0.0 <run>\\profile\\plugins\\cache\\inline-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "run": "plugin marketplace update inline-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: inline-market...√ Successfully updated marketplace: inline-market"
+          ]
+        },
+        {
+          "run": "plugin marketplace remove inline-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully removed marketplace: inline-market",
+            "Also uninstalled 1 plugin from this marketplace:",
+            "kit@inline-market",
+            "The removal also deletes their saved options, secrets and data where it can.",
+            "To use a plugin again, add the marketplace back and reinstall the plugin."
+          ]
+        },
+        {
+          "state": "after remove",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "extraKnownMarketplaces": {}
+            },
+            "plugins/installed_plugins.json": {},
+            "cache": [
+              "inline-market/kit/1.0.0  .orphaned_at"
+            ],
+            "plugins/known_marketplaces.json": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-print",
+      "does": "one -p go first, then install, -p, update, remove",
+      "steps": [
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "state": "before install",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "plugins/known_marketplaces.json": {
+              "inline-market": {
+                "source": {
+                  "source": "settings",
+                  "name": "inline-market",
+                  "plugins": [
+                    {
+                      "name": "kit",
+                      "source": {
+                        "source": "url",
+                        "url": "https://git.example.test/kit.git"
+                      },
+                      "description": "From settings"
+                    }
+                  ]
+                },
+                "installLocation": "<run>\\profile\\plugins\\marketplaces\\inline-market"
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin marketplace list",
+          "exit": 0,
+          "stdout": [
+            "Configured marketplaces:",
+            "> anthropic-plugin-directory",
+            "Source: Built in (Anthropic Directory)",
+            "> inline-market"
+          ]
+        },
+        {
+          "run": "plugin marketplace list --json",
+          "exit": 0,
+          "stdout": [
+            "[",
+            "{",
+            "\"name\": \"inline-market\",",
+            "\"source\": \"settings\",",
+            "\"installLocation\": \"<run>\\\\profile\\\\plugins\\\\marketplaces\\\\inline-market\"",
+            "}",
+            "]"
+          ]
+        },
+        {
+          "run": "plugin install kit@inline-market",
+          "exit": 0,
+          "stdout": [
+            "Installing plugin \"kit@inline-market\"...√ Successfully installed plugin: kit@inline-market (scope: user)",
+            "1 userConfig option not yet set — run /plugin configure kit@inline-market in Claude Code, or pass --config KEY=VALUE."
+          ]
+        },
+        {
+          "state": "installed",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": {
+                          "source": "url",
+                          "url": "https://git.example.test/kit.git"
+                        },
+                        "description": "From settings"
+                      }
+                    ]
+                  }
+                }
+              },
+              "enabledPlugins": {
+                "kit@inline-market": true
+              }
+            },
+            "plugins/installed_plugins.json": {
+              "kit@inline-market": [
+                "scope=user installPath=cache/inline-market/kit/1.0.0 version=1.0.0 gitCommitSha=<commit> entryDeclarations={\"strict\":true,\"sourceIsExternal\":true}"
+              ]
+            },
+            "cache": [
+              "inline-market/kit/1.0.0"
+            ]
+          }
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": [
+            "kit@inline-market | Version: 1.0.0 | Scope: user | Status: √ enabled"
+          ]
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [
+              "kit@inline-market 1.0.0 <run>\\profile\\plugins\\cache\\inline-market\\kit\\1.0.0"
+            ],
+            "skills": [
+              "kit:greet-kit"
+            ]
+          },
+          "request": {
+            "skillListDescription": "Greet from kit V1"
+          }
+        },
+        {
+          "run": "plugin marketplace update inline-market",
+          "exit": 0,
+          "stdout": [
+            "Updating marketplace: inline-market...√ Successfully updated marketplace: inline-market"
+          ]
+        },
+        {
+          "run": "plugin marketplace remove inline-market",
+          "exit": 0,
+          "stdout": [
+            "√ Successfully removed marketplace: inline-market",
+            "Also uninstalled 1 plugin from this marketplace:",
+            "kit@inline-market",
+            "The removal also deletes their saved options, secrets and data where it can.",
+            "To use a plugin again, add the marketplace back and reinstall the plugin."
+          ]
+        },
+        {
+          "state": "after remove",
+          "changed": {
+            "user settings": {
+              "enabledPlugins": {},
+              "extraKnownMarketplaces": {}
+            },
+            "plugins/installed_plugins.json": {},
+            "cache": [
+              "inline-market/kit/1.0.0  .orphaned_at"
+            ],
+            "plugins/known_marketplaces.json": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-relative-sync",
+      "does": "a settings marketplace whose plugin has a relative source",
+      "steps": [
+        {
+          "run": "-p /usage",
+          "exit": 0,
+          "stdout": "the usage report",
+          "stderr": [
+            "These settings entries were skipped; the rest of each source is in effect:",
+            "<run>\\profile\\settings.json (extraKnownMarketplaces.inline-market): Invalid marketplace entry was ignored: source.plugins.0: Plugins in a settings-sourced marketplace must use remote sources (github, git-subdir, npm, url, archive, command). Relative-path sources like \"./foo\" have no m…",
+            "Fix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead."
+          ]
+        },
+        {
+          "state": "before install",
+          "changed": {
+            "user settings": {
+              "extraKnownMarketplaces": {
+                "inline-market": {
+                  "source": {
+                    "source": "settings",
+                    "name": "inline-market",
+                    "plugins": [
+                      {
+                        "name": "kit",
+                        "source": "./plugins/kit"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "cache": [],
+            "data": []
+          }
+        },
+        {
+          "run": "plugin marketplace list",
+          "exit": 0,
+          "stdout": [
+            "Configured marketplaces:",
+            "> anthropic-plugin-directory",
+            "Source: Built in (Anthropic Directory)"
+          ]
+        },
+        {
+          "run": "plugin marketplace list --json",
+          "exit": 0,
+          "stdout": [
+            "[]"
+          ]
+        },
+        {
+          "run": "plugin install kit@inline-market",
+          "exit": 1,
+          "stdout": [
+            "Installing plugin \"kit@inline-market\"..."
+          ],
+          "stderr": [
+            "× Failed to install plugin \"kit@inline-market\": Plugin \"kit\" not found in marketplace \"inline-market\". No marketplace by that name has been added. Check the name. If it's right, ask whoever shared the plugin for the marketplace's source (a GitHub repository, git URL, or path), run `claude plugin marketplace add <source>`, then run the install again."
+          ]
+        },
+        {
+          "state": "installed",
+          "unchanged": true
+        },
+        {
+          "run": "plugin list",
+          "exit": 0,
+          "stdout": []
+        },
+        {
+          "run": "-p go --output-format stream-json --verbose",
+          "exit": 0,
+          "init": {
+            "plugins": [],
+            "skills": []
+          }
+        },
+        {
+          "run": "plugin marketplace update inline-market",
+          "exit": 1,
+          "stdout": [
+            "Updating marketplace: inline-market..."
+          ],
+          "stderr": [
+            "× Failed to update marketplace(s): Marketplace 'inline-market' not found. Available marketplaces: anthropic-plugin-directory"
+          ]
+        },
+        {
+          "run": "plugin marketplace remove inline-market",
+          "exit": 1,
+          "stdout": [],
+          "stderr": [
+            "× Failed to remove marketplace: Marketplace 'inline-market' not found"
+          ]
+        },
+        {
+          "state": "after remove",
+          "unchanged": true
+        }
+      ]
+    }
+  ]
+}

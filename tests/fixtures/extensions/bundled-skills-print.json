@@ -1,0 +1,4130 @@
+{
+  "case": "bundled-skills-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print mode with stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-hooks/driver/f10_25_cases.py",
+    "fixtureFile": "stock/cap-s1-hooks/driver/f10_25_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has a fresh folder <run> that is the home directory and holds ws (the trusted working folder), profile (CLAUDE_CONFIG_DIR), AppData, temp and out, with no .claude, CLAUDE.md, AGENTS.md or .git in any ancestor.",
+    "The environment is built from scratch: PATH holds system32, Windows, Wbem and WindowsPowerShell only; a random dummy key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL at a loopback mock; DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a port where nothing listens.",
+    "Git for Windows is at its default place; the comparator finds its bash there and runs shell commands and command hooks with it. The runs are made without a command sandbox.",
+    "The mock answers the requests of the target model with the case's scripted replies in order; every other request gets a text 'ok'.",
+    "Every run kept ended with no process left over and no connection to a host other than the loopback.",
+    "User settings are {\"disableAutoMode\":\"disable\"} unless a case gives userSettings. argv is complete. No --permission-mode is passed unless argv holds it.",
+    "A 'files' key that starts with ~/ is a file of the profile, one with ../plugin a plugin folder beside ws that --plugin-dir names, every other one a file of the working folder.",
+    "The working folder is no git repository unless a case says so."
+  ],
+  "summary": [
+    "A fresh profile lists 16 bundled names in system/init and offers the Model 11 bundled skills, then init and security-review. A row of the listing is given as its length and hash.",
+    "disableBundledSkills true in user, project, local or flag settings, or CLAUDE_CODE_DISABLE_BUNDLED_SKILLS 1 or true, removes them; 0 does not. doctor stays in system/init, and plugin-authoring stays in system/init, in the listing and loadable.",
+    "Turned off, a typed /simplify in print sends a request with the prompt as typed and a reminder that gives the cause; a Skill call gets 'Unknown skill: simplify'; a Skill call of init is refused with a message that names the switch.",
+    "A user's or project's skill or command named simplify replaces the bundled one for a person and for the Model, also when bundled skills are off. A plugin's skill is p25:simplify and the bundled one stays /simplify.",
+    "A bundled skill typed by a person sends the command tags and the body with no base-directory line. /simplify with a target puts 'Review target: `<target>`' before the body. Without the Agent tool the body asks for one pass.",
+    "A Skill call gets 'Launching skill: <name>' and the body follows. simplify needs no rule; loop asks for Skill(loop); batch, debug and deep-research refuse the Skill tool. loop leaves the listing and system/init when Cron is off."
+  ],
+  "coverage": {
+    "recorded": [
+      "system/init skills and slash_commands, the Skill listing, typed names and Skill calls, with and without the switches",
+      "same names in user, project and plugin",
+      "/simplify bodies with and without a target and the Agent tool",
+      "the Skill(simplify) deny rule and a sub-agent's listing"
+    ],
+    "notRecorded": [
+      "the names of the reference's bundled workflows other than deep-research",
+      "a run of /simplify with four real sub-agents: the mock does not act as the Model"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling (D:\\…, D:/…, /d/…); <run…> is such a path cut off by a screen row or a length limit.",
+    "<projectKey> is the profile's folder name for the working folder.",
+    "<uuidN> and <agentIdN> name session, prompt and agent ids in the order of first appearance within a case.",
+    "<dummyKey> is the made-up key, <time> a timestamp, <clock> a time of day on a screen, 127.0.0.1:<port> the mock's address, {python} the Python that runs the hook scripts.",
+    "A long text of the vendor is given as its length in characters and the SHA-256 of its UTF-8 bytes, with its first line where that line is short.",
+    "A typed prompt's command tags and short texts are exact. A body is a length, a hash and short phrases that it holds."
+  ],
+  "cases": [
+    {
+      "name": "fresh",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initSkills": [
+          "deep-research",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "code-review",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring"
+        ],
+        "initSlashCommands": [
+          "compact",
+          "clear",
+          "goal",
+          "usage",
+          "code-review",
+          "context",
+          "loop",
+          "reload-skills",
+          "deep-research",
+          "dataviz",
+          "update-config",
+          "verify",
+          "debug",
+          "simplify",
+          "batch",
+          "fewer-permission-prompts",
+          "doctor",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "run-skill-generator",
+          "plugin-authoring",
+          "agents",
+          "auto-mode-setup",
+          "autocompact",
+          "color",
+          "config",
+          "output-style",
+          "effort",
+          "fast",
+          "focus",
+          "heapdump",
+          "init",
+          "mcp",
+          "model",
+          "__remote-workflow",
+          "workflow-launch-exec",
+          "reload-plugins",
+          "rename",
+          "security-review",
+          "insights",
+          "recap",
+          "list-agents",
+          "team-onboarding"
+        ],
+        "skillListing": [
+          {
+            "name": "dataviz",
+            "length": 1447,
+            "sha256": "13719a57442c4a5bcb1d8f2c9d6da8ad43ad8b6250dd53fe1d5a659da1b0610f"
+          },
+          {
+            "name": "update-config",
+            "length": 707,
+            "sha256": "ef254732e4e869c5f5ce612ad7f9858ab40a1d384ea1472f53238720ee7d3350"
+          },
+          {
+            "name": "keybindings-help",
+            "length": 248,
+            "sha256": "756fdab7da9f7337f8e6b94f68885da8191f93994ebbd42c1b9ee5afd9988fbb"
+          },
+          {
+            "name": "code-review",
+            "length": 1075,
+            "sha256": "61f2e6a9ee4abcb8c0949bf8ec55381b98afbcbc59cbcd120447b5e303def5dd"
+          },
+          {
+            "name": "simplify",
+            "length": 188,
+            "sha256": "eb612398438af2347485684bb559dd2471ea5fd6eb3cec541020295e5a725713"
+          },
+          {
+            "name": "fewer-permission-prompts",
+            "length": 191,
+            "sha256": "285acae19b9dd5333e6d0cbffdaf659f79a655a52afa04dcc831d2694ea7f829"
+          },
+          {
+            "name": "loop",
+            "length": 344,
+            "sha256": "43e5646ddca277e824bdc83e3fad807ffa3e653b41f17d32a871ab7f06a2e5e7"
+          },
+          {
+            "name": "claude-api",
+            "length": 1186,
+            "sha256": "c0b0677f2d06cb15b66ebc249c7bd0275b0dab59014fdce0aedabefccef3caed"
+          },
+          {
+            "name": "workflow-authoring",
+            "length": 252,
+            "sha256": "fb77428e20c7bb1b41ab46a674beba19abb340310da64b084dd7d46aa244b453"
+          },
+          {
+            "name": "run",
+            "length": 368,
+            "sha256": "4217e521c393edb38289f29587c44da7229355844743534f4cb6872c1637cd0f"
+          },
+          {
+            "name": "plugin-authoring",
+            "length": 275,
+            "sha256": "f63c4d952f64fd277084f63cd54fcc9520ff9cb0a41975bc4129f16f2196fc40"
+          },
+          {
+            "name": "init",
+            "length": 67,
+            "sha256": "e89e8db1458b33bcd5e5d2468584ccc730eecb1ddbc4d51e6d6b795bc19e1204"
+          },
+          {
+            "name": "security-review",
+            "length": 90,
+            "sha256": "957334c99a030cbce71bf846ae16ce96699a17cb09854bad2593c4ebd0a0169e"
+          }
+        ]
+      }
+    },
+    {
+      "name": "off-key",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initSkills": [
+          "doctor",
+          "plugin-authoring"
+        ],
+        "initSlashCommands": [
+          "compact",
+          "clear",
+          "goal",
+          "usage",
+          "context",
+          "reload-skills",
+          "doctor",
+          "plugin-authoring",
+          "agents",
+          "auto-mode-setup",
+          "autocompact",
+          "color",
+          "config",
+          "output-style",
+          "effort",
+          "fast",
+          "focus",
+          "heapdump",
+          "init",
+          "mcp",
+          "model",
+          "__remote-workflow",
+          "workflow-launch-exec",
+          "reload-plugins",
+          "rename",
+          "security-review",
+          "insights",
+          "recap",
+          "list-agents",
+          "team-onboarding"
+        ],
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "off-env",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "off-env-true",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "true"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "env-zero",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "0"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh"
+      }
+    },
+    {
+      "name": "off-flag-settings",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--settings",
+        "{\"disableBundledSkills\": true}"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "off-project-settings",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/settings.json": "{\"disableBundledSkills\": true}"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "off-local-settings",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "localSettings": {
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "key-false-env-1",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": false
+      },
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ]
+      }
+    },
+    {
+      "name": "no-cron",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_CRON": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "loop"
+            ],
+            "new": []
+          },
+          "slash_commands": {
+            "gone": [
+              "loop"
+            ],
+            "new": []
+          }
+        },
+        "skillListingNames": [
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ]
+      }
+    },
+    {
+      "name": "no-agent-listing",
+      "argv": [
+        "-p",
+        "Hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--disallowedTools",
+        "Agent"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh"
+      }
+    },
+    {
+      "name": "typed-simplify",
+      "argv": [
+        "-p",
+        "/simplify",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n"
+          },
+          {
+            "length": 2817,
+            "sha256": "93afe5c60ecc4dbf96c0491abfa64b78ac58ce3035c6a11270e5beda3951b941",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive"
+            ]
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-simplify-src",
+      "argv": [
+        "-p",
+        "/simplify src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "src/a.py": "def add(a, b):\n    return a + b\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 2839,
+            "sha256": "4126f7832709d99ee24268f0e6ed0a881c6e3aed275715fad90a90c771327900",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive",
+              "Review target: `src`"
+            ]
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-simplify-src-git",
+      "argv": [
+        "-p",
+        "/simplify src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "src/a.py": "def add(a, b):\n    return a + b\n"
+      },
+      "gitRepository": "the working folder is a git repository on branch main with one commit and src/a.py changed since",
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 2839,
+            "sha256": "4126f7832709d99ee24268f0e6ed0a881c6e3aed275715fad90a90c771327900",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive",
+              "Review target: `src`"
+            ]
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-simplify-no-agent",
+      "argv": [
+        "-p",
+        "/simplify src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--disallowedTools",
+        "Agent"
+      ],
+      "files": {
+        "src/a.py": "def add(a, b):\n    return a + b\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 3099,
+            "sha256": "1eadf609efb089f993b05f8a6ec486a0c12ce316aeb4985fd9c7916d968581c0",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "Agent tool unavailable → single-pass inline cleanup",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "well outside the reviewed",
+              "false positive",
+              "Review target: `src`"
+            ]
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-loop",
+      "argv": [
+        "-p",
+        "/loop 5m say hi",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>5m say hi</command-args>\n"
+          },
+          {
+            "length": 5945,
+            "sha256": "953e0d4e5a9bafae85309966a5fce30a3e4a7e4dbfb85083f37cc1c4bb04f109"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-batch",
+      "argv": [
+        "-p",
+        "/batch rename things",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>rename things</command-args>\n"
+          },
+          {
+            "length": 329,
+            "sha256": "dcc93558a21e591145cf508d25c4a3c5d4a3d9eaa5826f87f74a769f75d319f9"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-batch-git",
+      "argv": [
+        "-p",
+        "/batch rename things",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "src/a.py": "def add(a, b):\n    return a + b\n"
+      },
+      "gitRepository": "the working folder is a git repository on branch main with one commit and src/a.py changed since",
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>rename things</command-args>\n"
+          },
+          {
+            "length": 4933,
+            "sha256": "39adb8a1084fdeda61fb26cf0f6d93b2e89a16d3a292d02b515db5b2ccd7c402"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "typed-debug",
+      "argv": [
+        "-p",
+        "/debug it fails",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>it fails</command-args>\n"
+          },
+          {
+            "length": 2019,
+            "sha256": "b57af2d5e93ce1a3ebda38c05ec3f5c0abe7c7a970dcfb327c064002f0441ee4"
+          }
+        ],
+        "commandPermissionsAllowedTools": [
+          "Read",
+          "Grep",
+          "Glob"
+        ]
+      }
+    },
+    {
+      "name": "call-simplify",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 2817,
+            "sha256": "93afe5c60ecc4dbf96c0491abfa64b78ac58ce3035c6a11270e5beda3951b941",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "call-simplify-args",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "src"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 2839,
+            "sha256": "4126f7832709d99ee24268f0e6ed0a881c6e3aed275715fad90a90c771327900",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive",
+              "Review target: `src`"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "call-simplify-no-agent",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--disallowedTools",
+        "Agent"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "src"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 3099,
+            "sha256": "1eadf609efb089f993b05f8a6ec486a0c12ce316aeb4985fd9c7916d968581c0",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "Agent tool unavailable → single-pass inline cleanup",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "well outside the reviewed",
+              "false positive",
+              "Review target: `src`"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "call-loop",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "loop",
+            "args": "5m say hi"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": [
+            {
+              "tool_name": "Skill",
+              "tool_input": {
+                "skill": "loop",
+                "args": "5m say hi"
+              }
+            }
+          ]
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Execute skill: loop. The user can add the allow rule Skill(loop) to .claude/settings.local.json to let it run without asking.",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "call-batch",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "batch",
+            "args": "rename things"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Skill batch cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /batch themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation.</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "call-debug",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "debug",
+            "args": "it fails"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Skill debug cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /debug themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation.</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "call-deep-research",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "deep-research",
+            "args": "a question"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Skill deep-research cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /deep-research themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation.</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "deny-call-simplify",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Skill(simplify)"
+          ]
+        }
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": [
+            {
+              "tool_name": "Skill",
+              "tool_input": {
+                "skill": "simplify"
+              }
+            }
+          ]
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Skill execution blocked by permission rules",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "deny-typed-simplify",
+      "argv": [
+        "-p",
+        "/simplify src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Skill(simplify)"
+          ]
+        }
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 2839,
+            "sha256": "4126f7832709d99ee24268f0e6ed0a881c6e3aed275715fad90a90c771327900",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive",
+              "Review target: `src`"
+            ]
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "default-mode-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 2817,
+            "sha256": "93afe5c60ecc4dbf96c0491abfa64b78ac58ce3035c6a11270e5beda3951b941",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "subagent-listing",
+      "argv": [
+        "-p",
+        "Delegate.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "replies": [
+        {
+          "toolUse": "Agent",
+          "input": {
+            "description": "Look",
+            "prompt": "Say SUB.",
+            "run_in_background": false
+          }
+        },
+        {
+          "text": "SUB"
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 3,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "subagentListingNames": [
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ]
+      }
+    },
+    {
+      "name": "off-key-typed-simplify",
+      "argv": [
+        "-p",
+        "/simplify src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/simplify src"
+          }
+        ],
+        "slashReminder": {
+          "length": 517,
+          "sha256": "1e95e9b8b7cd749cb4129a32572bf047566c087480dd95579e2718967ba0c19c",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "disableBundledSkills turns it off here",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-key-typed-loop",
+      "argv": [
+        "-p",
+        "/loop src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/loop src"
+          }
+        ],
+        "slashReminder": {
+          "length": 509,
+          "sha256": "75da3bb11bced99a900c1ce806d3825f96e79a1c17be0bc9c94a853074352807",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "disableBundledSkills turns it off here",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-key-typed-batch",
+      "argv": [
+        "-p",
+        "/batch src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/batch src"
+          }
+        ],
+        "slashReminder": {
+          "length": 511,
+          "sha256": "950920778447de96fa53c44a8720876fd12fe0f63005a079cc7838528ac6bcc0",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "disableBundledSkills turns it off here",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-key-typed-debug",
+      "argv": [
+        "-p",
+        "/debug src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/debug src"
+          }
+        ],
+        "slashReminder": {
+          "length": 511,
+          "sha256": "d181ddb5dd6b0391bbef640869f24a8aedeb577bf7518600cde2c93e0f0221cc",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "disableBundledSkills turns it off here",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-key-typed-deep-research",
+      "argv": [
+        "-p",
+        "/deep-research src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/deep-research src"
+          }
+        ],
+        "slashReminder": {
+          "length": 527,
+          "sha256": "8acce14ccce31cd96a91f1f52a8671b2dd6ed22da76ab3ec5e5e7d48abbfd20a",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "disableBundledSkills turns it off here",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-key-typed-init",
+      "argv": [
+        "-p",
+        "/init src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 1592,
+            "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "off-key-typed-statusline",
+      "argv": [
+        "-p",
+        "/statusline src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 0,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "/statusline isn't available in this environment.",
+          "num_turns": 0,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key"
+      }
+    },
+    {
+      "name": "off-key-typed-security-review",
+      "argv": [
+        "-p",
+        "/security-review src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>security-review</command-message>\n<command-name>/security-review</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 535,
+            "sha256": "f93a7eb8e23597e4a7955a822259a610bf03ac78f82c21da9d4465a85b614cdb"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "off-key-call-simplify",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Unknown skill: simplify</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "off-key-call-loop",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "loop"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Unknown skill: loop</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "off-key-call-init",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "init"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Skill init is disabled for model invocation by the disableBundledSkills setting or CLAUDE_CODE_DISABLE_BUNDLED_SKILLS env var</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "off-env-typed-simplify",
+      "argv": [
+        "-p",
+        "/simplify src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/simplify src"
+          }
+        ],
+        "slashReminder": {
+          "length": 593,
+          "sha256": "f0106e0cb8f5f0d4ef7963e098fbf22f336a84cad1143bab2910869466674ef4",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-env-typed-loop",
+      "argv": [
+        "-p",
+        "/loop src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/loop src"
+          }
+        ],
+        "slashReminder": {
+          "length": 585,
+          "sha256": "34a5d4740ecabaa55c54d877e47dc6b3d86062da9a57b8fae3eeb061ff822cea",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-env-typed-batch",
+      "argv": [
+        "-p",
+        "/batch src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/batch src"
+          }
+        ],
+        "slashReminder": {
+          "length": 587,
+          "sha256": "1877c0b6273a095da2ed51ccfe82f07c100e10cdaddea9b8c34b3e98b8d5d7be",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-env-typed-debug",
+      "argv": [
+        "-p",
+        "/debug src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/debug src"
+          }
+        ],
+        "slashReminder": {
+          "length": 587,
+          "sha256": "49bc51ccb24e78e5aa3da8bcc80839115d419d15b3b11adb653787b666512c8a",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-env-typed-deep-research",
+      "argv": [
+        "-p",
+        "/deep-research src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "/deep-research src"
+          }
+        ],
+        "slashReminder": {
+          "length": 603,
+          "sha256": "4bbadadf6b947090b601a6cee15a12c92c5756a6c5d80be47cee522724df619d",
+          "holds": [
+            "which did not run: it ships with Claude Code",
+            "Treat the message as a plain request",
+            "give the cause in your final reply",
+            "only an admin can remove it",
+            "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS",
+            "turns it off here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "off-env-typed-init",
+      "argv": [
+        "-p",
+        "/init src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>init</command-message>\n<command-name>/init</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 1592,
+            "sha256": "cfdedaa2c59770dce2afbc73047805cda7078d961cc650463e39125197b55a39"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "off-env-typed-statusline",
+      "argv": [
+        "-p",
+        "/statusline src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 0,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "/statusline isn't available in this environment.",
+          "num_turns": 0,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key"
+      }
+    },
+    {
+      "name": "off-env-typed-security-review",
+      "argv": [
+        "-p",
+        "/security-review src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>security-review</command-message>\n<command-name>/security-review</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 535,
+            "sha256": "bf28e53284339d6cdf2fcc13d343ebfcec784f6b4c89f1fd9f3415f6ed424724"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "off-env-call-simplify",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Unknown skill: simplify</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "off-env-call-loop",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "loop"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Unknown skill: loop</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "off-env-call-init",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "init"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Skill init is disabled for model invocation by the disableBundledSkills setting or CLAUDE_CODE_DISABLE_BUNDLED_SKILLS env var</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "user-skill-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "~/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: user simplify\n---\nTHE_USER_SKILL_BODY $ARGUMENTS\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 25,
+            "sha256": "a41648cc0eb087cda51477c660471e28dd238072047426e47a885bccc5677e88"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "Base directory for this skill: <run>\\profile\\skills\\simplify\n\nTHE_USER_SKILL_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "user-skill-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "~/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: user simplify\n---\nTHE_USER_SKILL_BODY $ARGUMENTS\n"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "x"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 25,
+            "sha256": "a41648cc0eb087cda51477c660471e28dd238072047426e47a885bccc5677e88"
+          }
+        ],
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "text": "Base directory for this skill: <run>\\profile\\skills\\simplify\n\nTHE_USER_SKILL_BODY x\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "user-skill-off-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "~/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: user simplify\n---\nTHE_USER_SKILL_BODY $ARGUMENTS\n"
+      },
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "code-review",
+              "batch",
+              "fewer-permission-prompts",
+              "loop",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          },
+          "slash_commands": {
+            "gone": [
+              "code-review",
+              "loop",
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "batch",
+              "fewer-permission-prompts",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          }
+        },
+        "skillListingNames": [
+          "simplify",
+          "plugin-authoring"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 25,
+            "sha256": "a41648cc0eb087cda51477c660471e28dd238072047426e47a885bccc5677e88"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "Base directory for this skill: <run>\\profile\\skills\\simplify\n\nTHE_USER_SKILL_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "user-command-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "~/commands/simplify.md": "---\ndescription: user simplify command\n---\nTHE_USER_COMMAND_BODY $ARGUMENTS\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 33,
+            "sha256": "5726f11be36b72ba7ae23892b29fe5800a762ed2cb2008ea8edff9ddb3bccfe5"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "THE_USER_COMMAND_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "user-command-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "~/commands/simplify.md": "---\ndescription: user simplify command\n---\nTHE_USER_COMMAND_BODY $ARGUMENTS\n"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "x"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 33,
+            "sha256": "5726f11be36b72ba7ae23892b29fe5800a762ed2cb2008ea8edff9ddb3bccfe5"
+          }
+        ],
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "text": "THE_USER_COMMAND_BODY x\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "user-command-off-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        "~/commands/simplify.md": "---\ndescription: user simplify command\n---\nTHE_USER_COMMAND_BODY $ARGUMENTS\n"
+      },
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "code-review",
+              "simplify",
+              "batch",
+              "fewer-permission-prompts",
+              "loop",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          },
+          "slash_commands": {
+            "gone": [
+              "code-review",
+              "loop",
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "batch",
+              "fewer-permission-prompts",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          }
+        },
+        "skillListingNames": [
+          "simplify",
+          "plugin-authoring"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 33,
+            "sha256": "5726f11be36b72ba7ae23892b29fe5800a762ed2cb2008ea8edff9ddb3bccfe5"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "THE_USER_COMMAND_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "project-skill-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: project simplify\n---\nTHE_PROJECT_SKILL_BODY $ARGUMENTS\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 28,
+            "sha256": "623488e0168c80154e6ce4f6b72522c34768ffc738947df496992604c824ced5"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\simplify\n\nTHE_PROJECT_SKILL_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "project-skill-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: project simplify\n---\nTHE_PROJECT_SKILL_BODY $ARGUMENTS\n"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "x"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 28,
+            "sha256": "623488e0168c80154e6ce4f6b72522c34768ffc738947df496992604c824ced5"
+          }
+        ],
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\simplify\n\nTHE_PROJECT_SKILL_BODY x\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "project-skill-off-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: project simplify\n---\nTHE_PROJECT_SKILL_BODY $ARGUMENTS\n"
+      },
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "code-review",
+              "batch",
+              "fewer-permission-prompts",
+              "loop",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          },
+          "slash_commands": {
+            "gone": [
+              "code-review",
+              "loop",
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "batch",
+              "fewer-permission-prompts",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          }
+        },
+        "skillListingNames": [
+          "simplify",
+          "plugin-authoring"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 28,
+            "sha256": "623488e0168c80154e6ce4f6b72522c34768ffc738947df496992604c824ced5"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "Base directory for this skill: <run>\\ws\\.claude\\skills\\simplify\n\nTHE_PROJECT_SKILL_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "project-command-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/commands/simplify.md": "---\ndescription: project simplify command\n---\nTHE_PROJECT_COMMAND_BODY $ARGUMENTS\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 36,
+            "sha256": "6c149b89e69bff2980ff694a2349ac9dec9af8368e825eca036fc85f77616a8a"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "THE_PROJECT_COMMAND_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "project-command-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/commands/simplify.md": "---\ndescription: project simplify command\n---\nTHE_PROJECT_COMMAND_BODY $ARGUMENTS\n"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "x"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListingNames": [
+          "simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 36,
+            "sha256": "6c149b89e69bff2980ff694a2349ac9dec9af8368e825eca036fc85f77616a8a"
+          }
+        ],
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "text": "THE_PROJECT_COMMAND_BODY x\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "project-command-off-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "files": {
+        ".claude/commands/simplify.md": "---\ndescription: project simplify command\n---\nTHE_PROJECT_COMMAND_BODY $ARGUMENTS\n"
+      },
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "code-review",
+              "simplify",
+              "batch",
+              "fewer-permission-prompts",
+              "loop",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          },
+          "slash_commands": {
+            "gone": [
+              "code-review",
+              "loop",
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "batch",
+              "fewer-permission-prompts",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": []
+          }
+        },
+        "skillListingNames": [
+          "simplify",
+          "plugin-authoring"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "simplify",
+            "length": 36,
+            "sha256": "6c149b89e69bff2980ff694a2349ac9dec9af8368e825eca036fc85f77616a8a"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "THE_PROJECT_COMMAND_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "plugin-skill-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--plugin-dir",
+        "../plugin"
+      ],
+      "files": {
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [],
+            "new": [
+              "p25:simplify"
+            ]
+          },
+          "slash_commands": {
+            "gone": [],
+            "new": [
+              "p25:simplify"
+            ]
+          }
+        },
+        "skillListingNames": [
+          "p25:simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "p25:simplify",
+            "length": 31,
+            "sha256": "0ddb84775aaada20bf7d499fcd93488bf68fe6196e7366b24694bf3cedb8a2e6"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "length": 2837,
+            "sha256": "96093bedf090235f043124fb665c6e3741248d17e6bf8369f1ec51607f8e3b12",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive"
+            ]
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "plugin-skill-typed-full",
+      "argv": [
+        "-p",
+        "/p25:simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--plugin-dir",
+        "../plugin"
+      ],
+      "files": {
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [],
+            "new": [
+              "p25:simplify"
+            ]
+          },
+          "slash_commands": {
+            "gone": [],
+            "new": [
+              "p25:simplify"
+            ]
+          }
+        },
+        "skillListingNames": [
+          "p25:simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "p25:simplify",
+            "length": 31,
+            "sha256": "0ddb84775aaada20bf7d499fcd93488bf68fe6196e7366b24694bf3cedb8a2e6"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>p25:simplify</command-message>\n<command-name>/p25:simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "Base directory for this skill: <run>\\plugin\\skills\\simplify\n\nTHE_PLUGIN_SKILL_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "plugin-skill-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--plugin-dir",
+        "../plugin"
+      ],
+      "files": {
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "simplify",
+            "args": "x"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [],
+            "new": [
+              "p25:simplify"
+            ]
+          },
+          "slash_commands": {
+            "gone": [],
+            "new": [
+              "p25:simplify"
+            ]
+          }
+        },
+        "skillListingNames": [
+          "p25:simplify",
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "loop",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "p25:simplify",
+            "length": 31,
+            "sha256": "0ddb84775aaada20bf7d499fcd93488bf68fe6196e7366b24694bf3cedb8a2e6"
+          }
+        ],
+        "toolResults": [
+          {
+            "text": "Launching skill: simplify",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 2837,
+            "sha256": "96093bedf090235f043124fb665c6e3741248d17e6bf8369f1ec51607f8e3b12",
+            "kind": "body of the bundled simplify",
+            "holds": [
+              "4 cleanup agents in parallel → apply the fixes",
+              "not hunting for bugs",
+              "that is what `/code-review` is for",
+              "`git diff @{upstream}...HEAD`",
+              "`git diff main...HEAD`",
+              "`git diff HEAD~1`",
+              "`git diff HEAD`",
+              "file path was passed as an argument",
+              "via the Agent tool",
+              "single message so they run concurrently",
+              "Pass each agent the diff",
+              "### Reuse",
+              "### Simplification",
+              "### Efficiency",
+              "### Altitude",
+              "Wait for all four agents to complete",
+              "dedup findings that point at the same",
+              "change intended behavior",
+              "well outside the reviewed",
+              "false positive"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "plugin-skill-off-typed",
+      "argv": [
+        "-p",
+        "/simplify x",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5",
+        "--plugin-dir",
+        "../plugin"
+      ],
+      "files": {
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
+      },
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "code-review",
+              "simplify",
+              "batch",
+              "fewer-permission-prompts",
+              "loop",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": [
+              "p25:simplify"
+            ]
+          },
+          "slash_commands": {
+            "gone": [
+              "code-review",
+              "loop",
+              "deep-research",
+              "dataviz",
+              "update-config",
+              "verify",
+              "debug",
+              "simplify",
+              "batch",
+              "fewer-permission-prompts",
+              "claude-api",
+              "workflow-authoring",
+              "run",
+              "run-skill-generator"
+            ],
+            "new": [
+              "p25:simplify"
+            ]
+          }
+        },
+        "skillListingNames": [
+          "p25:simplify",
+          "plugin-authoring"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "p25:simplify",
+            "length": 31,
+            "sha256": "0ddb84775aaada20bf7d499fcd93488bf68fe6196e7366b24694bf3cedb8a2e6"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>p25:simplify</command-message>\n<command-name>/p25:simplify</command-name>\n<command-args>x</command-args>\n"
+          },
+          {
+            "text": "Base directory for this skill: <run>\\plugin\\skills\\simplify\n\nTHE_PLUGIN_SKILL_BODY x\n"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "call-loop-allowed",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Skill(loop)"
+          ]
+        }
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "loop",
+            "args": "5m say hi"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh",
+        "skillListing": "same rows as the case fresh",
+        "toolResults": [
+          {
+            "text": "Launching skill: loop",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 5945,
+            "sha256": "953e0d4e5a9bafae85309966a5fce30a3e4a7e4dbfb85083f37cc1c4bb04f109"
+          }
+        ]
+      }
+    },
+    {
+      "name": "on-typed-statusline",
+      "argv": [
+        "-p",
+        "/statusline src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 0,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "/statusline isn't available in this environment.",
+          "num_turns": 0,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case fresh"
+      }
+    },
+    {
+      "name": "off-key-typed-doctor",
+      "argv": [
+        "-p",
+        "/doctor",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>doctor</command-message>\n<command-name>/doctor</command-name>\n"
+          },
+          {
+            "length": 46848,
+            "sha256": "ebc57ee01414315b21026cfefd2b4f47e6c9f8d83046dbb0c681c6719aa3a23f"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "off-key-typed-plugin-authoring",
+      "argv": [
+        "-p",
+        "/plugin-authoring src",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 1,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "skillListingRowsNotInFresh": [
+          {
+            "name": "plugin-authoring",
+            "length": 1047,
+            "sha256": "4922e2f02f131d574ee03218dcc762e9bb5178d4cb272a1882148b33429b2798"
+          }
+        ],
+        "userTexts": [
+          {
+            "text": "<command-message>plugin-authoring</command-message>\n<command-name>/plugin-authoring</command-name>\n<command-args>src</command-args>\n"
+          },
+          {
+            "length": 10968,
+            "sha256": "c28bfc09c272be62936718b5db925efda5940b92ca33f6ecfc2ddb16ffe33d39",
+            "firstLine": "Base directory for this skill: <run>\\temp\\claude\\bundled-skills\\2.1.358\\d489c18680da7ea231b27b24f7f827b0\\plugin-autho"
+          }
+        ],
+        "commandPermissionsAllowedTools": []
+      }
+    },
+    {
+      "name": "off-key-call-plugin-authoring",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "disableBundledSkills": true
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "plugin-authoring"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 3,
+          "permission_denials": []
+        },
+        "initAgainstFresh": "same names as the case off-key",
+        "skillListingNames": [
+          "plugin-authoring"
+        ],
+        "toolResults": [
+          {
+            "text": "Launching skill: plugin-authoring",
+            "is_error": false
+          }
+        ],
+        "userTextsAfterToolResult": [
+          {
+            "length": 10939,
+            "sha256": "dbe3e6b3000f940685b35d43669f160f54864d436f1a288433001ad1d4169824",
+            "firstLine": "Base directory for this skill: <run>\\temp\\claude\\bundled-skills\\2.1.358\\7c6c21346ea35ef0819afb2a6fb5fc42\\plugin-author"
+          }
+        ]
+      }
+    },
+    {
+      "name": "loop-no-cron-call",
+      "argv": [
+        "-p",
+        "Use the skill.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_CRON": "1"
+      },
+      "replies": [
+        {
+          "toolUse": "Skill",
+          "input": {
+            "skill": "loop",
+            "args": "5m say hi"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expected": {
+        "exitStatus": 0,
+        "providerRequests": 2,
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": []
+        },
+        "initAgainstFresh": {
+          "skills": {
+            "gone": [
+              "loop"
+            ],
+            "new": []
+          },
+          "slash_commands": {
+            "gone": [
+              "loop"
+            ],
+            "new": []
+          }
+        },
+        "skillListingNames": [
+          "dataviz",
+          "update-config",
+          "keybindings-help",
+          "code-review",
+          "simplify",
+          "fewer-permission-prompts",
+          "claude-api",
+          "workflow-authoring",
+          "run",
+          "plugin-authoring",
+          "init",
+          "security-review"
+        ],
+        "toolResults": [
+          {
+            "text": "<tool_use_error>Unknown skill: loop</tool_use_error>",
+            "is_error": true
+          }
+        ]
+      }
+    }
+  ]
+}

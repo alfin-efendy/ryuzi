@@ -1,0 +1,2657 @@
+{
+  "case": "plugin-enable-disable-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr are pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-plugins/driver/f10_35_cases.py",
+    "fixtureFile": "stock/cap-s1-plugins/driver/f10_35_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline through the probe harness. HOME and USERPROFILE are <run>, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, APPDATA, LOCALAPPDATA and TEMP are under <run>. Each case has a fresh run folder; its launches share it and start in <run>\\ws, which is trusted.",
+    "DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1. Both proxy variables point at 127.0.0.1:9, where nothing listens, and NO_PROXY names the loopback. The model is a scripted mock on a loopback port.",
+    "Every launch of every case used here ended with no process left and no connection to a host other than the loopback.",
+    "The launches of a case run in order in the same folder. Every case starts with plugin marketplace add ./market."
+  ],
+  "summary": [
+    "Without --scope the plugin's most local install is taken: local, then project, then user. A local settings entry for a user-installed plugin makes local the detected scope (user-override-then-detect, all-scopes-installed).",
+    "Success is one line on stdout and exit 0. A plugin that is already in the asked state is a refusal on stderr with exit 1, with ' at <scope> scope' only when --scope was given (user-noscope, user-scope-project).",
+    "--scope may be more local than the install, which writes an override into that file. A less local one is refused with the installed scope (project-scopes, local-scopes).",
+    "--json prints one line on stdout, with failureCode on a refusal; a refused scope word or a missing name prints no JSON (user-json, refusals).",
+    "enable of an id that is not installed, also of one that no marketplace offers, writes true and succeeds. disable of it says that it is already disabled (refusals).",
+    "disable --all turns off every enabled entry in the user, project and local settings, also entries with no install record, ignoring dependencies (disable-all, disable-all-unrecorded).",
+    "disable of a plugin that an enabled plugin depends on is refused. enable turns on its dependencies too (dependencies).",
+    "The install records and the plugin files are not changed by any enable or disable."
+  ],
+  "coverage": {
+    "recorded": "F10 f10-extensions-and-hooks R60: plugin enable and plugin disable with each scope and without, --json, --all and its refusals, dependencies, and unreadable settings files.",
+    "notRecorded": [
+      "The managed scope and plugins that an organization requires: they need a managed settings folder of the system.",
+      "The built-in plugins of the vendor beyond their count and ids in the --all messages.",
+      "--cowork.",
+      "The panel's flows, which plugin-marketplace-install-remove-120x40.json holds from 2.1.337."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder, in every spelling. <run>\\ws is the working folder and <run>\\profile the profile.",
+    "<port> is a loopback port that the run picked; port 9 has no listener. <hex16> is random for each run.",
+    "<isoTime> is a time the run wrote.",
+    "changed lists each settings file that the launch changed, with only the members that changed, parsed; extraKnownMarketplaces is left out."
+  ],
+  "seeds": {
+    "marketplaces": "ws\\market is the directory marketplace probe-market with the plugins a, b, c, dep and top, each at version 1.0.0 with one command. top's manifest has dependencies [\"dep\"]. ws\\other is other-market with a second plugin a at 2.0.0.",
+    "localScopeInstallRecords": {
+      "version": 2,
+      "plugins": {
+        "a@probe-market": [
+          {
+            "scope": "local",
+            "installPath": "<run>\\profile\\plugins\\cache\\probe-market\\a\\1.0.0",
+            "version": "1.0.0",
+            "installedAt": "<isoTime>",
+            "lastUpdated": "<isoTime>",
+            "projectPath": "<run>\\ws",
+            "entryDeclarations": {
+              "strict": true,
+              "relativeSource": "./plugins/a"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "user-noscope",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        }
+      ]
+    },
+    {
+      "name": "user-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Successfully disabled plugin: a (scope: user)\"}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"Plugin \\\"a@probe-market\\\" is already disabled\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Successfully enabled plugin: a (scope: user)\"}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"message\":\"Plugin \\\"a@probe-market\\\" is already enabled\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        }
+      ]
+    },
+    {
+      "name": "user-scope-user",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled at user scope\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled at user scope\n"
+        }
+      ]
+    },
+    {
+      "name": "user-scope-project",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled at project scope\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled at project scope\n"
+        }
+      ]
+    },
+    {
+      "name": "user-scope-local",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Successfully disabled plugin: a (scope: local)\"}\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Plugin \\\"a@probe-market\\\" is already disabled at local scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled at local scope\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Successfully enabled plugin: a (scope: local)\"}\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Plugin \\\"a@probe-market\\\" is already enabled at local scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled at local scope\n"
+        }
+      ]
+    },
+    {
+      "name": "user-override-then-detect",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at local scope, not project. Use --scope local or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "project-noscope",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        }
+      ]
+    },
+    {
+      "name": "project-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at project scope, not user. Use --scope project or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at project scope, not user. Use --scope project or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled at project scope\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"project\",\"message\":\"Successfully disabled plugin: a (scope: project)\"}\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"project\",\"message\":\"Plugin \\\"a@probe-market\\\" is already disabled at project scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled at project scope\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"project\",\"message\":\"Successfully enabled plugin: a (scope: project)\"}\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"project\",\"message\":\"Plugin \\\"a@probe-market\\\" is already enabled at project scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled at project scope\n"
+        }
+      ]
+    },
+    {
+      "name": "local-noscope",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        }
+      ]
+    },
+    {
+      "name": "local-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at local scope, not user. Use --scope local or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at local scope, not user. Use --scope local or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at local scope, not project. Use --scope local or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at local scope, not project. Use --scope local or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Successfully disabled plugin: a (scope: local)\"}\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Plugin \\\"a@probe-market\\\" is already disabled at local scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled at local scope\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"ok\",\"plugin\":\"a@probe-market\",\"pluginId\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Successfully enabled plugin: a (scope: local)\"}\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "local",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"local\",\"message\":\"Plugin \\\"a@probe-market\\\" is already enabled at local scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled at local scope\n"
+        }
+      ]
+    },
+    {
+      "name": "all-scopes-installed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: local)\n",
+          "stderr": "",
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already enabled\n"
+        }
+      ]
+    },
+    {
+      "name": "bare-name",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "A@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./other"
+          ],
+          "exitCode": 0,
+          "changed": {}
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@other-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false,
+                "a@other-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a\": Plugin \"a\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"a\",\"message\":\"Plugin \\\"a\\\" is already disabled\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to disable plugin \"a\": Plugin \"a\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true,
+                "a@other-market": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "refusals",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "nope"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"nope\": Plugin \"nope\" not found in any editable settings scope. Use plugin@marketplace format.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "nope"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"nope\": Plugin \"nope\" not found in any editable settings scope. Use plugin@marketplace format.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "nope@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"nope@probe-market\": Plugin \"nope@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "b@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: b (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true,
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "b@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: b (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true,
+                "b@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "b"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: b (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true,
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "bogus"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Unknown scope \"bogus\". Use one of: user, project, local\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "managed"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Unknown scope \"managed\". Use one of: user, project, local\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            ""
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false,
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "error: option '-s, --scope <scope>' argument missing\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "error: missing required argument 'plugin'\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Please specify a plugin name or use --all to disable all plugins\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--all"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "--all can't be used with a plugin name\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Cannot use --scope with --all\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--all",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "--all can't be used with a plugin name\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Please specify a plugin name or use --all to disable all plugins\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "b"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "nope@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"nope@probe-market\",\"message\":\"Plugin \\\"nope@probe-market\\\" is already disabled\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to disable plugin \"nope@probe-market\": Plugin \"nope@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "nope@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"ok\",\"plugin\":\"nope@probe-market\",\"pluginId\":\"nope@probe-market\",\"scope\":\"user\",\"message\":\"Successfully enabled plugin: nope (scope: user)\"}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false,
+                "b@probe-market": true,
+                "nope@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "bogus",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Unknown scope \"bogus\". Use one of: user, project, local\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Please specify a plugin name or use --all to disable all plugins\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all",
+            "--scope",
+            "user",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Cannot use --scope with --all\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@nomarket"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@nomarket\": Plugin \"a@nomarket\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "b@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to enable plugin \"b@probe-market\": Plugin \"b@probe-market\" is already enabled at user scope\n"
+        }
+      ]
+    },
+    {
+      "name": "not-installed-at-scope",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "b@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "user",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"a@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"a@probe-market\\\" is installed at project scope, not user. Use --scope project or omit --scope to auto-detect.\",\"failureCode\":\"not_installed_at_scope\",\"installedScope\":\"project\"}\n",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is installed at project scope, not user. Use --scope project or omit --scope to auto-detect.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "b@probe-market",
+            "--scope",
+            "project",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"failed\",\"plugin\":\"b@probe-market\",\"scope\":\"project\",\"message\":\"Plugin \\\"b@probe-market\\\" is already enabled at project scope\",\"failureCode\":\"already_in_goal_state\",\"alreadyInGoalState\":true}\n",
+          "stderr": "× Failed to enable plugin \"b@probe-market\": Plugin \"b@probe-market\" is already enabled at project scope\n"
+        }
+      ]
+    },
+    {
+      "name": "disable-all",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "b@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c@probe-market",
+            "--scope",
+            "local"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "localSettings": {
+              "enabledPlugins": {
+                "c@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "dep@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true,
+                "dep@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "dep@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: dep (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true,
+                "dep@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Disabled 3 plugins (6 default built-in plugins stay on)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false,
+                "dep@probe-market": false
+              }
+            },
+            "projectSettings": {
+              "enabledPlugins": {
+                "b@probe-market": false
+              }
+            },
+            "localSettings": {
+              "enabledPlugins": {
+                "c@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ No enabled plugins to disable (6 default built-in plugins stay on)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "-a",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"all\":true,\"message\":\"No enabled plugins to disable (6 default built-in plugins stay on)\",\"builtinsLeftOn\":[\"cc-plugin-agents-md@builtin\",\"cc-plugin-privacy@builtin\",\"cc-plugin-plugin-authoring@builtin\",\"cc-plugin-flag-gate@builtin\",\"cc-plugin-flag@builtin\",\"cc-plugin-verbs@builtin\"]}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "disable-all-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "b@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"all\":true,\"message\":\"Disabled 2 plugins (6 default built-in plugins stay on)\",\"builtinsLeftOn\":[\"cc-plugin-agents-md@builtin\",\"cc-plugin-privacy@builtin\",\"cc-plugin-plugin-authoring@builtin\",\"cc-plugin-flag-gate@builtin\",\"cc-plugin-flag@builtin\",\"cc-plugin-verbs@builtin\"]}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            },
+            "projectSettings": {
+              "enabledPlugins": {
+                "b@probe-market": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "disable-all-none",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ No enabled plugins to disable (6 default built-in plugins stay on)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"ok\",\"all\":true,\"message\":\"No enabled plugins to disable (6 default built-in plugins stay on)\",\"builtinsLeftOn\":[\"cc-plugin-agents-md@builtin\",\"cc-plugin-privacy@builtin\",\"cc-plugin-plugin-authoring@builtin\",\"cc-plugin-flag-gate@builtin\",\"cc-plugin-flag@builtin\",\"cc-plugin-verbs@builtin\"]}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "disable-all-unrecorded",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Disabled 3 plugins (6 default built-in plugins stay on)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false,
+                "ghost@nowhere": false,
+                "a@other-market": false,
+                "off@nowhere": false
+              }
+            }
+          },
+          "before": "enabledPlugins of the user settings first got ghost@nowhere: true, a@other-market: true and off@nowhere: false."
+        }
+      ]
+    },
+    {
+      "name": "dependencies",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "top@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": true,
+                "dep@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "dep@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"dep@probe-market\": dep is still required by top. Disable that plugin first, or disable everything together: claude plugin disable top@probe-market && claude plugin disable dep@probe-market\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "dep@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"disable\",\"outcome\":\"failed\",\"plugin\":\"dep@probe-market\",\"message\":\"dep is still required by top. Disable that plugin first, or disable everything together: claude plugin disable top@probe-market && claude plugin disable dep@probe-market\",\"failureCode\":\"required_by_dependents\",\"reverseDependents\":[\"top\"],\"disableFirst\":[\"top@probe-market\"]}\n",
+          "stderr": "× Failed to disable plugin \"dep@probe-market\": dep is still required by top. Disable that plugin first, or disable everything together: claude plugin disable top@probe-market && claude plugin disable dep@probe-market\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "top@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: top (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": false,
+                "dep@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "dep@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: dep (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": false,
+                "dep@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "top@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: top (scope: user) (also enabled 1 dependency: dep)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": true,
+                "dep@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Disabled 2 plugins (6 default built-in plugins stay on)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": false,
+                "dep@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "dep@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: dep (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": false,
+                "dep@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "top@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"enable\",\"outcome\":\"ok\",\"plugin\":\"top@probe-market\",\"pluginId\":\"top@probe-market\",\"scope\":\"user\",\"message\":\"Successfully enabled plugin: top (scope: user)\"}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "top@probe-market": true,
+                "dep@probe-market": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "broken-settings",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "b@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "b@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Failed to disable plugin: Invalid JSON syntax in settings file at <run>\\ws\\.claude\\settings.json\n",
+          "before": "ws\\.claude\\settings.json was first set to the text {nope."
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "b@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"b@probe-market\": Plugin \"b@probe-market\" is already disabled\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ No enabled plugins to disable (6 default built-in plugins stay on)\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "broken-user-settings",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "× Failed to disable plugin \"a@probe-market\": Plugin \"a@probe-market\" is already disabled\n",
+          "before": "profile\\settings.json was first set to the text {nope."
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ No enabled plugins to disable (6 default built-in plugins stay on)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "record-removed",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "a@probe-market",
+            "--scope",
+            "user"
+          ],
+          "exitCode": 0,
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          },
+          "before": "installed_plugins.json was first emptied."
+        },
+        {
+          "argv": [
+            "plugin",
+            "enable",
+            "a@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully enabled plugin: a (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "--all"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Disabled 1 plugin (6 default built-in plugins stay on)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "a@probe-market": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

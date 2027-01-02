@@ -30,6 +30,7 @@ Nothing records the second set of keys, and two fixtures of the first set are na
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 - `-p "/<name> <arguments>"` runs a skill or a custom command (from 20)
+- `the grant of allowed-tools`, with the folder's trust (from 20, ADR 0113)
 - `the inline shell step of a skill or command` (from 17)
 Produces (exact, because 78 builds on it):
 - `the tool rules of an active skill`: what `allowed-tools` lets run without a question and what `disallowed-tools` takes away, from the load of the skill to the end of its Turn.

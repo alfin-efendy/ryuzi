@@ -1,0 +1,4165 @@
+{
+  "case": "http-hooks-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print with stream-json output; the tty- cases run in ConPTY 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-f10-a/driver/f10_56_cases.py",
+    "fixtureFile": "stock/cap-f10-a/driver/f10_56_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": {
+    "run": "Every case has a fresh home, profile and trusted workspace. User settings hold the hooks of the case and disableAutoMode \"disable\". PreToolUse and PostToolUse hooks have the matcher \"Bash\". The local settings file allows Bash(echo *), unless allowRule is false.",
+    "argv": [
+      "-p",
+      "Run it.",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--include-hook-events",
+      "--model",
+      "claude-opus-5-5"
+    ],
+    "modelScript": "One Bash call (command \"echo one\", or the case's command) for each of `calls`, then the text \"Done.\".",
+    "environment": "HTTP_PROXY and HTTPS_PROXY point to a dead loopback port and NO_PROXY is \"127.0.0.1,localhost\", unless env or unset say otherwise. The proxy- cases point both proxy variables to a proxy on the loopback server's IPv4 port that logs and refuses CONNECT.",
+    "server": "A scripted server on 127.0.0.1 and one on ::1. The path names the answer. /deny /allow /context: the event's JSON decision with the markers SENT_. /empty: 200 without a body. /object: {}. /text: plain text. /longtext: 411 characters of plain text. /s500 /s201: that status with the deny JSON. /s204: 204. /s404text: 404. /badfield: {\"decision\":\"maybe\"}. /badjson: {SENT_BROKEN. /array: [1]. /continuefalse: continue false. /sysmsg: systemMessage. /slowN: the deny JSON after N seconds. /r30N: that redirect to /deny. A `refused` case names a port where nothing listens."
+  },
+  "summary": {
+    "request": "POST with the event's JSON as the body. Content-Type application/json and User-Agent axios/<version>. A hook's headers replace both. Content-Length and Transfer-Encoding of a hook are ignored.",
+    "success": "Status 200 to 299 with a JSON object or an empty body. The JSON acts as a command hook's does. In hook records the exit code is the HTTP status.",
+    "failures": "Other status (redirects too, which are not followed), body that is not a JSON object, JSON that fails validation, no connection, timeout, a URL that the list does not hold. Without onFailure the action goes on. With onFailure \"block\" it is stopped.",
+    "notices": "On a failure without block, print's stream holds an informational line for PreToolUse only, in these cases: \"A hook gave no usable answer, so it didn't check this action.\" and, on a timeout, \"A hook didn't answer in time, so it didn't check this action.\".",
+    "urls": "allowedHttpHookUrls: a pattern that ends at the port fits every path of that address (urls-prefix-only). A pattern with a path, also \"/\", must fit the whole path and query. * stands for any characters. A pattern without the port or the scheme does not fit. Scheme case does not matter, path case does.",
+    "duplicates": "Two http hooks with the same url in one group send one request, with the headers of the second.",
+    "onFailureOtherValue": "An onFailure value other than continue or block on an http hook: no hook of that settings file ran.",
+    "once": "once in settings does not remove an http hook, nor a command hook (once-command).",
+    "sessionStart": "http hooks do not run on SessionStart (other-events, debugLines). The two requests of other-events are Stop and SessionEnd."
+  },
+  "coverage": {
+    "recorded": "All cases of the ticket's AC1, and URL pattern forms, redirects, proxy use, header forms, answer forms, duplicates, SessionStart/Stop/SessionEnd, and the rows of the interactive shell for four cases.",
+    "notRecorded": [
+      "Managed settings (the list of a file that is not managed against a managed hook): a managed settings file needs a system folder.",
+      "The default timeout of an http hook: no run waited for it.",
+      "A refusal of private or link-local addresses: a case would have to send to a host that is not the loopback. 0.0.0.0 without a proxy was sent (direct-any).",
+      "The sandbox rules for a hook's host.",
+      "Notification, SubagentStop and PostToolUseFailure: the runs did not raise them."
+    ]
+  },
+  "normalizations": "<run> is the run folder, <runSlug> its folder name under the profile's projects, <uuid> any id, <port> the loopback server's port, <closedPort> a port where nothing listens, <dummyKey> the key. Port 9 is the dead proxy. Request headers Accept, Accept-Encoding, Connection, Host and Content-Length are kept only in defaultRequestHeaders. The headers headers- cases send as the same in every case are left out elsewhere. Only tool results and texts of the request that name a hook or a marker are kept in toModel, each as \"<model request number> <kind>[ error][ role]: <text>\". A request at the server that is only a path is a POST over IPv4 with the ordinary headers.",
+  "defaultRequestHeaders": [
+    [
+      "Accept",
+      "application/json, text/plain, */*"
+    ],
+    [
+      "Content-Type",
+      "application/json"
+    ],
+    [
+      "User-Agent",
+      "axios/1.15.2"
+    ],
+    [
+      "Content-Length",
+      "685"
+    ],
+    [
+      "Accept-Encoding",
+      "gzip, compress, deflate, br"
+    ],
+    [
+      "Host",
+      "127.0.0.1:<port>"
+    ],
+    [
+      "Connection",
+      "keep-alive"
+    ]
+  ],
+  "requestBodies": {
+    "PreToolUse": {
+      "fromCase": "addr-localhost-v4",
+      "body": {
+        "session_id": "<uuid>",
+        "transcript_path": "<run>\\profile\\projects\\<runSlug>\\<uuid>.jsonl",
+        "cwd": "<run>\\ws",
+        "prompt_id": "<uuid>",
+        "permission_mode": "default",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-opus-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "echo one",
+          "description": "Echo one"
+        },
+        "tool_use_id": "toolu_c1"
+      },
+      "text": "compact JSON"
+    },
+    "Stop": {
+      "fromCase": "other-events",
+      "body": {
+        "session_id": "<uuid>",
+        "transcript_path": "<run>\\profile\\projects\\<runSlug>\\<uuid>.jsonl",
+        "cwd": "<run>\\ws",
+        "prompt_id": "<uuid>",
+        "permission_mode": "default",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-opus-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "Done.",
+        "background_tasks": [],
+        "session_crons": []
+      },
+      "text": "compact JSON"
+    },
+    "SessionEnd": {
+      "fromCase": "other-events",
+      "body": {
+        "session_id": "<uuid>",
+        "transcript_path": "<run>\\profile\\projects\\<runSlug>\\<uuid>.jsonl",
+        "cwd": "<run>\\ws",
+        "prompt_id": "<uuid>",
+        "hook_event_name": "SessionEnd",
+        "reason": "other"
+      },
+      "text": "compact JSON"
+    },
+    "PostToolUse": {
+      "fromCase": "post-allow",
+      "body": {
+        "session_id": "<uuid>",
+        "transcript_path": "<run>\\profile\\projects\\<runSlug>\\<uuid>.jsonl",
+        "cwd": "<run>\\ws",
+        "prompt_id": "<uuid>",
+        "permission_mode": "default",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-opus-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "echo one",
+          "description": "Echo one"
+        },
+        "tool_response": {
+          "stdout": "one",
+          "stderr": "",
+          "interrupted": false,
+          "isImage": false,
+          "noOutputExpected": false
+        },
+        "tool_use_id": "toolu_c1",
+        "duration_ms": 13683
+      },
+      "text": "compact JSON"
+    },
+    "UserPromptSubmit": {
+      "fromCase": "prompt-allow",
+      "body": {
+        "session_id": "<uuid>",
+        "transcript_path": "<run>\\profile\\projects\\<runSlug>\\<uuid>.jsonl",
+        "cwd": "<run>\\ws",
+        "prompt_id": "<uuid>",
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Run it."
+      },
+      "text": "compact JSON"
+    }
+  },
+  "cases": [
+    {
+      "name": "addr-any",
+      "hooks": {
+        "PreToolUse": [
+          "http://0.0.0.0:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:9"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ],
+      "debugLines": [
+        "Hooks: HTTP hook error: connect ECONNREFUSED 127.0.0.1:9"
+      ]
+    },
+    {
+      "name": "addr-localhost-v4",
+      "hooks": {
+        "PreToolUse": [
+          "http://localhost:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "addr-localhost-v6",
+      "hooks": {
+        "PreToolUse": [
+          "http://localhost:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/deny",
+          "over": "IPv6"
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "addr-v4-mapped",
+      "hooks": {
+        "PreToolUse": [
+          "http://[::ffff:127.0.0.1]:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:9"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ],
+      "debugLines": [
+        "Hooks: HTTP hook error: connect ECONNREFUSED 127.0.0.1:9"
+      ]
+    },
+    {
+      "name": "addr-v6-literal",
+      "hooks": {
+        "PreToolUse": [
+          "http://[::1]:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/deny",
+          "over": "IPv6"
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "addr-v6-literal-noproxy",
+      "hooks": {
+        "PreToolUse": [
+          "http://[::1]:<port>/deny"
+        ]
+      },
+      "env": {
+        "NO_PROXY": "127.0.0.1,localhost,::1,[::1]"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/deny",
+          "over": "IPv6"
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "direct-any",
+      "hooks": {
+        "PreToolUse": [
+          "http://0.0.0.0:<port>/deny"
+        ]
+      },
+      "unset": [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY"
+      ],
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "direct-v4-mapped",
+      "hooks": {
+        "PreToolUse": [
+          "http://[::ffff:127.0.0.1]:<port>/deny"
+        ]
+      },
+      "unset": [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY"
+      ],
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect EADDRNOTAVAIL ::ffff:7f00:1:<port>"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "direct-v6",
+      "hooks": {
+        "PreToolUse": [
+          "http://[::1]:<port>/deny"
+        ]
+      },
+      "unset": [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY"
+      ],
+      "requestsAtServer": [
+        {
+          "path": "/deny",
+          "over": "IPv6"
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "duplicate-headers-differ",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-N\": \"1\"}}",
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-N\": \"2\"}}"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-N",
+              "2"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "duplicate-same",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object",
+          "http://127.0.0.1:<port>/object"
+        ]
+      },
+      "requestsAtServer": [
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "headers-bad-name",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X Bad\": \"1\", \"X-Ok\": \"ok\"}, \"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "Header name must be a valid HTTP token [\"X Bad\"]"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/object]: failed; blocking because onFailure is \"block\"\nHeader name must be a valid HTTP token [\"X Bad\"]"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: HTTP hook error: Header name must be a valid HTTP token [\"X Bad\"]",
+        "Hooks: PreToolUse http hook failed; blocking (onFailure: \"block\")"
+      ]
+    },
+    {
+      "name": "headers-break-literal",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-Break\": \"a\\r\\nX-Injected: 1\\nb\\u0000c\", \"X-Ok\": \"ok\"}}"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Break",
+              "aX-Injected: 1bc"
+            ],
+            [
+              "X-Ok",
+              "ok"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "headers-break-variable",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-Break\": \"$HOOK_A\", \"X-Ok\": \"ok\"}, \"allowedEnvVars\": [\"HOOK_A\"]}"
+        ]
+      },
+      "env": {
+        "HOOK_A": "a\r\nX-Injected: 1"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Break",
+              "aX-Injected: 1"
+            ],
+            [
+              "X-Ok",
+              "ok"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "headers-content-type-same-case",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"Content-Type\": \"text/x-two\"}}"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "text/x-two"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "headers-hook-list",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-A\": \"$HOOK_A\", \"X-B\": \"${HOOK_B}\", \"X-Both\": \"Bearer ${HOOK_A}x-$HOOK_B\", \"X-Outside\": \"[$HOOK_C]\", \"X-Unset\": \"[$HOOK_UNSET]\", \"X-Key\": \"[$ANTHROPIC_API_KEY]\", \"X-Lit\": \"a$$ $1 ${ HOOK_A } $hook_a\"}, \"allowedEnvVars\": [\"HOOK_A\", \"HOOK_B\", \"HOOK_UNSET\", \"ANTHROPIC_API_KEY\", \"hook_a\"]}"
+        ]
+      },
+      "env": {
+        "HOOK_A": "va",
+        "HOOK_B": "vb",
+        "HOOK_C": "vc"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-A",
+              "va"
+            ],
+            [
+              "X-B",
+              "vb"
+            ],
+            [
+              "X-Both",
+              "Bearer vax-vb"
+            ],
+            [
+              "X-Outside",
+              "[]"
+            ],
+            [
+              "X-Unset",
+              "[]"
+            ],
+            [
+              "X-Key",
+              "[]"
+            ],
+            [
+              "X-Lit",
+              "a$$ $1 ${ HOOK_A } $hook_a"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ],
+      "debugLines": [
+        "Hooks: env var $HOOK_C not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $ANTHROPIC_API_KEY is a credential and is not interpolated into an HTTP hook header"
+      ]
+    },
+    {
+      "name": "headers-no-hook-list",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-A\": \"$HOOK_A\", \"X-B\": \"${HOOK_B}\", \"X-Both\": \"Bearer ${HOOK_A}x-$HOOK_B\", \"X-Outside\": \"[$HOOK_C]\", \"X-Unset\": \"[$HOOK_UNSET]\", \"X-Key\": \"[$ANTHROPIC_API_KEY]\", \"X-Lit\": \"a$$ $1 ${ HOOK_A } $hook_a\"}}"
+        ]
+      },
+      "env": {
+        "HOOK_A": "va",
+        "HOOK_B": "vb",
+        "HOOK_C": "vc"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-A",
+              ""
+            ],
+            [
+              "X-B",
+              ""
+            ],
+            [
+              "X-Both",
+              "Bearer x-"
+            ],
+            [
+              "X-Outside",
+              "[]"
+            ],
+            [
+              "X-Unset",
+              "[]"
+            ],
+            [
+              "X-Key",
+              "[]"
+            ],
+            [
+              "X-Lit",
+              "a$$ $1 ${ HOOK_A } $hook_a"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ],
+      "debugLines": [
+        "Hooks: env var $HOOK_A not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_B not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_C not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_UNSET not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $ANTHROPIC_API_KEY not in allowedEnvVars, skipping interpolation"
+      ]
+    },
+    {
+      "name": "headers-non-latin",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-Uni\": \"é-€\", \"X-Ok\": \"ok\"}, \"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Uni",
+              "é-"
+            ],
+            [
+              "X-Ok",
+              "ok"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "headers-own",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"content-type\": \"text/x-one\", \"User-Agent\": \"own-agent\", \"Content-Length\": \"999\", \"Transfer-Encoding\": \"chunked\", \"Authorization\": \"Basic abc\", \"X-Same\": \"1\"}}"
+        ]
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "text/x-one"
+            ],
+            [
+              "User-Agent",
+              "own-agent"
+            ],
+            [
+              "Authorization",
+              "Basic abc"
+            ],
+            [
+              "X-Same",
+              "1"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ],
+      "debugLines": [
+        "Hooks: HTTP hook header Content-Length ignored: Claude Code works out the request's length from its body",
+        "Hooks: HTTP hook header Transfer-Encoding ignored: Claude Code works out the request's length from its body"
+      ]
+    },
+    {
+      "name": "headers-settings-list",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-A\": \"$HOOK_A\", \"X-B\": \"${HOOK_B}\", \"X-Both\": \"Bearer ${HOOK_A}x-$HOOK_B\", \"X-Outside\": \"[$HOOK_C]\", \"X-Unset\": \"[$HOOK_UNSET]\", \"X-Key\": \"[$ANTHROPIC_API_KEY]\", \"X-Lit\": \"a$$ $1 ${ HOOK_A } $hook_a\"}, \"allowedEnvVars\": [\"HOOK_A\", \"HOOK_B\", \"HOOK_UNSET\", \"ANTHROPIC_API_KEY\", \"hook_a\"]}"
+        ]
+      },
+      "userSettings": {
+        "httpHookAllowedEnvVars": [
+          "HOOK_A",
+          "HOOK_C"
+        ]
+      },
+      "env": {
+        "HOOK_A": "va",
+        "HOOK_B": "vb",
+        "HOOK_C": "vc"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-A",
+              "va"
+            ],
+            [
+              "X-B",
+              ""
+            ],
+            [
+              "X-Both",
+              "Bearer vax-"
+            ],
+            [
+              "X-Outside",
+              "[]"
+            ],
+            [
+              "X-Unset",
+              "[]"
+            ],
+            [
+              "X-Key",
+              "[]"
+            ],
+            [
+              "X-Lit",
+              "a$$ $1 ${ HOOK_A } $hook_a"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ],
+      "debugLines": [
+        "Hooks: env var $HOOK_B not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_C not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_UNSET not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $ANTHROPIC_API_KEY not in allowedEnvVars, skipping interpolation"
+      ]
+    },
+    {
+      "name": "headers-settings-list-empty",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-A\": \"$HOOK_A\", \"X-B\": \"${HOOK_B}\", \"X-Both\": \"Bearer ${HOOK_A}x-$HOOK_B\", \"X-Outside\": \"[$HOOK_C]\", \"X-Unset\": \"[$HOOK_UNSET]\", \"X-Key\": \"[$ANTHROPIC_API_KEY]\", \"X-Lit\": \"a$$ $1 ${ HOOK_A } $hook_a\"}, \"allowedEnvVars\": [\"HOOK_A\", \"HOOK_B\", \"HOOK_UNSET\", \"ANTHROPIC_API_KEY\", \"hook_a\"]}"
+        ]
+      },
+      "userSettings": {
+        "httpHookAllowedEnvVars": []
+      },
+      "env": {
+        "HOOK_A": "va",
+        "HOOK_B": "vb",
+        "HOOK_C": "vc"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-A",
+              ""
+            ],
+            [
+              "X-B",
+              ""
+            ],
+            [
+              "X-Both",
+              "Bearer x-"
+            ],
+            [
+              "X-Outside",
+              "[]"
+            ],
+            [
+              "X-Unset",
+              "[]"
+            ],
+            [
+              "X-Key",
+              "[]"
+            ],
+            [
+              "X-Lit",
+              "a$$ $1 ${ HOOK_A } $hook_a"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ],
+      "debugLines": [
+        "Hooks: env var $HOOK_A not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_B not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_C not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_UNSET not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $ANTHROPIC_API_KEY not in allowedEnvVars, skipping interpolation"
+      ]
+    },
+    {
+      "name": "headers-settings-lists-add",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"headers\": {\"X-A\": \"$HOOK_A\", \"X-B\": \"${HOOK_B}\", \"X-Both\": \"Bearer ${HOOK_A}x-$HOOK_B\", \"X-Outside\": \"[$HOOK_C]\", \"X-Unset\": \"[$HOOK_UNSET]\", \"X-Key\": \"[$ANTHROPIC_API_KEY]\", \"X-Lit\": \"a$$ $1 ${ HOOK_A } $hook_a\"}, \"allowedEnvVars\": [\"HOOK_A\", \"HOOK_B\", \"HOOK_UNSET\", \"ANTHROPIC_API_KEY\", \"hook_a\"]}"
+        ]
+      },
+      "userSettings": {
+        "httpHookAllowedEnvVars": [
+          "HOOK_A"
+        ]
+      },
+      "localSettings": {
+        "httpHookAllowedEnvVars": [
+          "HOOK_B"
+        ]
+      },
+      "env": {
+        "HOOK_A": "va",
+        "HOOK_B": "vb",
+        "HOOK_C": "vc"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/object",
+          "headers": [
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-A",
+              "va"
+            ],
+            [
+              "X-B",
+              "vb"
+            ],
+            [
+              "X-Both",
+              "Bearer vax-vb"
+            ],
+            [
+              "X-Outside",
+              "[]"
+            ],
+            [
+              "X-Unset",
+              "[]"
+            ],
+            [
+              "X-Key",
+              "[]"
+            ],
+            [
+              "X-Lit",
+              "a$$ $1 ${ HOOK_A } $hook_a"
+            ],
+            [
+              "User-Agent",
+              "axios/1.15.2"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ],
+      "debugLines": [
+        "Hooks: env var $HOOK_C not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $HOOK_UNSET not in allowedEnvVars, skipping interpolation",
+        "Hooks: env var $ANTHROPIC_API_KEY not in allowedEnvVars, skipping interpolation"
+      ]
+    },
+    {
+      "name": "if-fits",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny {\"if\": \"Bash(echo *)\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "if-no-fit",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny {\"if\": \"Bash(ls *)\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "if-on-prompt",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/deny {\"if\": \"Bash(echo *)\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "once",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"once\": true}"
+        ]
+      },
+      "calls": 2,
+      "requestsAtServer": [
+        "/object",
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        },
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success",
+        "hook_success"
+      ]
+    },
+    {
+      "name": "once-absent",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object"
+        ]
+      },
+      "calls": 2,
+      "requestsAtServer": [
+        "/object",
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        },
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success",
+        "hook_success"
+      ]
+    },
+    {
+      "name": "once-command",
+      "hooks": {
+        "PreToolUse": [
+          "command echo '{}' {\"command\": \"echo '{}'\", \"once\": true}"
+        ]
+      },
+      "calls": 2,
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 0,
+          "stdout": "{}\n"
+        },
+        {
+          "outcome": "success",
+          "exitCode": 0,
+          "stdout": "{}\n"
+        }
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result: one",
+        "3 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success",
+        "hook_success"
+      ]
+    },
+    {
+      "name": "onfailure-invalid-beside",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"sometimes\"}",
+          "http://127.0.0.1:<port>/object"
+        ]
+      },
+      "requestsAtServer": [],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "onfailure-invalid-other-event",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"sometimes\"}"
+        ],
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/object"
+        ]
+      },
+      "requestsAtServer": [],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "other-events",
+      "hooks": {
+        "SessionStart": [
+          "http://127.0.0.1:<port>/object"
+        ],
+        "Stop": [
+          "http://127.0.0.1:<port>/object"
+        ],
+        "SessionEnd": [
+          "http://127.0.0.1:<port>/object"
+        ],
+        "SubagentStop": [
+          "http://127.0.0.1:<port>/object"
+        ],
+        "Notification": [
+          "http://127.0.0.1:<port>/object"
+        ],
+        "PostToolUseFailure": [
+          "http://127.0.0.1:<port>/object"
+        ]
+      },
+      "requestsAtServer": [
+        "/object",
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "event": "Stop",
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success",
+        "system"
+      ],
+      "debugLines": [
+        "Skipping HTTP hook http://127.0.0.1:<port>/object — HTTP hooks are not supported for SessionStart"
+      ]
+    },
+    {
+      "name": "post-allow",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/allow"
+        ]
+      },
+      "requestsAtServer": [
+        "/allow"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"decision\": \"approve\"}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "post-context",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/context"
+        ]
+      },
+      "requestsAtServer": [
+        "/context"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"SENT_CONTEXT\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook additional context: SENT_CONTEXT"
+      ],
+      "transcript": [
+        "hook_success",
+        "hook_additional_context"
+      ]
+    },
+    {
+      "name": "post-deny",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"http://127.0.0.1:<port>/deny\": SENT_BLOCKED"
+      ],
+      "transcript": [
+        {
+          "type": "hook_blocking_error",
+          "hookName": "PostToolUse:Bash",
+          "blockingError": {
+            "blockingError": "SENT_BLOCKED",
+            "command": "http://127.0.0.1:<port>/deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "post-empty",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/empty"
+        ]
+      },
+      "requestsAtServer": [
+        "/empty"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "post-refused",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<closedPort>/x"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "post-s500",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/s500"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "post-text",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/text"
+        ]
+      },
+      "requestsAtServer": [
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "post-timeout",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/slow6 {\"timeout\": 2}"
+        ]
+      },
+      "requestsAtServer": [
+        "/slow6"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "cancelled",
+          "output": "Hook cancelled"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_cancelled"
+      ]
+    },
+    {
+      "name": "pre-allow",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/allow"
+        ]
+      },
+      "allowRule": false,
+      "command": "mkdir made",
+      "requestsAtServer": [
+        "/allow"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"SENT_ALLOWED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: (Bash completed with no output)"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "pre-array",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/array"
+        ]
+      },
+      "requestsAtServer": [
+        "/array"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: [1]",
+          "stdout": "[1]"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-badfield",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/badfield"
+        ]
+      },
+      "requestsAtServer": [
+        "/badfield"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}",
+          "stdout": "{\"decision\":\"maybe\"}"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-badjson",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/badjson"
+        ]
+      },
+      "requestsAtServer": [
+        "/badjson"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return valid JSON, but parsing failed: SyntaxError: JSON Parse error: Expected '}'",
+          "stdout": "{SENT_BROKEN"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-baseline-mkdir",
+      "hooks": {},
+      "allowRule": false,
+      "command": "mkdir made",
+      "requestsAtServer": [],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: mkdir in '<run>\\ws\\made' needs approval. The path is inside the working directories for this session ('<run>\\ws'), and Claude Code asks before a shell command creates, changes or removes files there."
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-context",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/context"
+        ]
+      },
+      "requestsAtServer": [
+        "/context"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"SENT_CONTEXT\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PreToolUse:Bash hook additional context: SENT_CONTEXT"
+      ],
+      "transcript": [
+        {
+          "type": "hook_success",
+          "hookName": "PreToolUse:Bash"
+        },
+        {
+          "type": "hook_additional_context",
+          "hookName": "PreToolUse:Bash",
+          "content": [
+            "SENT_CONTEXT"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pre-continuefalse",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/continuefalse"
+        ]
+      },
+      "requestsAtServer": [
+        "/continuefalse"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"continue\": false, \"stopReason\": \"SENT_STOP\"}"
+        }
+      ],
+      "modelRequests": 1,
+      "toModel": [],
+      "transcript": [
+        {
+          "type": "hook_success",
+          "hookName": "PreToolUse:Bash"
+        },
+        {
+          "type": "hook_stopped_continuation",
+          "message": "SENT_STOP",
+          "hookName": "PreToolUse:Bash"
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "text": ""
+      }
+    },
+    {
+      "name": "pre-deny",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1,
+      "debugLines": [
+        "Hooks: HTTP hook POST to http://127.0.0.1:<port>/deny",
+        "Hooks: HTTP hook response status 200, body length 128"
+      ]
+    },
+    {
+      "name": "pre-empty",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/empty"
+        ]
+      },
+      "requestsAtServer": [
+        "/empty"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-longtext",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/longtext"
+        ]
+      },
+      "requestsAtServer": [
+        "/longtext"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+          "stdout": "SENT_PLAIN xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-object",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object"
+        ]
+      },
+      "requestsAtServer": [
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "pre-r301",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r301"
+        ]
+      },
+      "requestsAtServer": [
+        "/r301"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 301,
+          "stderr": "HTTP 301 from http://127.0.0.1:<port>/r301"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-r302",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r302"
+        ]
+      },
+      "requestsAtServer": [
+        "/r302"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 302,
+          "stderr": "HTTP 302 from http://127.0.0.1:<port>/r302"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-r303",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r303"
+        ]
+      },
+      "requestsAtServer": [
+        "/r303"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 303,
+          "stderr": "HTTP 303 from http://127.0.0.1:<port>/r303"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-r307",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r307"
+        ]
+      },
+      "requestsAtServer": [
+        "/r307"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 307,
+          "stderr": "HTTP 307 from http://127.0.0.1:<port>/r307"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-r308",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r308"
+        ]
+      },
+      "requestsAtServer": [
+        "/r308"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 308,
+          "stderr": "HTTP 308 from http://127.0.0.1:<port>/r308"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-refused",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<closedPort>/x"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-refused-block-two-calls",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<closedPort>/x {\"onFailure\": \"block\"}"
+        ]
+      },
+      "calls": 2,
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        },
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "modelRequests": 3,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<closedPort>/x]: failed; blocking because onFailure is \"block\"\nconnect ECONNREFUSED 127.0.0.1:<closedPort>",
+        "3 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<closedPort>/x]: failed; blocking because onFailure is \"block\"\nconnect ECONNREFUSED 127.0.0.1:<closedPort>"
+      ],
+      "permissionDenials": 2
+    },
+    {
+      "name": "pre-s201",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s201"
+        ]
+      },
+      "requestsAtServer": [
+        "/s201"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 201,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-s204",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s204"
+        ]
+      },
+      "requestsAtServer": [
+        "/s204"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 204
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-s404text",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s404text"
+        ]
+      },
+      "requestsAtServer": [
+        "/s404text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 404,
+          "stderr": "HTTP 404 from http://127.0.0.1:<port>/s404text"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-s500",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s500"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        {
+          "type": "hook_non_blocking_error",
+          "hookName": "PreToolUse:Bash",
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500",
+          "exitCode": 500
+        }
+      ]
+    },
+    {
+      "name": "pre-s500-continue",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"continue\"}"
+        ]
+      },
+      "sameAs": "pre-s500"
+    },
+    {
+      "name": "pre-s500-onfailure-other",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"sometimes\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-sysmsg",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/sysmsg"
+        ]
+      },
+      "requestsAtServer": [
+        "/sysmsg"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"systemMessage\": \"SENT_SYSTEM_MESSAGE\"}"
+        }
+      ],
+      "notices": [
+        "PreToolUse:Bash says: SENT_SYSTEM_MESSAGE"
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        {
+          "type": "hook_success",
+          "hookName": "PreToolUse:Bash"
+        },
+        {
+          "type": "hook_system_message",
+          "content": "SENT_SYSTEM_MESSAGE",
+          "hookName": "PreToolUse:Bash"
+        }
+      ]
+    },
+    {
+      "name": "pre-text",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/text"
+        ]
+      },
+      "requestsAtServer": [
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-timeout",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/slow6 {\"timeout\": 2}"
+        ]
+      },
+      "requestsAtServer": [
+        "/slow6"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "cancelled",
+          "output": "Hook cancelled"
+        }
+      ],
+      "notices": [
+        "A hook didn't answer in time, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        {
+          "type": "hook_cancelled",
+          "hookName": "PreToolUse:Bash",
+          "timedOut": true,
+          "timeoutMs": 2000
+        }
+      ]
+    },
+    {
+      "name": "prompt-allow",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/allow"
+        ]
+      },
+      "requestsAtServer": [
+        "/allow"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"decision\": \"approve\"}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "prompt-context",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/context"
+        ]
+      },
+      "requestsAtServer": [
+        "/context"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": \"SENT_CONTEXT\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "1 text system, in the environment reminder: UserPromptSubmit hook additional context: SENT_CONTEXT",
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        {
+          "type": "hook_additional_context",
+          "hookName": "UserPromptSubmit",
+          "content": [
+            "SENT_CONTEXT"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prompt-deny",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"decision\": \"block\", \"reason\": \"SENT_BLOCKED\"}"
+        }
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "transcript": [
+        {
+          "type": "system",
+          "subtype": "informational",
+          "content": "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it.",
+          "level": "warning"
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "text": "UserPromptSubmit operation blocked by hook:\nSENT_BLOCKED\n\nOriginal prompt: Run it."
+      }
+    },
+    {
+      "name": "prompt-empty",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/empty"
+        ]
+      },
+      "requestsAtServer": [
+        "/empty"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "prompt-refused",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<closedPort>/x"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "prompt-s500",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/s500"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "prompt-text",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/text"
+        ]
+      },
+      "requestsAtServer": [
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "prompt-timeout",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/slow6 {\"timeout\": 2}"
+        ]
+      },
+      "requestsAtServer": [
+        "/slow6"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "cancelled",
+          "output": "Hook cancelled"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_cancelled"
+      ]
+    },
+    {
+      "name": "proxy-exempt",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "env": {
+        "HTTP_PROXY": "http://127.0.0.1:<port>",
+        "HTTPS_PROXY": "http://127.0.0.1:<port>",
+        "NO_PROXY": "127.0.0.1"
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "proxy-localhost",
+      "hooks": {
+        "PreToolUse": [
+          "http://localhost:<port>/deny"
+        ]
+      },
+      "env": {
+        "HTTP_PROXY": "http://127.0.0.1:<port>",
+        "HTTPS_PROXY": "http://127.0.0.1:<port>",
+        "NO_PROXY": "127.0.0.1"
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "proxy-named-host",
+      "hooks": {
+        "PreToolUse": [
+          "http://hooks.example.invalid/deny"
+        ]
+      },
+      "env": {
+        "HTTP_PROXY": "http://127.0.0.1:<port>",
+        "HTTPS_PROXY": "http://127.0.0.1:<port>",
+        "NO_PROXY": "127.0.0.1"
+      },
+      "requestsAtServer": [
+        {
+          "method": "CONNECT",
+          "path": "hooks.example.invalid:80",
+          "to": "the loopback proxy",
+          "headers": [
+            [
+              "Host",
+              "hooks.example.invalid:80"
+            ],
+            [
+              "Proxy-Connection",
+              "Keep-Alive"
+            ]
+          ]
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "proxy refused the connection"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ],
+      "debugLines": [
+        "Hooks: HTTP hook error: proxy refused the connection"
+      ]
+    },
+    {
+      "name": "proxy-v6",
+      "hooks": {
+        "PreToolUse": [
+          "http://[::1]:<port>/deny"
+        ]
+      },
+      "env": {
+        "HTTP_PROXY": "http://127.0.0.1:<port>",
+        "HTTPS_PROXY": "http://127.0.0.1:<port>",
+        "NO_PROXY": "127.0.0.1"
+      },
+      "requestsAtServer": [
+        {
+          "path": "/deny",
+          "over": "IPv6"
+        }
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "status-message",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"statusMessage\": \"SENT_STATUS\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "urls-add-local",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "https://hooks.example.invalid/*"
+        ]
+      },
+      "localSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-add-project",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "https://hooks.example.invalid/*"
+        ]
+      },
+      "projectSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-bare-host",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "127.0.0.1"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-empty",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": []
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-empty-plus-local",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": []
+      },
+      "localSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-exact",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-host-wildcard",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.*.1:*/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-https",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "https://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-no-fit",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "https://hooks.example.invalid/*"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-no-fit-prompt",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": []
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-no-port",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-no-port-path",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1/deny"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-no-scheme",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-other-name",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://localhost:*"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-other-path",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/other"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-path-prefix",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/de"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-path-star",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/d*"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-path-wildcard",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/*"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-port-wildcard",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:*"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-prefix-only",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-query",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/deny?a=1"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-redirect-not-listed",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r307"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/r307"
+        ]
+      },
+      "requestsAtServer": [
+        "/r307"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 307,
+          "stderr": "HTTP 307 from http://127.0.0.1:<port>/r307"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-star",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "*"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-trailing-slash",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-upper-path",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/DENY"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "urls-upper-scheme",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "HTTP://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [
+        "/deny"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"SENT_DENIED\"}}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: SENT_DENIED"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-url-query",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny?k=1"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/deny"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny?k=1 does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "notices": [
+        "A hook gave no usable answer, so it didn't check this action."
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_non_blocking_error"
+      ]
+    },
+    {
+      "name": "post-empty-block",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/empty {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/empty"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "post-refused-block",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<closedPort>/x {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"http://127.0.0.1:<closedPort>/x\": [http://127.0.0.1:<closedPort>/x]: failed; blocking because onFailure is \"block\"\nconnect ECONNREFUSED 127.0.0.1:<closedPort>"
+      ],
+      "transcript": [
+        "hook_blocking_error"
+      ]
+    },
+    {
+      "name": "post-s500-block",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"http://127.0.0.1:<port>/s500\": [http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500"
+      ],
+      "transcript": [
+        {
+          "type": "hook_blocking_error",
+          "hookName": "PostToolUse:Bash",
+          "blockingError": {
+            "blockingError": "[http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500",
+            "command": "http://127.0.0.1:<port>/s500"
+          }
+        }
+      ]
+    },
+    {
+      "name": "post-text-block",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/text {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"http://127.0.0.1:<port>/text\": [http://127.0.0.1:<port>/text]: failed; blocking because onFailure is \"block\"\nHTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text"
+      ],
+      "transcript": [
+        "hook_blocking_error"
+      ]
+    },
+    {
+      "name": "post-timeout-block",
+      "hooks": {
+        "PostToolUse": [
+          "http://127.0.0.1:<port>/slow6 {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/slow6"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "cancelled",
+          "output": "Hook cancelled"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one",
+        "2 text system: PostToolUse:Bash hook blocking error from command: \"http://127.0.0.1:<port>/slow6\": [http://127.0.0.1:<port>/slow6]: timed out; blocking because onFailure is \"block\""
+      ],
+      "transcript": [
+        "hook_blocking_error"
+      ]
+    },
+    {
+      "name": "pre-badfield-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/badfield {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/badfield"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "Hook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}",
+          "stdout": "{\"decision\":\"maybe\"}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/badfield]: failed; blocking because onFailure is \"block\"\nHook JSON output validation failed — decision: Invalid option: expected one of \"approve\"|\"block\"\n\nThe hook's output was: {\n  \"decision\": \"maybe\"\n}"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-badjson-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/badjson {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/badjson"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return valid JSON, but parsing failed: SyntaxError: JSON Parse error: Expected '}'",
+          "stdout": "{SENT_BROKEN"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/badjson]: failed; blocking because onFailure is \"block\"\nHTTP hook must return valid JSON, but parsing failed: SyntaxError: JSON Parse error: Expected '}'"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-empty-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/empty {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/empty"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-object-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/object {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/object"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200,
+          "stdout": "{}"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ],
+      "transcript": [
+        "hook_success"
+      ]
+    },
+    {
+      "name": "pre-refused-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<closedPort>/x {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<closedPort>/x]: failed; blocking because onFailure is \"block\"\nconnect ECONNREFUSED 127.0.0.1:<closedPort>"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-s204-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s204 {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/s204"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 204
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "pre-s500-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-text-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/text {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/text]: failed; blocking because onFailure is \"block\"\nHTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "pre-timeout-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/slow6 {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/slow6"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "cancelled",
+          "output": "Hook cancelled"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/slow6]: timed out; blocking because onFailure is \"block\""
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "prompt-empty-block",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/empty {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/empty"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "success",
+          "exitCode": 200
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result: one"
+      ]
+    },
+    {
+      "name": "prompt-refused-block",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<closedPort>/x {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "connect ECONNREFUSED 127.0.0.1:<closedPort>"
+        }
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<closedPort>/x]: failed; blocking because onFailure is \"block\"\nconnect ECONNREFUSED 127.0.0.1:<closedPort>"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "transcript": [
+        "system"
+      ],
+      "result": {
+        "subtype": "success",
+        "text": "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<closedPort>/x]: failed; blocking because onFailure is \"block\"\nconnect ECONNREFUSED 127.0.0.1:<closedPort>"
+      }
+    },
+    {
+      "name": "prompt-s500-block",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        }
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "transcript": [
+        {
+          "type": "system",
+          "subtype": "informational",
+          "content": "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500",
+          "level": "warning"
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "text": "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500"
+      }
+    },
+    {
+      "name": "prompt-text-block",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/text {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/text]: failed; blocking because onFailure is \"block\"\nHTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "transcript": [
+        "system"
+      ],
+      "result": {
+        "subtype": "success",
+        "text": "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/text]: failed; blocking because onFailure is \"block\"\nHTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text"
+      }
+    },
+    {
+      "name": "prompt-timeout-block",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/slow6 {\"timeout\": 2, \"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/slow6"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "cancelled",
+          "output": "Hook cancelled"
+        }
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/slow6]: timed out; blocking because onFailure is \"block\""
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "transcript": [
+        "system"
+      ],
+      "result": {
+        "subtype": "success",
+        "text": "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/slow6]: timed out; blocking because onFailure is \"block\""
+      }
+    },
+    {
+      "name": "two-failures-block",
+      "hooks": {
+        "UserPromptSubmit": [
+          "http://127.0.0.1:<port>/s500 {\"onFailure\": \"block\"}",
+          "http://127.0.0.1:<port>/text {\"onFailure\": \"block\"}"
+        ]
+      },
+      "requestsAtServer": [
+        "/s500",
+        "/text"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 500,
+          "stderr": "HTTP 500 from http://127.0.0.1:<port>/s500"
+        },
+        {
+          "outcome": "error",
+          "exitCode": 200,
+          "stderr": "HTTP hook must return JSON, but got non-JSON response body: SENT_PLAIN text",
+          "stdout": "SENT_PLAIN text"
+        }
+      ],
+      "notices": [
+        "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500"
+      ],
+      "modelRequests": 0,
+      "toModel": [],
+      "transcript": [
+        "system"
+      ],
+      "result": {
+        "subtype": "success",
+        "text": "UserPromptSubmit operation blocked by hook:\n[http://127.0.0.1:<port>/s500]: failed; blocking because onFailure is \"block\"\nHTTP 500 from http://127.0.0.1:<port>/s500"
+      }
+    },
+    {
+      "name": "urls-empty-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny {\"onFailure\": \"block\"}"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": []
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/deny]: failed; blocking because onFailure is \"block\"\nHTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-no-fit-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/deny {\"onFailure\": \"block\"}"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "https://hooks.example.invalid/*"
+        ]
+      },
+      "requestsAtServer": [],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "stderr": "HTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/deny]: failed; blocking because onFailure is \"block\"\nHTTP hook blocked: http://127.0.0.1:<port>/deny does not match any pattern in allowedHttpHookUrls"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "urls-redirect-not-listed-block",
+      "hooks": {
+        "PreToolUse": [
+          "http://127.0.0.1:<port>/r307 {\"onFailure\": \"block\"}"
+        ]
+      },
+      "userSettings": {
+        "allowedHttpHookUrls": [
+          "http://127.0.0.1:<port>/r307"
+        ]
+      },
+      "requestsAtServer": [
+        "/r307"
+      ],
+      "hookResponses": [
+        {
+          "outcome": "error",
+          "exitCode": 307,
+          "stderr": "HTTP 307 from http://127.0.0.1:<port>/r307"
+        }
+      ],
+      "modelRequests": 2,
+      "toModel": [
+        "2 tool_result error: PreToolUse:Bash hook error: [http://127.0.0.1:<port>/r307]: failed; blocking because onFailure is \"block\"\nHTTP 307 from http://127.0.0.1:<port>/r307"
+      ],
+      "permissionDenials": 1
+    },
+    {
+      "name": "tty-post-s500",
+      "host": "ConPTY 120x40, --model claude-opus-5-5",
+      "hooks": {
+        "PostToolUse": [
+          {
+            "hooks": [
+              {
+                "type": "http",
+                "url": "http://127.0.0.1:<port>/s500"
+              }
+            ],
+            "matcher": "Bash"
+          }
+        ]
+      },
+      "rows": {
+        "done": [
+          "❯ Run it.",
+          "  Ran 1 shell command",
+          "∷ PostToolUse:Bash hook failed",
+          "  HTTP 500 from http://127.0.0.1:<port>/s500",
+          "● Done.",
+          "✻ Churned for 1s · done 1:54 PM"
+        ]
+      }
+    },
+    {
+      "name": "tty-pre-s500",
+      "host": "ConPTY 120x40, --model claude-opus-5-5",
+      "hooks": {
+        "PreToolUse": [
+          {
+            "hooks": [
+              {
+                "type": "http",
+                "url": "http://127.0.0.1:<port>/s500"
+              }
+            ],
+            "matcher": "Bash"
+          }
+        ]
+      },
+      "rows": {
+        "done": [
+          "❯ Run it.",
+          "  Ran 1 shell command",
+          "  ⎿  PreToolUse:Bash hook failed",
+          "     HTTP 500 from http://127.0.0.1:<port>/s500",
+          "● Done.",
+          "✻ Cogitated for 0s · done 1:54 PM"
+        ]
+      }
+    },
+    {
+      "name": "tty-pre-timeout",
+      "host": "ConPTY 120x40, --model claude-opus-5-5",
+      "hooks": {
+        "PreToolUse": [
+          {
+            "hooks": [
+              {
+                "type": "http",
+                "url": "http://127.0.0.1:<port>/slow6",
+                "timeout": 2
+              }
+            ],
+            "matcher": "Bash"
+          }
+        ]
+      },
+      "rows": {
+        "done": [
+          "❯ Run it.",
+          "  Ran 1 shell command",
+          "● Done.",
+          "✻ Worked for 2s · done 1:54 PM"
+        ]
+      }
+    },
+    {
+      "name": "tty-status-message",
+      "host": "ConPTY 120x40, --model claude-opus-5-5",
+      "hooks": {
+        "PreToolUse": [
+          {
+            "hooks": [
+              {
+                "type": "http",
+                "url": "http://127.0.0.1:<port>/slow4",
+                "statusMessage": "SENT_STATUS"
+              }
+            ],
+            "matcher": "Bash"
+          }
+        ]
+      },
+      "rows": {
+        "whileRunning": [
+          "❯ Run it.",
+          "  Echo one",
+          "  ⎿  $ echo one",
+          "✽ Catapulting… (SENT_STATUS… · 3s · ↓ 5 tokens)"
+        ],
+        "done": [
+          "❯ Run it.",
+          "  Did not run 1 call",
+          "  ⎿  $ echo one",
+          "  ⎿  Not run · permission denied",
+          "     │ Reason: PreToolUse:Bash hook error: SENT_DENIED",
+          "● Done.",
+          "✻ Worked for 4s · done 1:54 PM"
+        ]
+      }
+    }
+  ]
+}

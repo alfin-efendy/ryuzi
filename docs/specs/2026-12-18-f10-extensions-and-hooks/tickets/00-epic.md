@@ -57,7 +57,7 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 15 Skill and agent front matter hooks apply while active | story | none | S | low | review |
 | 1 | 16 The interactive shell runs hooks and disableAllHooks stops them | story | none | M | medium | review |
 | 1 | 19 The Skill tool keeps its listing within the budget | story | none | S | low | review |
-| 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | low | review |
+| 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | medium | review |
 | 1 | 23 The skills panel and reload match their fixtures and skillOverrides | story | none | M | low | review |
 | 1 | 25 Bundled skills are listed, loaded and turned off, with /simplify as the first | story | none | M | medium | review |
 | 1 | 26 --plugin-dir reads zip files and folders and --plugin-url fetches one | story | none | M | medium | review |

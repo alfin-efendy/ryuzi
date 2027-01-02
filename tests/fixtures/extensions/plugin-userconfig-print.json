@@ -1,0 +1,3775 @@
+{
+  "case": "plugin-userconfig-print",
+  "family": "F10",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr are pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-plugins/driver/f10_29_cases.py",
+    "fixtureFile": "stock/cap-s1-plugins/driver/f10_29_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline through the probe harness. HOME and USERPROFILE are <run>, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, APPDATA, LOCALAPPDATA and TEMP are under <run>. Each case has a fresh run folder; its launches share it and start in <run>\\ws, which is trusted.",
+    "DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1. Both proxy variables point at 127.0.0.1:9, where nothing listens, and NO_PROXY names the loopback. The model is a scripted mock on a loopback port.",
+    "Every launch of every case used here ended with no process left and no connection to a host other than the loopback.",
+    "The launches of a case run in order in the same folder; every case starts with plugin marketplace add ./market.",
+    "Secrets: the store of the reference is the file profile\\.credentials.json, because the flag for the Windows Credential Manager was false. Every sensitive value is an invented word.",
+    "The two entries of 'terminal' ran in a pseudo-terminal with no piped input, from f10_29t_cases.py."
+  ],
+  "summary": [
+    "Option values that are not sensitive are in userSettings pluginConfigs.<id>.options. A number and a boolean are stored as such, every other value as the text given. Sensitive values are in profile\\.credentials.json under pluginSecrets.<id>, as text (install-all).",
+    "A --config value that is refused does not stop the install: the plugin is installed, stdout says 'Installed, but --config not applied: ...', the exit status is 0, and no value of that run is saved (install-refused, install-json).",
+    "--config on an installed plugin saves the new values over the old ones and keeps the rest (install-again).",
+    "2.5 passes for a number, a missing folder passes for a directory, and a folder passes for a file (install-lenient).",
+    "A repeated key keeps the last value. A multiple field keeps one text, as given (install-multiple).",
+    "Options are stored in the user settings at every install scope (install-scopes).",
+    "plugin configure lists the options, prints one JSON object with --json, and saves a JSON object of strings with --values-stdin. Input that changes nothing says 'No configuration changes.' (configure-stdin).",
+    "configure refuses with exit 1 and stderr. With --json and --values-stdin a refused value also prints a JSON object with refused on stdout (configure-refused).",
+    "In configure's refusals every sensitive value of the input is replaced by a horizontal ellipsis, wherever its text occurs. install --config does not do this and quotes a sensitive value in its message (redaction).",
+    "uninstall deletes the options and secrets when no other scope keeps the plugin, also with --keep-data. Set-aside entries stay (uninstall*).",
+    "A store that cannot be written refuses the save. At uninstall the removal goes on and says that secrets may remain (store-*)."
+  ],
+  "coverage": {
+    "recorded": "F10 f10-extensions-and-hooks R51 and R59: userConfig schema refusals, plugin install --config, plugin configure, and what uninstall and restore-set-aside do with secrets.",
+    "notRecorded": [
+      "The Windows Credential Manager backend (CLAUDE_CODE_FORCE_WINDOWS_CREDMAN or a server flag): it is a store of the machine outside the run's folder, so no case ran it. The flag was set to false in every run.",
+      "The macOS Keychain.",
+      "A bundled .mcpb server's user_config and --config <server>.<key>=<value>.",
+      "/plugin configure and the question at enable time in the interactive shell.",
+      "The use of the values by hooks, skills and tool servers (ticket 68)."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder, in every spelling. <run>\\ws is the working folder and <run>\\profile the profile.",
+    "<port> is a loopback port that the run picked; port 9 has no listener. <hex16> is random for each run.",
+    "<isoTime> is a time the run wrote.",
+    "<millis> and <random> are parts of a temporary folder's name. <a times n> is the letter a repeated n times.",
+    "changed lists each file that the launch changed, with its new content parsed (null: gone). For a settings file it lists only the top-level members that changed, and extraKnownMarketplaces is left out.",
+    "stdoutJsonWithoutSchema is the parsed stdout of configure --json without its schema member, which equals the manifest's userConfig (install-all launch 4 has the exact text)."
+  ],
+  "seeds": {
+    "marketplace": "ws\\market is a directory marketplace named probe-market with these plugins, each from ./plugins/<name> with one command.",
+    "manifests": {
+      "bad-extra": {
+        "name": "bad-extra",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "string",
+            "title": "x",
+            "description": "x of the probe.",
+            "choices": [
+              "a"
+            ]
+          }
+        }
+      },
+      "bad-key": {
+        "name": "bad-key",
+        "version": "1.0.0",
+        "userConfig": {
+          "1abc": {
+            "type": "string",
+            "title": "x",
+            "description": "x of the probe."
+          }
+        }
+      },
+      "bad-options-default": {
+        "name": "bad-options-default",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "string",
+            "title": "x",
+            "description": "x of the probe.",
+            "options": [
+              "a"
+            ],
+            "default": "b"
+          }
+        }
+      },
+      "bad-options-nodefault": {
+        "name": "bad-options-nodefault",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "string",
+            "title": "x",
+            "description": "x of the probe.",
+            "options": [
+              "a"
+            ]
+          }
+        }
+      },
+      "bad-options-type": {
+        "name": "bad-options-type",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "number",
+            "title": "x",
+            "description": "x of the probe.",
+            "options": [
+              "1"
+            ]
+          }
+        }
+      },
+      "bad-type": {
+        "name": "bad-type",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "text",
+            "title": "x",
+            "description": "x of the probe."
+          }
+        }
+      },
+      "empty": {
+        "name": "empty",
+        "version": "1.0.0",
+        "userConfig": {}
+      },
+      "no-description": {
+        "name": "no-description",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "string",
+            "title": "t"
+          }
+        }
+      },
+      "no-title": {
+        "name": "no-title",
+        "version": "1.0.0",
+        "userConfig": {
+          "a": {
+            "type": "string",
+            "description": "d"
+          }
+        }
+      },
+      "opts": {
+        "name": "opts",
+        "version": "1.0.0",
+        "userConfig": {
+          "api_url": {
+            "type": "string",
+            "title": "API URL",
+            "description": "API URL of the probe.",
+            "default": "http://127.0.0.1:9/api"
+          },
+          "retries": {
+            "type": "number",
+            "title": "Retries",
+            "description": "Retries of the probe.",
+            "min": 1,
+            "max": 10,
+            "default": 3
+          },
+          "verbose_mode": {
+            "type": "boolean",
+            "title": "Verbose",
+            "description": "Verbose of the probe."
+          },
+          "work_dir": {
+            "type": "directory",
+            "title": "Work folder",
+            "description": "Work folder of the probe."
+          },
+          "cert": {
+            "type": "file",
+            "title": "Certificate",
+            "description": "Certificate of the probe."
+          },
+          "tags": {
+            "type": "string",
+            "title": "Tags",
+            "description": "Tags of the probe.",
+            "multiple": true
+          },
+          "color": {
+            "type": "string",
+            "title": "Color",
+            "description": "Color of the probe.",
+            "options": [
+              "red",
+              "green",
+              "blue"
+            ],
+            "default": "green"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "Token of the probe.",
+            "sensitive": true
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner",
+            "description": "Owner of the probe.",
+            "required": true
+          }
+        }
+      },
+      "plain": {
+        "name": "plain",
+        "version": "1.0.0"
+      },
+      "secret": {
+        "name": "secret",
+        "version": "1.0.0",
+        "userConfig": {
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "Token of the probe.",
+            "sensitive": true,
+            "required": true
+          },
+          "pin": {
+            "type": "number",
+            "title": "Pin",
+            "description": "Pin of the probe.",
+            "sensitive": true
+          },
+          "plain": {
+            "type": "string",
+            "title": "Plain",
+            "description": "Plain of the probe."
+          }
+        }
+      }
+    },
+    "files": {
+      "ws/dir/file.txt": "x\n"
+    }
+  },
+  "terminal": [
+    {
+      "name": "tty-no-pipe",
+      "terminal": "120x40",
+      "argv": [
+        "plugin",
+        "configure",
+        "secret@probe-market",
+        "--values-stdin"
+      ],
+      "exitCode": 1,
+      "rows": [
+        "No option values were piped in. Example: claude plugin configure <plugin> --values-stdin < values.json"
+      ]
+    },
+    {
+      "name": "tty-list",
+      "terminal": "120x40",
+      "argv": [
+        "plugin",
+        "configure",
+        "secret@probe-market"
+      ],
+      "exitCode": 0,
+      "rows": [
+        "Options for secret (secret@probe-market):",
+        "  • token — Token (required, sensitive, not set)",
+        "  • pin — Pin (optional, sensitive, not set)",
+        "  • plain — Plain (optional, set)",
+        "Set values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --",
+        "values-stdin`."
+      ]
+    }
+  ],
+  "secretWordOutsideTheStore": {},
+  "cases": [
+    {
+      "name": "install-bare",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\n9 userConfig options not yet set (1 required) — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Options for opts (opts@probe-market):\n  > api_url — API URL (optional, not set)\n  > retries — Retries (optional, not set)\n  > verbose_mode — Verbose (optional, not set)\n  > work_dir — Work folder (optional, not set)\n  > cert — Certificate (optional, not set)\n  > tags — Tags (optional, not set)\n  > color — Color (optional, not set)\n  > token — Token (optional, sensitive, not set)\n  > owner — Owner (required, not set)\n\nSet values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --values-stdin`.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "opts@probe-market",
+            "displayName": "opts",
+            "inputs": {
+              "api_url": "",
+              "retries": "",
+              "verbose_mode": "false",
+              "work_dir": "",
+              "cert": "",
+              "tags": "",
+              "color": "green",
+              "token": "",
+              "owner": ""
+            },
+            "choices": {
+              "verbose_mode": [
+                "true",
+                "false"
+              ],
+              "color": [
+                "red",
+                "green",
+                "blue"
+              ]
+            },
+            "configured": [],
+            "unconfigured": [
+              "api_url",
+              "retries",
+              "verbose_mode",
+              "work_dir",
+              "cert",
+              "tags",
+              "color",
+              "token",
+              "owner"
+            ]
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-all",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=ann",
+            "--config",
+            "api_url=http://127.0.0.1:9/v2",
+            "--config",
+            "retries=7",
+            "--config",
+            "verbose_mode=true",
+            "--config",
+            "work_dir=<run>\\ws\\dir",
+            "--config",
+            "cert=<run>\\ws\\dir\\file.txt",
+            "--config",
+            "tags=a,b",
+            "--config",
+            "color=red",
+            "--config",
+            "token=zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "api_url": "http://127.0.0.1:9/v2",
+                    "retries": 7,
+                    "verbose_mode": true,
+                    "work_dir": "<run>\\ws\\dir",
+                    "cert": "<run>\\ws\\dir\\file.txt",
+                    "tags": "a,b",
+                    "color": "red"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Options for opts (opts@probe-market):\n  > api_url — API URL (optional, set)\n  > retries — Retries (optional, set)\n  > verbose_mode — Verbose (optional, set)\n  > work_dir — Work folder (optional, set)\n  > cert — Certificate (optional, set)\n  > tags — Tags (optional, set)\n  > color — Color (optional, set)\n  > token — Token (optional, sensitive, set)\n  > owner — Owner (required, set)\n\nSet values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --values-stdin`.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\n  \"pluginId\": \"opts@probe-market\",\n  \"displayName\": \"opts\",\n  \"schema\": {\n    \"api_url\": {\n      \"type\": \"string\",\n      \"title\": \"API URL\",\n      \"description\": \"API URL of the probe.\",\n      \"default\": \"http://127.0.0.1:9/api\"\n    },\n    \"retries\": {\n      \"type\": \"number\",\n      \"title\": \"Retries\",\n      \"description\": \"Retries of the probe.\",\n      \"default\": 3,\n      \"min\": 1,\n      \"max\": 10\n    },\n    \"verbose_mode\": {\n      \"type\": \"boolean\",\n      \"title\": \"Verbose\",\n      \"description\": \"Verbose of the probe.\"\n    },\n    \"work_dir\": {\n      \"type\": \"directory\",\n      \"title\": \"Work folder\",\n      \"description\": \"Work folder of the probe.\"\n    },\n    \"cert\": {\n      \"type\": \"file\",\n      \"title\": \"Certificate\",\n      \"description\": \"Certificate of the probe.\"\n    },\n    \"tags\": {\n      \"type\": \"string\",\n      \"title\": \"Tags\",\n      \"description\": \"Tags of the probe.\",\n      \"multiple\": true\n    },\n    \"color\": {\n      \"type\": \"string\",\n      \"title\": \"Color\",\n      \"description\": \"Color of the probe.\",\n      \"default\": \"green\",\n      \"options\": [\n        \"red\",\n        \"green\",\n        \"blue\"\n      ]\n    },\n    \"token\": {\n      \"type\": \"string\",\n      \"title\": \"Token\",\n      \"description\": \"Token of the probe.\",\n      \"sensitive\": true\n    },\n    \"owner\": {\n      \"type\": \"string\",\n      \"title\": \"Owner\",\n      \"description\": \"Owner of the probe.\",\n      \"required\": true\n    }\n  },\n  \"inputs\": {\n    \"api_url\": \"http://127.0.0.1:9/v2\",\n    \"retries\": \"7\",\n    \"verbose_mode\": \"true\",\n    \"work_dir\": \"<run>\\\\ws\\\\dir\",\n    \"cert\": \"<run>\\\\ws\\\\dir\\\\file.txt\",\n    \"tags\": \"a,b\",\n    \"color\": \"red\",\n    \"token\": \"\",\n    \"owner\": \"ann\"\n  },\n  \"choices\": {\n    \"verbose_mode\": [\n      \"true\",\n      \"false\"\n    ],\n    \"color\": [\n      \"red\",\n      \"green\",\n      \"blue\"\n    ]\n  },\n  \"configured\": [\n    \"api_url\",\n    \"retries\",\n    \"verbose_mode\",\n    \"work_dir\",\n    \"cert\",\n    \"tags\",\n    \"color\",\n    \"token\",\n    \"owner\"\n  ],\n  \"unconfigured\": []\n}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=ann",
+            "--config",
+            "token=zebra-invented-word",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"install\",\"outcome\":\"ok\",\"plugin\":\"opts@probe-market\",\"pluginId\":\"opts@probe-market\",\"scope\":\"user\",\"message\":\"Successfully installed plugin: opts@probe-market (scope: user)\\nConfiguration saved.\\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\",\"configApplied\":true,\"unsetOptionCount\":7}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=2",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"install\",\"outcome\":\"ok\",\"plugin\":\"opts@probe-market\",\"pluginId\":\"opts@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"opts@probe-market\\\" is already installed (scope: user) — it loads in place from <run>\\\\ws\\\\market\\\\plugins\\\\opts, so edits there take effect at the next session start or /reload-plugins\\nConfiguration saved.\\n6 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\",\"configApplied\":true,\"unsetOptionCount\":6,\"installedVersion\":\"1.0.0\",\"availableVersion\":\"1.0.0\"}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 2
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=99",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"install\",\"outcome\":\"ok\",\"plugin\":\"opts@probe-market\",\"pluginId\":\"opts@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"opts@probe-market\\\" is already installed (scope: user) — it loads in place from <run>\\\\ws\\\\market\\\\plugins\\\\opts, so edits there take effect at the next session start or /reload-plugins\\n‼ Installed, but --config not applied: --config validation failed: Retries must be at most 10\",\"configApplied\":false,\"installedVersion\":\"1.0.0\",\"availableVersion\":\"1.0.0\"}\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "nope=1",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"install\",\"outcome\":\"ok\",\"plugin\":\"opts@probe-market\",\"pluginId\":\"opts@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"opts@probe-market\\\" is already installed (scope: user) — it loads in place from <run>\\\\ws\\\\market\\\\plugins\\\\opts, so edits there take effect at the next session start or /reload-plugins\\n‼ Installed, but --config not applied: --config key \\\"nope\\\" isn't declared in this plugin's userConfig. Known keys: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\",\"configApplied\":false,\"installedVersion\":\"1.0.0\",\"availableVersion\":\"1.0.0\"}\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-refused",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "nope=1"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\n‼ Installed, but --config not applied: --config key \"nope\" isn't declared in this plugin's userConfig. Known keys: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config expects KEY=VALUE, got \"owner\". Use --config key=value (repeatable).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "=1"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config expects KEY=VALUE, got \"=1\". Use --config key=value (repeatable).\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner="
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config owner: value is empty. Omit the flag to leave \"owner\" unset.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "verbose_mode=maybe"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config verbose_mode: \"maybe\" is not a boolean (use true/false, 1/0, yes/no, on/off)\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=abc"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config retries: \"abc\" is not a number\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=0"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config validation failed: Retries must be at least 1\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=11"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config validation failed: Retries must be at most 10\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "color=pink"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config validation failed: Color must be one of: red, green, blue\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "color=RED"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config validation failed: Color must be one of: red, green, blue\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=a",
+            "--config",
+            "retries=99"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config validation failed: Retries must be at most 10\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "nope=1",
+            "--config",
+            "retries=abc"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config key \"nope\" isn't declared in this plugin's userConfig. Known keys: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-lenient",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner= ann ",
+            "--config",
+            "verbose_mode=YES",
+            "--config",
+            "retries=2.5",
+            "--config",
+            "work_dir=<run>\\ws\\missing",
+            "--config",
+            "cert=<run>\\ws\\dir",
+            "--config",
+            "tags=one",
+            "--config",
+            "api_url=a=b",
+            "--config",
+            "owner=bob"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n2 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "bob",
+                    "verbose_mode": true,
+                    "retries": 2.5,
+                    "work_dir": "<run>\\ws\\missing",
+                    "cert": "<run>\\ws\\dir",
+                    "tags": "one",
+                    "api_url": "a=b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "opts@probe-market",
+            "displayName": "opts",
+            "inputs": {
+              "api_url": "a=b",
+              "retries": "2.5",
+              "verbose_mode": "true",
+              "work_dir": "<run>\\ws\\missing",
+              "cert": "<run>\\ws\\dir",
+              "tags": "one",
+              "color": "green",
+              "token": "",
+              "owner": "bob"
+            },
+            "choices": {
+              "verbose_mode": [
+                "true",
+                "false"
+              ],
+              "color": [
+                "red",
+                "green",
+                "blue"
+              ]
+            },
+            "configured": [
+              "api_url",
+              "retries",
+              "verbose_mode",
+              "work_dir",
+              "cert",
+              "tags",
+              "owner"
+            ],
+            "unconfigured": [
+              "color",
+              "token"
+            ]
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-multiple",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=a",
+            "--config",
+            "tags=one",
+            "--config",
+            "tags=two"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "a",
+                    "tags": "two"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "tags=x, y ,,z"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\nConfiguration saved.\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "a",
+                    "tags": "x, y ,,z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "tags="
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config tags: value is empty. Omit the flag to leave \"tags\" unset.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "opts@probe-market",
+            "displayName": "opts",
+            "inputs": {
+              "api_url": "",
+              "retries": "",
+              "verbose_mode": "false",
+              "work_dir": "",
+              "cert": "",
+              "tags": "x, y ,,z",
+              "color": "green",
+              "token": "",
+              "owner": "a"
+            },
+            "choices": {
+              "verbose_mode": [
+                "true",
+                "false"
+              ],
+              "color": [
+                "red",
+                "green",
+                "blue"
+              ]
+            },
+            "configured": [
+              "tags",
+              "owner"
+            ],
+            "unconfigured": [
+              "api_url",
+              "retries",
+              "verbose_mode",
+              "work_dir",
+              "cert",
+              "color",
+              "token"
+            ]
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-plain",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "plain@probe-market",
+            "--config",
+            "a=1"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"plain@probe-market\"...√ Successfully installed plugin: plain@probe-market (scope: user)\n‼ Installed, but --config not applied: --config was given but plugin \"plain@probe-market\" declares no userConfig options.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "plain@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "empty@probe-market",
+            "--config",
+            "a=1"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"empty@probe-market\"...√ Successfully installed plugin: empty@probe-market (scope: user)\n‼ Installed, but --config not applied: --config was given but plugin \"empty@probe-market\" declares no userConfig options.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "plain@probe-market": true,
+                "empty@probe-market": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "install-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--scope",
+            "project",
+            "--config",
+            "owner=p",
+            "--config",
+            "token=zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: project)\nConfiguration saved.\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "p"
+                  }
+                }
+              }
+            },
+            "projectSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--scope",
+            "local",
+            "--config",
+            "owner=l"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: local)\nConfiguration saved.\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "l"
+                  }
+                }
+              }
+            },
+            "localSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "opts@probe-market",
+            "displayName": "opts",
+            "inputs": {
+              "api_url": "",
+              "retries": "",
+              "verbose_mode": "false",
+              "work_dir": "",
+              "cert": "",
+              "tags": "",
+              "color": "green",
+              "token": "",
+              "owner": "l"
+            },
+            "choices": {
+              "verbose_mode": [
+                "true",
+                "false"
+              ],
+              "color": [
+                "red",
+                "green",
+                "blue"
+              ]
+            },
+            "configured": [
+              "token",
+              "owner"
+            ],
+            "unconfigured": [
+              "api_url",
+              "retries",
+              "verbose_mode",
+              "work_dir",
+              "cert",
+              "tags",
+              "color"
+            ]
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "install-again",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=ann",
+            "--config",
+            "retries=2",
+            "--config",
+            "token=first-zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n6 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 2
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "first-zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n6 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=5"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\nConfiguration saved.\n6 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "color=blue"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\nConfiguration saved.\n5 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 5,
+                    "color": "blue"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "retries=99"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config validation failed: Retries must be at most 10\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "nope=1"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config key \"nope\" isn't declared in this plugin's userConfig. Known keys: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner="
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config owner: value is empty. Omit the flag to leave \"owner\" unset.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "token="
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config token: value is empty. Omit the flag to leave \"token\" unset.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "api_url="
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Plugin \"opts@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\opts, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config api_url: value is empty. Omit the flag to leave \"api_url\" unset.\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "manifest-refused",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "bad-key@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"bad-key@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"bad-key@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.1abc: Invalid key in record\n",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {}
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "bad-type@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"bad-type@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"bad-type@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a.type: Invalid option: expected one of \"string\"|\"number\"|\"boolean\"|\"directory\"|\"file\"\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "no-title@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"no-title@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"no-title@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a.title: Invalid input: expected string, received undefined\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "no-description@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"no-description@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"no-description@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a.description: Invalid input: expected string, received undefined\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "bad-options-type@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"bad-options-type@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"bad-options-type@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a.options: options is only for a field of type \"string\" that is neither multiple nor sensitive\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "bad-options-nodefault@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"bad-options-nodefault@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"bad-options-nodefault@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a.default: a field with options needs a default among them, or required: true\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "bad-options-default@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"bad-options-default@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"bad-options-default@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a.default: default must be one of the options: a\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "bad-extra@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "Installing plugin \"bad-extra@probe-market\"...\n",
+          "stderr": "× Failed to install plugin \"bad-extra@probe-market\": Plugin temp_local_<millis>_<random> has an invalid manifest file at <run>\\profile\\plugins\\cache\\temp_local_<millis>_<random>\\.claude-plugin\\plugin.json.\n\nValidation errors: userConfig.a: Unrecognized key: \"choices\"\n"
+        }
+      ]
+    },
+    {
+      "name": "configure-stdin",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\n9 userConfig options not yet set (1 required) — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"ann\", \"token\": \"zebra-invented-word\", \"retries\": \"4\", \"verbose_mode\": \"off\", \"tags\": \"a,b\", \"color\": \"blue\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 4,
+                    "verbose_mode": false,
+                    "tags": "a,b",
+                    "color": "blue"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Options for opts (opts@probe-market):\n  > api_url — API URL (optional, not set)\n  > retries — Retries (optional, set)\n  > verbose_mode — Verbose (optional, set)\n  > work_dir — Work folder (optional, not set)\n  > cert — Certificate (optional, not set)\n  > tags — Tags (optional, set)\n  > color — Color (optional, set)\n  > token — Token (optional, sensitive, set)\n  > owner — Owner (required, set)\n\nSet values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --values-stdin`.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "opts@probe-market",
+            "displayName": "opts",
+            "inputs": {
+              "api_url": "",
+              "retries": "4",
+              "verbose_mode": "false",
+              "work_dir": "",
+              "cert": "",
+              "tags": "a,b",
+              "color": "blue",
+              "token": "",
+              "owner": "ann"
+            },
+            "choices": {
+              "verbose_mode": [
+                "true",
+                "false"
+              ],
+              "color": [
+                "red",
+                "green",
+                "blue"
+              ]
+            },
+            "configured": [
+              "retries",
+              "verbose_mode",
+              "tags",
+              "color",
+              "token",
+              "owner"
+            ],
+            "unconfigured": [
+              "api_url",
+              "work_dir",
+              "cert"
+            ]
+          },
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": \"5\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 5,
+                    "verbose_mode": false,
+                    "tags": "a,b",
+                    "color": "blue"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{}",
+          "exitCode": 0,
+          "stdout": "No configuration changes.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"\"}",
+          "exitCode": 0,
+          "stdout": "No configuration changes.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"api_url\": \"\"}",
+          "exitCode": 0,
+          "stdout": "No configuration changes.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": \" 6 \"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 6,
+                    "verbose_mode": false,
+                    "tags": "a,b",
+                    "color": "blue"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"work_dir\": \"{wsf}/missing\", \"cert\": \"{wsf}/dir\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann",
+                    "retries": 6,
+                    "verbose_mode": false,
+                    "tags": "a,b",
+                    "color": "blue",
+                    "work_dir": "<run>/ws/missing",
+                    "cert": "<run>/ws/dir"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"zed\"}",
+          "exitCode": 0,
+          "stdout": "{\n  \"pluginId\": \"opts@probe-market\",\n  \"displayName\": \"opts\",\n  \"saved\": [\n    \"owner\"\n  ],\n  \"unconfigured\": [\n    \"api_url\"\n  ]\n}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "zed",
+                    "retries": 6,
+                    "verbose_mode": false,
+                    "tags": "a,b",
+                    "color": "blue",
+                    "work_dir": "<run>/ws/missing",
+                    "cert": "<run>/ws/dir"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "configure-refused",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=ann"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n8 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "not json zebra-invented-word",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin isn't a JSON object of strings. Example: claude plugin configure <plugin> --values-stdin < values.json\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "[]",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin isn't a JSON object of strings. Example: claude plugin configure <plugin> --values-stdin < values.json\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin isn't a JSON object of strings. Example: claude plugin configure <plugin> --values-stdin < values.json\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "null",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin isn't a JSON object of strings. Example: claude plugin configure <plugin> --values-stdin < values.json\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": 4}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin isn't a JSON object of strings. Example: claude plugin configure <plugin> --values-stdin < values.json\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"nope\": \"1\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: This plugin has no option \"nope\". Known options: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"nope\": \"1\", \"no2\": \"2\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: This plugin has no options \"nope\", \"no2\". Known options: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Owner is required but not provided\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"a\\nb\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Owner must be a single line.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"verbose_mode\": \"maybe\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Verbose must be true or false (or 1/0, yes/no, on/off).\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": \"abc\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Retries: It takes a number between 1 and 10.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": \"99\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Retries: It takes a number between 1 and 10.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"color\": \"pink\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Color must be one of: red, green, blue\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"a\\nzebra-invented-word\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Token must be a single line.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": \"2\", \"color\": \"pink\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Color must be one of: red, green, blue\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"<a times 65537>\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Owner is too long (over 64 KB).\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\":\"<a times 262200>\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin is over the 256 KB limit.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json",
+            "--values-stdin"
+          ],
+          "stdin": "{\"retries\": \"99\"}",
+          "exitCode": 1,
+          "stdout": "{\n  \"pluginId\": \"opts@probe-market\",\n  \"displayName\": \"opts\",\n  \"refused\": {\n    \"option\": \"retries\",\n    \"message\": \"Retries: It takes a number between 1 and 10.\"\n  }\n}\n",
+          "stderr": "Failed to save configuration: Retries: It takes a number between 1 and 10.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json",
+            "--values-stdin"
+          ],
+          "stdin": "not json",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "The input on stdin isn't a JSON object of strings. Example: claude plugin configure <plugin> --values-stdin < values.json\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json",
+            "--values-stdin"
+          ],
+          "stdin": "{\"nope\": \"1\"}",
+          "exitCode": 1,
+          "stdout": "{\n  \"pluginId\": \"opts@probe-market\",\n  \"displayName\": \"opts\",\n  \"refused\": {\n    \"message\": \"This plugin has no option \\\"nope\\\". Known options: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\"\n  }\n}\n",
+          "stderr": "Failed to save configuration: This plugin has no option \"nope\". Known options: api_url, retries, verbose_mode, work_dir, cert, tags, color, token, owner.\n"
+        }
+      ]
+    },
+    {
+      "name": "configure-required",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\n3 userConfig options not yet set (1 required) — run /plugin configure secret@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Options for secret (secret@probe-market):\n  > token — Token (required, sensitive, not set)\n  > pin — Pin (optional, sensitive, not set)\n  > plain — Plain (optional, not set)\n\nSet values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --values-stdin`.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"plain\": \"x\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "x"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \" \"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed…to…save…configuration:…Token…is…required…but…not…provided\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"zebra-invented-word\", \"pin\": \"x\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Pin: It takes a number.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"zebra-invented-word\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"\"}",
+          "exitCode": 0,
+          "stdout": "No configuration changes.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "secret@probe-market",
+            "displayName": "secret",
+            "inputs": {
+              "token": "",
+              "pin": "",
+              "plain": "x"
+            },
+            "choices": {},
+            "configured": [
+              "token",
+              "plain"
+            ],
+            "unconfigured": [
+              "pin"
+            ]
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "configure-targets",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"opts@probe-market\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"opts@probe-market\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"a\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"opts@probe-market\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "plain@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"plain@probe-market\"...√ Successfully installed plugin: plain@probe-market (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "plain@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "plain@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "plain (plain@probe-market) has no options to set.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "plain@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "plain@probe-market",
+            "displayName": "plain",
+            "inputs": {},
+            "choices": {},
+            "configured": [],
+            "unconfigured": []
+          },
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "plain@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{}",
+          "exitCode": 0,
+          "stdout": "No configuration changes.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "plain@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"a\": \"1\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: This plugin has no option \"a\".\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\n9 userConfig options not yet set (1 required) — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "plain@probe-market": true,
+                "opts@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"opts\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "OPTS@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"OPTS@probe-market\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "nope@probe-market"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"nope@probe-market\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "nope@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"a\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "No installed plugin has the id \"nope@probe-market\". Use its full id (name@marketplace), as `claude plugin list` shows it.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "disable",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully disabled plugin: opts (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "plain@probe-market": true,
+                "opts@probe-market": false
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Options for opts (opts@probe-market):\n  > api_url — API URL (optional, not set)\n  > retries — Retries (optional, not set)\n  > verbose_mode — Verbose (optional, not set)\n  > work_dir — Work folder (optional, not set)\n  > cert — Certificate (optional, not set)\n  > tags — Tags (optional, not set)\n  > color — Color (optional, not set)\n  > token — Token (optional, sensitive, not set)\n  > owner — Owner (required, not set)\n\nSet values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --values-stdin`.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"a\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "a"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure"
+          ],
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "error: missing required argument 'plugin'\n"
+        }
+      ]
+    },
+    {
+      "name": "redaction",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\n3 userConfig options not yet set (1 required) — run /plugin configure secret@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"nope\", \"nope\": \"1\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: This plugin has no option \"…\". Known options: token, pin, plain.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"Pin\", \"pin\": \"x\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: …: It takes a number.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"zebra-invented-word\", \"pin\": \"zebra-invented-word\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Pin: It takes a number.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--json",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"zebra-invented-word\", \"pin\": \"zebra-invented-word\"}",
+          "exitCode": 1,
+          "stdout": "{\n  \"pluginId\": \"secret@probe-market\",\n  \"displayName\": \"secret\",\n  \"refused\": {\n    \"option\": \"pin\",\n    \"message\": \"Pin: It takes a number.\"\n  }\n}\n",
+          "stderr": "Failed to save configuration: Pin: It takes a number.\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "zebra-invented-word=1",
+            "--config",
+            "token=zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Plugin \"secret@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\secret, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config key \"zebra-invented-word\" isn't declared in this plugin's userConfig. Known keys: token, pin, plain.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Plugin \"secret@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\secret, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config pin: \"zebra-invented-word\" is not a number\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Plugin \"secret@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\secret, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: --config expects KEY=VALUE, got \"zebra-invented-word\". Use --config key=value (repeatable).\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "settings-kept",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=ann",
+            "--config",
+            "token=zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "opts@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"owner\": \"zed\"}",
+          "exitCode": 0,
+          "stdout": "Configuration saved. Restart Claude Code to apply it.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "mcpServers": {
+                    "s": {
+                      "k": "v"
+                    }
+                  },
+                  "options": {
+                    "owner": "zed",
+                    "left_over": "x"
+                  }
+                }
+              }
+            }
+          },
+          "before": "pluginConfigs of the id was first set to options {owner: ann, left_over: x} and mcpServers {s: {k: v}}."
+        }
+      ]
+    },
+    {
+      "name": "uninstall",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "opts@probe-market",
+            "--config",
+            "owner=ann",
+            "--config",
+            "token=zebra-invented-word"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"opts@probe-market\"...√ Successfully installed plugin: opts@probe-market (scope: user)\nConfiguration saved.\n7 userConfig options not yet set — run /plugin configure opts@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true,
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                },
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                },
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "opts@probe-market": true
+              },
+              "pluginConfigs": {
+                "opts@probe-market": {
+                  "options": {
+                    "owner": "ann"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "opts@probe-market": {
+                  "token": "zebra-invented-word"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "uninstall-keep-data",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market",
+            "--keep-data"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {}
+            },
+            "secretStore": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "uninstall-json",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdout": "{\"command\":\"uninstall\",\"outcome\":\"ok\",\"plugin\":\"secret@probe-market\",\"pluginId\":\"secret@probe-market\",\"scope\":\"user\",\"keptData\":false,\"message\":\"Successfully uninstalled plugin: secret (scope: user)\"}\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {}
+            },
+            "secretStore": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "uninstall-two-scopes",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "projectSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {}
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market",
+            "--scope",
+            "project"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: project)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {}
+            },
+            "projectSettings": {
+              "enabledPlugins": {}
+            },
+            "secretStore": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "uninstall-with-aside",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: user)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {
+                ".set-aside/first/secret@probe-market": {
+                  "options": {
+                    "plain": "old-plain"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                ".set-aside/first/secret@probe-market": {
+                  "token": "old-zebra-invented-word",
+                  "pin": "11"
+                }
+              }
+            }
+          },
+          "before": "options {plain: old-plain} and secrets {token: old-zebra-invented-word, pin: 11} were first added under .set-aside/first/secret@probe-market."
+        }
+      ]
+    },
+    {
+      "name": "restore",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "restore-set-aside",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Restored the options and secrets set aside for secret@probe-market. Any plugin installed under that id can read them. What it saved in its data folder is not moved: `claude plugin list` says where that is.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          },
+          "before": "options {plain: old-plain} and secrets {token: old-zebra-invented-word, pin: 11} were first added under .set-aside/first/secret@probe-market."
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "secret@probe-market",
+            "displayName": "secret",
+            "inputs": {
+              "token": "",
+              "pin": "",
+              "plain": "pv"
+            },
+            "choices": {},
+            "configured": [
+              "token",
+              "pin",
+              "plain"
+            ],
+            "unconfigured": []
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "restore-empty",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\n3 userConfig options not yet set (1 required) — run /plugin configure secret@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "restore-set-aside",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Restored the options and secrets set aside for secret@probe-market. Any plugin installed under that id can read them. What it saved in its data folder is not moved: `claude plugin list` says where that is.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "old-plain"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "old-zebra-invented-word",
+                  "pin": "11"
+                }
+              }
+            }
+          },
+          "before": "options {plain: old-plain} and secrets {token: old-zebra-invented-word, pin: 11} were first added under .set-aside/first/secret@probe-market."
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "secret@probe-market",
+            "displayName": "secret",
+            "inputs": {
+              "token": "",
+              "pin": "",
+              "plain": "old-plain"
+            },
+            "choices": {},
+            "configured": [
+              "token",
+              "pin",
+              "plain"
+            ],
+            "unconfigured": []
+          },
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "restore-discard",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "restore-set-aside",
+            "secret@probe-market",
+            "--discard"
+          ],
+          "exitCode": 0,
+          "stdout": "Discarded the options and secrets set aside for secret@probe-market.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          },
+          "before": "options {plain: old-plain} and secrets {token: old-zebra-invented-word, pin: 11} were first added under .set-aside/first/secret@probe-market."
+        }
+      ]
+    },
+    {
+      "name": "restore-empty-discard",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\n3 userConfig options not yet set (1 required) — run /plugin configure secret@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "restore-set-aside",
+            "secret@probe-market",
+            "--discard"
+          ],
+          "exitCode": 0,
+          "stdout": "Discarded the options and secrets set aside for secret@probe-market.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "pluginConfigs": {}
+            },
+            "secretStore": {}
+          },
+          "before": "options {plain: old-plain} and secrets {token: old-zebra-invented-word, pin: 11} were first added under .set-aside/first/secret@probe-market."
+        }
+      ]
+    },
+    {
+      "name": "store-readonly-configure",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"new-zebra-invented-word\", \"plain\": \"changed\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Failed to save sensitive plugin options for secret@probe-market to secure storage\n",
+          "before": "the store file was first made read-only."
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--json"
+          ],
+          "exitCode": 0,
+          "stdoutJsonWithoutSchema": {
+            "pluginId": "secret@probe-market",
+            "displayName": "secret",
+            "inputs": {
+              "token": "",
+              "pin": "",
+              "plain": "pv"
+            },
+            "choices": {},
+            "configured": [
+              "token",
+              "pin",
+              "plain"
+            ],
+            "unconfigured": []
+          },
+          "stderr": "",
+          "before": "the store file was first made writable again."
+        }
+      ]
+    },
+    {
+      "name": "store-readonly-uninstall",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "pin=42",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\nConfiguration saved.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              },
+              "pluginConfigs": {
+                "secret@probe-market": {
+                  "options": {
+                    "plain": "pv"
+                  }
+                }
+              }
+            },
+            "secretStore": {
+              "pluginSecrets": {
+                "secret@probe-market": {
+                  "token": "zebra-invented-word",
+                  "pin": "42"
+                }
+              }
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: user)\n‼ Saved secrets for \"secret@probe-market\" may not have been deleted.\nTo remove the secrets, make sure <run>\\profile\\.credentials.json is writable and not in use, then reinstall the plugin and uninstall it again. If you don't trust the plugin or can't reinstall it, revoke the secrets with their provider instead.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {},
+              "pluginConfigs": {}
+            }
+          },
+          "before": "the store file was first made read-only."
+        },
+        {
+          "argv": [
+            "plugin",
+            "list"
+          ],
+          "exitCode": 0,
+          "stdout": "Built-in plugins:\n\n  > cc-plugin-agents-md@builtin\n    Status: √ enabled\n\n  > cc-plugin-flag-gate@builtin\n    Status: √ enabled\n\n  > cc-plugin-flag@builtin\n    Status: √ enabled\n\n  > cc-plugin-plugin-authoring@builtin\n    Status: √ enabled\n\n  > cc-plugin-privacy@builtin\n    Status: √ enabled\n\n  > cc-plugin-verbs@builtin\n    Status: √ enabled\n\n",
+          "stderr": "",
+          "before": "the store file was first made writable again."
+        }
+      ]
+    },
+    {
+      "name": "store-folder",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "exitCode": 0,
+          "stdout": "Adding marketplace…√ Successfully added marketplace: probe-market (declared in user settings)\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {}
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Successfully installed plugin: secret@probe-market (scope: user)\n3 userConfig options not yet set (1 required) — run /plugin configure secret@probe-market in Claude Code, or pass --config KEY=VALUE.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {
+                "secret@probe-market": true
+              }
+            }
+          },
+          "before": "a folder was first made where the store file goes (profile\\.credentials.json)."
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "secret@probe-market",
+            "--config",
+            "token=zebra-invented-word",
+            "--config",
+            "plain=pv"
+          ],
+          "exitCode": 0,
+          "stdout": "Installing plugin \"secret@probe-market\"...√ Plugin \"secret@probe-market\" is already installed (scope: user) — it loads in place from <run>\\ws\\market\\plugins\\secret, so edits there take effect at the next session start or /reload-plugins\n‼ Installed, but --config not applied: Failed to save sensitive plugin options for secret@probe-market to secure storage\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market",
+            "--values-stdin"
+          ],
+          "stdin": "{\"token\": \"zebra-invented-word\", \"plain\": \"q\"}",
+          "exitCode": 1,
+          "stdout": "",
+          "stderr": "Failed to save configuration: Failed to save sensitive plugin options for secret@probe-market to secure storage\n"
+        },
+        {
+          "argv": [
+            "plugin",
+            "configure",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "Options for secret (secret@probe-market):\n  > token — Token (required, sensitive, not set)\n  > pin — Pin (optional, sensitive, not set)\n  > plain — Plain (optional, not set)\n\nSet values with /plugin configure <plugin> in Claude Code, or pipe a JSON object to `claude plugin configure <plugin> --values-stdin`.\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market"
+          ],
+          "exitCode": 0,
+          "stdout": "√ Successfully uninstalled plugin: secret (scope: user)\n‼ Saved secrets for \"secret@probe-market\" may not have been deleted.\nTo remove the secrets, make sure <run>\\profile\\.credentials.json is readable and valid JSON, then reinstall the plugin and uninstall it again. If you don't trust the plugin or can't reinstall it, revoke the secrets with their provider instead.\n",
+          "stderr": "",
+          "changed": {
+            "userSettings": {
+              "enabledPlugins": {}
+            }
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "uninstall",
+            "secret@probe-market",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdout": "{\"command\":\"uninstall\",\"outcome\":\"failed\",\"plugin\":\"secret@probe-market\",\"scope\":\"user\",\"message\":\"Plugin \\\"secret@probe-market\\\" not found in installed plugins\",\"failureCode\":\"not_installed\"}\n",
+          "stderr": "× Failed to uninstall plugin \"secret@probe-market\": Plugin \"secret@probe-market\" not found in installed plugins\n"
+        }
+      ]
+    }
+  ]
+}

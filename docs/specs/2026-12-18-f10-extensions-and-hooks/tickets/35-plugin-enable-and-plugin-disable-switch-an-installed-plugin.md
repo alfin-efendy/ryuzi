@@ -34,11 +34,23 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `plugin enable` (with `--scope` and `--json`) and `plugin disable` (with a plugin name, `--scope`, `--json` and `--all`) is recorded as a fixture beside the existing ones. The recording follows the probe harness: print mode, a fresh profile and workspace, every address on loopback, no file of the user's home read. It includes the run without `--scope`, where the reference detects the scope. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [x] AC1 The behaviour of the reference is recorded: `tests/fixtures/extensions/plugin-enable-disable-print.json` holds `plugin enable` and `plugin disable` with each scope and without, `--json`, `--all`, refusals and dependencies, from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
 - [ ] AC2 Given an installed plugin, when `plugin enable` and `plugin disable` run with each of `--scope user`, `--scope project` and `--scope local` and without `--scope`, then `enabledPlugins` in the matching settings file, stdout, stderr and the exit status equal the recording after the identity substitutions of ADR 0003, ADR 0004 and ADR 0046. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given `--json`, then stdout holds the one result line the recording shows. Verify: a test at AS1 per form.
-- [ ] AC4 Given `plugin disable --all`, then every enabled plugin is turned off. Given `--all` with a plugin name, `--all` with `--scope`, or neither a name nor `--all`, then the run is refused with `--all can't be used with a plugin name`, `Cannot use --scope with --all` or `Please specify a plugin name or use --all to disable all plugins`, as the recording shows for stderr and the exit status. Verify: a test at AS1 per case.
+- [ ] AC4 Given `plugin disable --all`, then every enabled plugin is turned off (cases `disable-all`, `disable-all-unrecorded`). The reference's `(6 default built-in plugins stay on)` and `builtinsLeftOn` have no counterpart in Ryuzi, which has no built-in plugins. Given `--all` with a plugin name, `--all` with `--scope`, or neither a name nor `--all`, then the run is refused with `--all can't be used with a plugin name`, `Cannot use --scope with --all` or `Please specify a plugin name or use --all to disable all plugins`, as the recording shows for stderr and the exit status. Verify: a test at AS1 per case.
 - [ ] AC5 The ledger row of R60 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, and `index.md` is regenerated with `make docs-index`. Verify: read the row, then `make docs-check` prints no failure for the family folder.
+
+## Edge cases to pin
+
+- Without `--scope` the most local install is taken: local, then project, then user. A local entry for a user-installed plugin also makes local the detected scope (cases `all-scopes-installed`, `user-override-then-detect`).
+- A `--scope` that is more local than the install writes an override there. A less local one is refused and names the installed scope (cases `project-scopes`, `local-scopes`).
+- A plugin that is in the asked state already is a refusal with exit 1. The text names the scope only when `--scope` was given.
+- A refused scope word and a missing name print no JSON, also with `--json` (case `refusals`).
+- `enable` of an id that is not installed, or that no marketplace offers, writes `true` and succeeds. `disable` of it says that it is already disabled (case `refusals`).
+- A bare name and another letter case of the id are accepted (case `bare-name`).
+- `disable` of a plugin that an enabled plugin depends on is refused. `enable` turns its dependencies on too. `--all` ignores dependencies (case `dependencies`).
+- A settings file that does not parse is not changed. Only a `--scope` that writes it reports it (cases `broken-settings`, `broken-user-settings`).
+- The install records and the plugin files do not change.
 
 ## Test seam
 
