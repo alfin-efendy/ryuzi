@@ -17,9 +17,14 @@ VSDEVCMD = $(VSWHERE)\Common7\Tools\VsDevCmd.bat
 # cargo in the developer shell, with the CMake toolchain file set.
 CARGO = call "$(VSDEVCMD)" -arch=amd64 -host_arch=amd64 >nul && set "CMAKE_TOOLCHAIN_FILE=$(CURDIR)/tools/cmake/no-asm-toolchain.cmake" && cargo
 TEST = pwsh -NoProfile -File tools/test/test.ps1
+# Windows does not let cargo replace or delete a ryuzi.exe that runs; the script moves it aside first.
+INSTALL = $(CARGO) build --locked --release -p ryuzi && pwsh -NoProfile -File tools/install/install.ps1
+UNINSTALL = pwsh -NoProfile -File tools/install/install.ps1 -Uninstall
 else
 CARGO := cargo
 TEST := bash tools/test/test.sh
+INSTALL := $(CARGO) install --locked --path apps/cli
+UNINSTALL := $(CARGO) uninstall ryuzi
 endif
 
 # End-to-end tests are integration tests named apps/cli/tests/e2e_*.rs. None exist yet;
@@ -65,11 +70,11 @@ release:
 CARGO_HOME ?= $(if $(filter Windows_NT,$(OS)),$(USERPROFILE),$(HOME))/.cargo
 
 install:
-	$(CARGO) install --locked --path apps/cli
+	$(INSTALL)
 	@echo Installed ryuzi in "$(CARGO_HOME)/bin" - this folder must be on PATH.
 
 uninstall:
-	$(CARGO) uninstall ryuzi
+	$(UNINSTALL)
 
 test:
 	$(TEST) $(ARGS)
