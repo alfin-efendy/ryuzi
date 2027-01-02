@@ -1,0 +1,1234 @@
+{
+  "case": "clear-with-name-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set, 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-compact/driver/f06_09_cases.py",
+    "fixtureFile": "stock/cap-s1-compact/driver/f06_09_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace under <run>. The Provider is a scripted mock on 127.0.0.1. No credential is real.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_COLOR=1, proxy variables name 127.0.0.1:9.",
+    "The runs are made without a command sandbox, so tools and hooks of the comparator run. Every run used here ended with no process left and no connection to a host but the loopback.",
+    "Every launch has --model claude-opus-5-5 --permission-mode default in front of the args shown. DISABLE_TELEMETRY is 1.",
+    "Requests for claude-opus-5-5 are model requests and get 'Reply one.', 'Reply two.' and so on in order. A helper request (another model) gets helperReply when its body names kebab-case, and 'ok' otherwise, so no automatic title appears. helperRequests lists only the requests whose reply format asks for a name.",
+    "typed lists the keys of the steps in order. A row number is the screen row from 0. Rows above the conversation, blank rows, ruler rows without a name, completion rows and the effort row are left out."
+  ],
+  "summary": [
+    "/clear <name>, /reset <name> and /new <name> give the Session that is left the name, and the new Session has none. The transcript of the new Session shows '/clear <name>' for all three.",
+    "/clear without a name keeps the name of a named Session (by /rename or --name) on the new Session: prompt box and terminal title still show it. The old Session keeps it too.",
+    "The picker lists two Sessions of one name as they are.",
+    "The next request holds the /clear records (a caveat, the command and its output) and nothing else of the old Session."
+  ],
+  "coverage": {
+    "recorded": [
+      "/clear, /reset and /new with a name, /clear without a name, after /rename and --name, before any prompt, with an invisible name, and one name used twice"
+    ],
+    "notRecorded": [
+      "/clear while a Turn runs",
+      "the screen reader and the classic renderer"
+    ]
+  },
+  "normalizations": [
+    "<run> is the folder of the run (Windows and /d/ spellings), <run-slug> is the same path as the name of its projects folder.",
+    "<uuid> replaces ids, <time> replaces timestamps, <dummyKey> the API key, done <clock> the time of a completion row.",
+    "Long prose of the vendor is kept as chars, sha256 and its first words. Its number of characters counts the run's own paths before they are replaced."
+  ],
+  "cases": [
+    {
+      "name": "clear-name",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/clear OLD_NAME",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "8": "❯ Second prompt.",
+                "10": "● Reply two.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ OLD_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "OLD_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "reset-name",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/reset OLD_NAME",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "8": "❯ Second prompt.",
+                "10": "● Reply two.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ OLD_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "OLD_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "new-name",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/new OLD_NAME",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "8": "❯ Second prompt.",
+                "10": "● Reply two.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ OLD_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "OLD_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-plain",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/clear",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ Second prompt.",
+                "8": "● Reply two.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ First prompt.",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-after-rename",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/rename BETA_NAME",
+            "<Enter>",
+            "/clear",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "rename",
+              "terminalTitle": "✳ BETA_NAME",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "12": "❯ /rename BETA_NAME",
+                "13": "  ⎿  Session renamed to: BETA_NAME",
+                "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── BETA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ BETA_NAME",
+              "rows": {
+                "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── BETA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ BETA_NAME",
+              "rows": {
+                "6": "❯ Second prompt.",
+                "8": "● Reply two.",
+                "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── BETA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ BETA_NAME",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ BETA_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "BETA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "BETA_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "BETA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "BETA_NAME"
+            },
+            {
+              "type": "custom-title",
+              "customTitle": "BETA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "BETA_NAME"
+            }
+          ],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-name-after-rename",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/rename BETA_NAME",
+            "<Enter>",
+            "/clear OLD_NAME",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "rename",
+              "terminalTitle": "✳ BETA_NAME",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "12": "❯ /rename BETA_NAME",
+                "13": "  ⎿  Session renamed to: BETA_NAME",
+                "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── BETA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "8": "❯ Second prompt.",
+                "10": "● Reply two.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ OLD_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "BETA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "BETA_NAME"
+            },
+            {
+              "type": "custom-title",
+              "customTitle": "OLD_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-name-no-turn",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "/clear OLD_NAME",
+            "<Enter>",
+            "First prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear OLD_NAME",
+                "8": "❯ First prompt.",
+                "10": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ OLD_NAME",
+                "36": "    <n> seconds ago · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "First prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "OLD_NAME"
+            }
+          ],
+          "userTexts": [],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>OLD_NAME</command-args>",
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-after-name-flag",
+      "launches": [
+        {
+          "args": [
+            "--name",
+            "ALPHA_NAME"
+          ],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/clear",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ ALPHA_NAME",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────── ALPHA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ ALPHA_NAME",
+              "rows": {
+                "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────── ALPHA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ ALPHA_NAME",
+              "rows": {
+                "6": "❯ Second prompt.",
+                "8": "● Reply two.",
+                "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────── ALPHA_NAME ─",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ ALPHA_NAME",
+              "rows": {
+                "30": "  Resume session",
+                "32": "  ⌕ type to search",
+                "33": "    ws",
+                "35": "  ❯ ALPHA_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "ALPHA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "ALPHA_NAME"
+            },
+            {
+              "type": "custom-title",
+              "customTitle": "ALPHA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "ALPHA_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "ALPHA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "ALPHA_NAME"
+            },
+            {
+              "type": "custom-title",
+              "customTitle": "ALPHA_NAME"
+            },
+            {
+              "type": "agent-name",
+              "agentName": "ALPHA_NAME"
+            }
+          ],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-invisible",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/clear ​",
+            "<Enter>",
+            "<Enter>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯ /clear  [name]",
+                "39": "  ⏸ manual mode on"
+              }
+            },
+            {
+              "after": "clear-2",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>"
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    },
+    {
+      "name": "clear-name-twice",
+      "launches": [
+        {
+          "args": [],
+          "typed": [
+            "First prompt.",
+            "<Enter>",
+            "/clear SAME_NAME",
+            "<Enter>",
+            "Second prompt.",
+            "<Enter>",
+            "/clear SAME_NAME",
+            "<Enter>",
+            "/resume",
+            "<Enter>",
+            "<Escape>"
+          ],
+          "snapshots": [
+            {
+              "after": "one",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ First prompt.",
+                "8": "● Reply one.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "after": "clear",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear SAME_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "two",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear SAME_NAME",
+                "8": "❯ Second prompt.",
+                "10": "● Reply two.",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "again",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "6": "❯ /clear SAME_NAME",
+                "37": "❯",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "after": "picker",
+              "terminalTitle": "✳ Claude Code",
+              "rows": {
+                "27": "  Resume session",
+                "29": "  ⌕ type to search",
+                "30": "    ws",
+                "32": "  ❯ SAME_NAME",
+                "33": "    <n> seconds ago · HEAD · <size>",
+                "35": "    SAME_NAME",
+                "36": "    <n> seconds ago · HEAD · <size>",
+                "38": "  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+                "39": "  rename · esc to close"
+              }
+            }
+          ],
+          "exitHint": [
+            "claude --model claude-opus-5-5 --permission-mode default --resume <uuid>"
+          ]
+        }
+      ],
+      "modelRequests": [
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "First prompt."
+            ]
+          }
+        ],
+        [
+          {
+            "role": "user",
+            "content": [
+              "<a system reminder>",
+              "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\n",
+              "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>SAME_NAME</command-args>\n",
+              "<local-command-stdout></local-command-stdout>\n",
+              "Second prompt."
+            ]
+          }
+        ]
+      ],
+      "journals": [
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "SAME_NAME"
+            }
+          ],
+          "userTexts": [
+            "First prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [
+            {
+              "type": "custom-title",
+              "customTitle": "SAME_NAME"
+            }
+          ],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>SAME_NAME</command-args>",
+            "Second prompt."
+          ],
+          "copiedFromAnotherSession": false
+        },
+        {
+          "session": "<uuid>",
+          "titleRecords": [],
+          "userTexts": [
+            "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>SAME_NAME</command-args>"
+          ],
+          "copiedFromAnotherSession": false
+        }
+      ]
+    }
+  ]
+}
