@@ -62,6 +62,7 @@ It saves each Windows job about 2 to 6 minutes, so it stays.
 - A job that gets none ends after 15 minutes as cancelled. The message is "The job was not acquired by Runner of type hosted even after multiple attempts".
 - The accepted answer in GitHub's community forum, of 2026-12-13, confirms that macOS runners are short. Its author writes for GitHub and expects normal service for public repositories "roughly" over January and February 2027. He calls it a plan, not a promise ([discussion 211885](https://github.com/orgs/community/discussions/211885)).
 - Two jobs need half as many runners as four, and the slower of them took 19.4 minutes.
+- A [run by hand on 2027-01-02](https://github.com/alfin-efendy/ryuzi/actions/runs/53286725489), on 3605b2432, was still short of them. `cli-root+rest` got a runner after 10 minutes and passed, and `stream-json+background` got none. That run does not count for R24.
 
 ## Still open
 - The time of the macOS job `stream-json+background` with the cache. It got no runner in the run that had one.

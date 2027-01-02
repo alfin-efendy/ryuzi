@@ -11,7 +11,7 @@ Read from GitHub on 2027-01-01, the day on which pull request 230 brought both w
 - In the public repository the Windows suite took 46 to 53 minutes as one job. Since pull request 256 both suites are split into jobs, and [suites-in-parts.md](suites-in-parts.md) holds their times.
 - A pull request with a code change runs the Windows suite since 2027-01-02, so "CI Gate" answers only when its longest job ends. That job took 16 to 20 minutes in the three green runs [53175176895](https://github.com/alfin-efendy/ryuzi/actions/runs/53175176895), [53219592564](https://github.com/alfin-efendy/ryuzi/actions/runs/53219592564) and [53222815524](https://github.com/alfin-efendy/ryuzi/actions/runs/53222815524).
 - GitHub started the first Saturday run of the Security workflow 6 hours and 26 minutes late, and every job passed.
-- Tests that fail by chance turned 4 of 16 runs red on 2027-01-02. Pull request 268 repairs the tests behind three of them, and the next 8 runs were green. The test behind the fourth is not repaired yet.
+- Tests that fail by chance turned 4 of 16 runs red on 2027-01-02. Pull request 268 repairs the tests behind three of them, and the next 8 runs were green. Pull request 271 repairs the test behind the fourth.
 
 ## Both gates, with and without a fault
 Each fault was the only change of a draft pull request. The five pull requests are closed without a merge, and their branches are deleted.
@@ -107,7 +107,7 @@ These are the runs of CI on pull requests and on `main` that ran the Windows tes
 | With pull request 268 | 8 | 0 |
 
 - Three red runs are [53243011821](https://github.com/alfin-efendy/ryuzi/actions/runs/53243011821), [53243781627](https://github.com/alfin-efendy/ryuzi/actions/runs/53243781627) and [53244764735](https://github.com/alfin-efendy/ryuzi/actions/runs/53244764735). In the first one a Linux test failed by chance too.
-- The fourth is the [first attempt of 53241025405](https://github.com/alfin-efendy/ryuzi/actions/runs/53241025405/attempts/1), on pull request 264. `print_background_bash_timeout_ends_descendants` of `apps/cli/tests/tool_loop.rs` found no file with the process IDs that its command writes. Pull request 268 does not repair this test. The second attempt was cancelled, so GitHub lists the run as cancelled.
+- The fourth is the [first attempt of 53241025405](https://github.com/alfin-efendy/ryuzi/actions/runs/53241025405/attempts/1), on pull request 264. `print_background_bash_timeout_ends_descendants` of `apps/cli/tests/tool_loop.rs` found no file with the process IDs that its command writes. Pull request 268 does not repair this test, and pull request 271 does. The second attempt was cancelled, so GitHub lists the run as cancelled.
 - Eight green runs do not show that no other test fails by chance.
 - The runs with pull request 268 are [53250429762](https://github.com/alfin-efendy/ryuzi/actions/runs/53250429762), [53252566292](https://github.com/alfin-efendy/ryuzi/actions/runs/53252566292), [53252607247](https://github.com/alfin-efendy/ryuzi/actions/runs/53252607247), [53252612785](https://github.com/alfin-efendy/ryuzi/actions/runs/53252612785), [53254613381](https://github.com/alfin-efendy/ryuzi/actions/runs/53254613381), [53255678924](https://github.com/alfin-efendy/ryuzi/actions/runs/53255678924), [53255699336](https://github.com/alfin-efendy/ryuzi/actions/runs/53255699336) and [53256862842](https://github.com/alfin-efendy/ryuzi/actions/runs/53256862842).
 
@@ -148,5 +148,5 @@ These runs are from the public repository.
 - GitHub started it at 07:56 UTC ([53269031738](https://github.com/alfin-efendy/ryuzi/actions/runs/53269031738)), on 9fbed392c. All jobs passed. CodeQL took 1,008 seconds, and "Security Gate" answered after 1,035 seconds.
 
 ## Still open
-- The repair of `print_background_bash_timeout_ends_descendants`, and whether other tests of the Windows suite fail by chance on a pull request.
+- Whether other tests of the Windows suite fail by chance on a pull request.
 - Whether GitHub has enough macOS runners to run that suite on every pull request (D29).
