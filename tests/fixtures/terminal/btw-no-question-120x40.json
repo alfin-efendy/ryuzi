@@ -1,0 +1,366 @@
+{
+  "case": "interactive-btw-no-question",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_15_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_15_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the shell starts with --permission-mode default; the default Model of the build is used (claude-opus-5-6)",
+    "the mock answers each request of the default Model with the next scripted reply; the request for a title is left out",
+    "'typed' is what was typed, in order, each followed by Enter, and the keys Esc and Ctrl+O where they were pressed"
+  ],
+  "summary": [
+    "/btw with no question and no answered side question: idle, the transcript gets '❯ /btw' and '  ⎿  Usage: /btw <your question>', kept as two system/local_command records and sent with the next prompt; while a Turn runs, 'Usage: /btw <your question>' is a notification and nothing is recorded.",
+    "/btw with no question after an answered one: the panel of the last exchange opens again, with no request. With two, both questions are listed over the last answer and the hint row also names 'tab to browse' and 'x to clear history'. This also holds after /clear and while a Turn runs.",
+    "A side question closed with Esc before its answer is not kept.",
+    "Cache marks: the side request marks the two system blocks like the main request, and the last assistant message before the question, not its last message. With no assistant message yet it marks no message. The lifetime is that of promptCacheTtl; subagentPromptCacheTtl does not change it. A 5 minute mark has no 'ttl' member."
+  ],
+  "coverage": {
+    "recorded": [
+      "/btw with no question: idle and while a Turn runs, with none, one and two earlier side questions, after a Turn, after /clear and after a closed pending question",
+      "the cache marks of the side request with the two TTL settings, idle and while a Turn runs"
+    ],
+    "notRecorded": ["a side question while the Turn waits to retry or runs a tool", "the other keys of the panel (f05/30)", "how long the notification stays", "/btw after /resume"]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run",
+    "the welcome banner (rows 0 to 3), the notice rows that start with '▎' and the effort hint are left out"
+  ],
+  "cases": [
+    {
+      "name": "no-question-none",
+      "shows": "No earlier side question: a transcript line, kept in the Session and sent with the next prompt.",
+      "typed": ["/btw", "<Escape>", "Say after."],
+      "sideRequestsSent": 0,
+      "screens": {
+        "bare": [[6, "❯ /btw"], [7, "  ⎿  Usage: /btw <your question>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]],
+        "after": [
+          [6, "❯ /btw"],
+          [7, "  ⎿  Usage: /btw <your question>"],
+          [9, "❯ Say after."],
+          [11, "● AFTER_REPLY"],
+          [13, "✻ <verb> for 0s · done <clock>"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · ? for shortcuts"]
+        ]
+      },
+      "sessionRecords": [
+        {
+          "type": "system",
+          "subtype": "local_command",
+          "content": "<command-name>/btw</command-name>\n            <command-message>btw</command-message>\n            <command-args></command-args>",
+          "level": "info"
+        },
+        {"type": "system", "subtype": "local_command", "content": "<local-command-stdout>Usage: /btw <your question></local-command-stdout>", "level": "info"}
+      ],
+      "lastMainRequestMessages": [
+        {
+          "role": "user",
+          "content": [
+            {"characters": 580, "startsWith": "<system-reminder> Attribution for git"},
+            "<command-name>/btw</command-name>\n            <command-message>btw</command-message>\n            <command-args></command-args>\n",
+            "<local-command-stdout>Usage: /btw <your question></local-command-stdout>\n",
+            "Say after."
+          ]
+        },
+        {"role": "system", "content": "<environment text>"}
+      ]
+    },
+    {
+      "name": "no-question-space",
+      "shows": "Spaces after the name are no question.",
+      "typed": ["/btw   "],
+      "sideRequestsSent": 0,
+      "screens": {"bare": [[6, "❯ /btw"], [7, "  ⎿  Usage: /btw <your question>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]]}
+    },
+    {
+      "name": "no-question-after-one",
+      "shows": "The panel of the last exchange opens again. Nothing is sent and nothing is recorded.",
+      "typed": ["/btw side note SIGMA", "<Escape>", "/btw", "<Escape>", "Say after."],
+      "sideRequestsSent": 1,
+      "screens": {
+        "bare": [[34, "<a row of 120 ▔>"], [35, "  /btw side note SIGMA"], [37, "    BTW_SIGMA_REPLY"], [39, "  c to copy · f to fork · esc to close"]],
+        "closed": [[37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]],
+        "after": [[6, "❯ Say after."], [8, "● AFTER_REPLY"], [10, "✻ <verb> for 0s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]]
+      },
+      "sessionRecords": [],
+      "lastMainRequestMessages": [{"role": "user", "content": [{"characters": 580, "startsWith": "<system-reminder> Attribution for git"}, "Say after."]}, {"role": "system", "content": "<environment text>"}]
+    },
+    {
+      "name": "no-question-after-two",
+      "shows": "The last answer, under both questions.",
+      "typed": ["/btw side note SIGMA", "<Escape>", "/btw side note TAU", "<Escape>", "/btw"],
+      "sideRequestsSent": 2,
+      "screens": {
+        "bare": [
+          [33, "<a row of 120 ▔>"],
+          [34, "  /btw side note SIGMA"],
+          [35, "  /btw side note TAU"],
+          [37, "    BTW_TAU_REPLY"],
+          [39, "  tab to browse · c to copy · f to fork · x to clear history · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "no-question-after-turn",
+      "shows": "A Turn in between changes nothing.",
+      "typed": ["/btw side note SIGMA", "<Escape>", "Say after.", "/btw"],
+      "sideRequestsSent": 1,
+      "screens": {
+        "bare": [
+          [6, "❯ Say after."],
+          [8, "● AFTER_REPLY"],
+          [10, "✻ <verb> for 0s · done <clock>"],
+          [34, "<a row of 120 ▔>"],
+          [35, "  /btw side note SIGMA"],
+          [37, "    BTW_SIGMA_REPLY"],
+          [39, "  c to copy · f to fork · esc to close"]
+        ]
+      }
+    },
+    {
+      "name": "no-question-after-clear",
+      "shows": "/clear does not clear the side questions.",
+      "typed": ["/btw side note SIGMA", "<Escape>", "/clear", "/btw"],
+      "sideRequestsSent": 1,
+      "screens": {"bare": [[34, "<a row of 120 ▔>"], [35, "  /btw side note SIGMA"], [37, "    BTW_SIGMA_REPLY"], [39, "  c to copy · f to fork · esc to close"]]}
+    },
+    {
+      "name": "no-question-after-pending",
+      "shows": "Esc on a side question that has no answer yet drops it: it is not opened again, also after the reply's time.",
+      "typed": ["/btw side note SIGMA", "<Escape>", "/btw", "<Escape>", "/btw"],
+      "sideRequestsSent": 1,
+      "screens": {
+        "pending": [[34, "<a row of 120 ▔>"], [35, "  /btw side note SIGMA"], [37, "    ✽ Answering…"], [39, "  esc to close"]],
+        "bare": [[6, "❯ /btw"], [7, "  ⎿  Usage: /btw <your question>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]],
+        "bareAfterTheReplyTime": [[6, "❯ /btw"], [7, "  ⎿  Usage: /btw <your question>"], [9, "❯ /btw"], [10, "  ⎿  Usage: /btw <your question>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]]
+      }
+    },
+    {
+      "name": "during-turn-none",
+      "shows": "While a Turn runs, the usage line is a notification at the right above the composer, and no transcript line. The same in three runs.",
+      "typed": ["Hold on.", "/btw", "<Ctrl+O>", "<Ctrl+O>"],
+      "sideRequestsSent": 0,
+      "screens": {
+        "500msAfterEnter": [
+          [6, "❯ Hold on."],
+          [34, "✽ Cooking…"],
+          [35, "                                                                                           Usage: /btw <your question>"],
+          [37, "❯"],
+          [39, "  ⏸ manual mode on · esc to interrupt"]
+        ],
+        "turnDone": [[6, "❯ Hold on."], [8, "● MAIN_TURN_DONE"], [10, "✻ <verb> for 20s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]],
+        "detailedTranscript": [
+          [6, "❯ Hold on."],
+          [8, "                                                                                               <clock> claude-opus-5-6"],
+          [9, "● MAIN_TURN_DONE"],
+          [11, "✻ <verb> for 20s · done <clock>"],
+          [39, "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"]
+        ]
+      },
+      "sessionRecords": []
+    },
+    {
+      "name": "during-turn-after-one",
+      "shows": "While a Turn runs, the panel opens again, and the Turn goes on under it.",
+      "typed": ["/btw side note SIGMA", "<Escape>", "Hold on.", "/btw", "<Escape>", "<Ctrl+O>", "<Ctrl+O>"],
+      "sideRequestsSent": 1,
+      "screens": {
+        "500msAfterEnter": [[6, "❯ Hold on."], [33, "✽ Boondoggling…"], [34, "<a row of 120 ▔>"], [35, "  /btw side note SIGMA"], [37, "    BTW_SIGMA_REPLY"], [39, "  c to copy · f to fork · esc to close"]],
+        "turnDone": [
+          [6, "❯ Hold on."],
+          [8, "● MAIN_TURN_DONE"],
+          [10, "✻ <verb> for 20s · done <clock>"],
+          [34, "<a row of 120 ▔>"],
+          [35, "  /btw side note SIGMA"],
+          [37, "    BTW_SIGMA_REPLY"],
+          [39, "  c to copy · f to fork · esc to close"]
+        ],
+        "closed": [[6, "❯ Hold on."], [8, "● MAIN_TURN_DONE"], [10, "✻ <verb> for 20s · done <clock>"], [37, "❯"], [39, "  ⏸ manual mode on · ? for shortcuts"]],
+        "detailedTranscript": [
+          [6, "❯ Hold on."],
+          [8, "                                                                                               <clock> claude-opus-5-6"],
+          [9, "● MAIN_TURN_DONE"],
+          [11, "✻ <verb> for 20s · done <clock>"],
+          [39, "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"]
+        ]
+      },
+      "sessionRecords": []
+    },
+    {
+      "name": "ttl-unset",
+      "userSettings": {},
+      "requests": [
+        {
+          "request": "main",
+          "roles": ["user", "system"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[1] (system) block 0", "cache_control": {"type": "ephemeral"}}
+          ]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system", "assistant", "user"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[2] (assistant) block 0", "cache_control": {"type": "ephemeral"}}
+          ],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system", "assistant", "user", "assistant", "user"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[4] (assistant) block 0", "cache_control": {"type": "ephemeral"}}
+          ],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        }
+      ]
+    },
+    {
+      "name": "ttl-unset-during-turn",
+      "userSettings": {},
+      "requests": [
+        {
+          "request": "main",
+          "roles": ["user", "system"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[1] (system) block 0", "cache_control": {"type": "ephemeral"}}
+          ]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system"],
+          "cacheMarks": [{"at": "system[1]", "cache_control": {"type": "ephemeral"}}, {"at": "system[2]", "cache_control": {"type": "ephemeral"}}],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        }
+      ]
+    },
+    {
+      "name": "ttl-1h-5m",
+      "userSettings": {"promptCacheTtl": "1h", "subagentPromptCacheTtl": "5m"},
+      "requests": [
+        {
+          "request": "main",
+          "roles": ["user", "system"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "messages[1] (system) block 0", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+          ]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system", "assistant", "user"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "messages[2] (assistant) block 0", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+          ],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system", "assistant", "user", "assistant", "user"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "messages[4] (assistant) block 0", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+          ],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        }
+      ]
+    },
+    {
+      "name": "ttl-1h-5m-during-turn",
+      "userSettings": {"promptCacheTtl": "1h", "subagentPromptCacheTtl": "5m"},
+      "requests": [
+        {
+          "request": "main",
+          "roles": ["user", "system"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+            {"at": "messages[1] (system) block 0", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+          ]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system"],
+          "cacheMarks": [{"at": "system[1]", "cache_control": {"type": "ephemeral", "ttl": "1h"}}, {"at": "system[2]", "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        }
+      ]
+    },
+    {
+      "name": "ttl-5m-1h",
+      "userSettings": {"promptCacheTtl": "5m", "subagentPromptCacheTtl": "1h"},
+      "requests": [
+        {
+          "request": "main",
+          "roles": ["user", "system"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[1] (system) block 0", "cache_control": {"type": "ephemeral"}}
+          ]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system", "assistant", "user"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[2] (assistant) block 0", "cache_control": {"type": "ephemeral"}}
+          ],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system", "assistant", "user", "assistant", "user"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[4] (assistant) block 0", "cache_control": {"type": "ephemeral"}}
+          ],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        }
+      ]
+    },
+    {
+      "name": "ttl-5m-1h-during-turn",
+      "userSettings": {"promptCacheTtl": "5m", "subagentPromptCacheTtl": "1h"},
+      "requests": [
+        {
+          "request": "main",
+          "roles": ["user", "system"],
+          "cacheMarks": [
+            {"at": "system[1]", "cache_control": {"type": "ephemeral"}},
+            {"at": "system[2]", "cache_control": {"type": "ephemeral"}},
+            {"at": "messages[1] (system) block 0", "cache_control": {"type": "ephemeral"}}
+          ]
+        },
+        {
+          "request": "side",
+          "roles": ["user", "system"],
+          "cacheMarks": [{"at": "system[1]", "cache_control": {"type": "ephemeral"}}, {"at": "system[2]", "cache_control": {"type": "ephemeral"}}],
+          "betasNotInTheFirstRequest": ["fallback-credit-2026-06-01"]
+        }
+      ]
+    }
+  ]
+}

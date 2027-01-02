@@ -1,0 +1,788 @@
+{
+  "case": "print-fallback-model-list",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print cases: none, the three standard streams are pipes; shell cases: conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-f05-a/driver/f05_31_cases.py", "fixtureFile": "stock/cap-f05-a/driver/f05_31_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the mock (f05_mock.py) answers by Model: 'answers' holds the list for each Model that was asked, and its last answer repeats",
+    "the list- and setting- cases hold only the Models asked, in their order: every Model answers 404 with the message 'model: this model does not exist', stderr is empty and the exit status 1",
+    "requests without tools are left out: the shell's request for a title and its check of a Model",
+    "the base URL is the user's own, so a 400 or a 422 is first sent again as f05/19 describes; the number of those requests belongs to that ticket"
+  ],
+  "summary": [
+    "The list is the main Model and then the named ones, each Model once, and ends after three Models, the main one included when the list names it. When the list does not name the main Model, three named Models follow it.",
+    "A Turn moves on after the third 529 of a Model in a row (overloaded), at the first 500 (server_error), at a 404 (model_not_found), at a 403 permission_error whose message holds 'model:' (permission_denied), and after a 400, a 422, or a 403 whose message names the asked Model's ID (last_resort). A 401, a 413, a 429 and any other 403 never move it on.",
+    "The switch has no wait. The next request of the same Turn stays with the Model that answered, and each Turn starts at the main Model with a fresh count.",
+    "'default' is the build's own default Model, and not the Model of the user's settings.",
+    "Auto mode passes over a Model of the list in which it does not run."
+  ],
+  "coverage": {
+    "recorded": ["print in text, json and stream-json, and the shell at 120x40, for each answer of AC1", "the option, the setting in the user, project and local file and in --settings, and both", "the next Turn, a Turn with a tool call, an error inside the stream", "the journal record of a switch"],
+    "notRecorded": ["the reason model_blocked: it comes from a list that the vendor serves to a signed-in account", "a 403 with a real account, whose answer may hold an error code", "the colours of the notice row: NO_COLOR is set", "a fallback list in a sub-agent, in /compact or with fast mode", "a project file in a folder that is not trusted: print mode has no trust question and the harness trusts the folder"]
+  },
+  "normalizations": [
+    "<run> is the run's folder; <uuid>, <time>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep neither uuid, session_id, written_at, timestamp, parent_tool_use_id nor request_id; the records init and status and the tool results are left out; recordShapes holds one record whole",
+    "api_retry records that follow each other are one, with a list of attempts and waits",
+    "modelUsage keeps the input and output tokens; recordShapes holds one whole",
+    "msAfterPrevious and retry_delay_ms are measured times and differ from run to run",
+    "rows are the transcript from the first prompt to above the composer, without trailing spaces, the blank rows at the end and the effort hint; firstRow is the row of the screen, counted from 0"
+  ],
+  "recordShapes": {
+    "streamJsonModelFallback": {"type": "system", "subtype": "model_fallback", "uuid": "<uuid>", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "session_id": "<uuid>", "written_at": "<time>"},
+    "journalModelFallback": {
+      "parentUuid": "<uuid>",
+      "isSidechain": false,
+      "type": "system",
+      "subtype": "model_fallback",
+      "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens",
+      "level": "warning",
+      "trigger": "model_not_found",
+      "originalModel": "claude-opus-5-5",
+      "fallbackModel": "claude-sonnet-4-6",
+      "isMeta": false,
+      "uuid": "<uuid>",
+      "timestamp": "<time>",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "<cwd>",
+      "sessionId": "<uuid>",
+      "version": "2.1.358",
+      "gitBranch": "HEAD"
+    },
+    "jsonModelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "webSearchRequests": 0, "costUSD": 0.00011100000000000001, "contextWindow": 200000, "maxOutputTokens": 32000, "thinkingTokens": 0, "cacheCreationEphemeral5mInputTokens": 0, "cacheCreationEphemeral1hInputTokens": 0, "canonicalModel": "claude-sonnet-4-6", "provider": "firstParty", "costBasis": "list"}}
+  },
+  "cases": [
+    {
+      "name": "overloaded-two",
+      "shows": "Each Model is asked three times, and the switch has no wait.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-4-6": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-haiku-4-5": [{"reply": "HAIKU-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 603, 1155]}, {"model": "claude-sonnet-4-6", "status": 529, "maxTokens": 32000, "times": 3, "msAfterPrevious": [115, 658, 1093]}, {"model": "claude-haiku-4-5", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [78]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdoutUtf8": "HAIKU-REPLY\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "HAIKU-REPLY", "modelUsage": {"claude-haiku-4-5": {"inputTokens": 12, "outputTokens": 5}}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [505, 1020], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens"},
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [509, 1053], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-haiku-4-5", "content": "Switched to Haiku 4.5 due to high demand for Sonnet 4.6"},
+        {"type": "assistant", "message": {"model": "claude-haiku-4-5", "content": [{"type": "text", "text": "HAIKU-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "HAIKU-REPLY", "modelUsage": {"claude-haiku-4-5": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "404",
+      "shows": "One request, then the next Model.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [22]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdoutUtf8": "SONNET-REPLY\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "403-model",
+      "shows": "The message holds 'model:', so the Model counts as denied.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [10]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdoutUtf8": "SONNET-REPLY\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "permission_denied", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "403",
+      "shows": "A 403 that names neither 'model:' nor the Model's ID ends the Turn. No fallback Model is asked.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this model"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: 403 Your organization does not have access to this model\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this model", "modelUsage": {}},
+      "streamJsonRecords": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "Your organization does not have access to this model"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 Your organization does not have access to this model"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this model", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "400",
+      "shows": "The requests of f05/19 come first, and then the next Model.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 400, "maxTokens": 128000, "times": 4, "msAfterPrevious": [null, 10, 15, 25]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [18]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdoutUtf8": "SONNET-REPLY\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (400 messages.0.content: this prompt is not valid) · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "403-names-the-model-stream",
+      "shows": "The message names the ID of the Model that was asked: the reason is last_resort.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "Forbidden for claude-opus-5-5"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [9]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (403 Forbidden for claude-opus-5-5) · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "403-no-access-to-model-id-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "You do not have access to claude-opus-5-5"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [11]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (403 You do not have access to claude-opus-5-5) · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "403-names-another-model-stream",
+      "shows": "The ID of another Model does not count.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "You do not have access to claude-sonnet-4-6"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "You do not have access to claude-sonnet-4-6"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 You do not have access to claude-sonnet-4-6"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 You do not have access to claude-sonnet-4-6", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "403-forbidden-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "Forbidden"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "Forbidden"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 Forbidden"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Forbidden", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "403-other-type-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "forbidden", "message": "Forbidden"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "Forbidden"}, "api_error_type": "forbidden", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 Forbidden"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Forbidden", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "403-not-supported-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "This model is not supported"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "This model is not supported"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 This model is not supported"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 This model is not supported", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "404-plain-stream",
+      "shows": "A 404 without 'model:' is asked once more without streaming first, and the notice quotes the answer.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "Not found"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 404, "stream": false, "maxTokens": 64000, "times": 1, "msAfterPrevious": [8]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [13]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available (404 {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"Not found\"},\"request_id\":\"<request id>\"}) · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "422-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 422, "type": "invalid_request_error", "message": "Unprocessable"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 422, "maxTokens": 128000, "times": 4, "msAfterPrevious": [null, 22, 13, 71]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [77]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (422 Unprocessable) · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "500-stream",
+      "shows": "With a fallback Model named, the first 500 moves the Turn on. There is no retry.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 500, "type": "api_error", "message": "Internal server error"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 500, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [27]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "server_error", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "none-500-stream",
+      "shows": "Without a fallback Model the same 500 is retried.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "answers": {"claude-opus-5-5": [{"status": 500, "type": "api_error", "message": "Internal server error"}, {"reply": "MAIN-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 500, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [548]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1], "max_retries": 10, "retry_delay_ms": [541], "error_status": 500, "error": "server_error"},
+        {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "MAIN-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "MAIN-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "401-stream",
+      "shows": "No switch: ten retries.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 401, "maxTokens": 128000, "times": 11, "msAfterPrevious": [null, 625, 1073, 2511, 4896, 8306, 16983, 37156, 36597, 35889, 38036]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "max_retries": 10, "retry_delay_ms": [573, 1007, 2405, 4822, 8249, 16975, 37148, 36586, 35872, 38029], "error_status": 401, "error": "authentication_failed"},
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 401, "api_error_type": "authentication_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "Invalid API key · Fix external API key"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 401, "terminal_reason": "api_error", "num_turns": 1, "result": "Invalid API key · Fix external API key", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "413-stream",
+      "shows": "No switch.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 413, "type": "request_too_large", "message": "Request exceeds the maximum size"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 413, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "invalid_request", "is_api_error_message": true, "api_error_status": 413, "api_error": "request_too_large", "api_error_type": "request_too_large", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "Request too large (max 32MB). Accumulated images and attachments in the conversation pushed the request over the limit. Remove older images or compact the conversation."}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 413, "terminal_reason": "image_error", "num_turns": 1, "result": "Request too large (max 32MB). Accumulated images and attachments in the conversation pushed the request over the limit. Remove older images or compact the conversation.", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "429-stream",
+      "shows": "No switch. The answer carries x-should-retry: false.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 429, "type": "rate_limit_error", "message": "Rate limited", "headers": {"x-should-retry": "false"}}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 429, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "rate_limit", "is_api_error_message": true, "api_error_status": 429, "api_error_params": {"server_message": "Rate limited"}, "api_error_type": "rate_limit_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: Request rejected (429) · Rate limited"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 429, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Request rejected (429) · Rate limited", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "429-retry-stream",
+      "shows": "No switch: a 429 is retried on the same Model.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 429, "type": "rate_limit_error", "message": "Rate limited"}, {"status": 429, "type": "rate_limit_error", "message": "Rate limited"}, {"status": 429, "type": "rate_limit_error", "message": "Rate limited"}, {"status": 429, "type": "rate_limit_error", "message": "Rate limited"}, {"reply": "MAIN-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 429, "maxTokens": 128000, "times": 4, "msAfterPrevious": [null, 594, 1058, 2270]}, {"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [4113]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2, 3, 4], "max_retries": 10, "retry_delay_ms": [584, 1051, 2264, 4107], "error_status": 429, "error": "rate_limit"},
+        {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "MAIN-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "MAIN-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "none-404-stream",
+      "shows": "Without a fallback Model: the one request without streaming stays.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 404, "stream": false, "maxTokens": 64000, "times": 1, "msAfterPrevious": [16]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "model_not_found", "is_api_error_message": true, "api_error_status": 404, "api_error_type": "not_found_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it. Run --model to pick a different model."}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 404, "terminal_reason": "api_error", "num_turns": 1, "result": "There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it. Run --model to pick a different model.", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "none-403-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this model"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "Your organization does not have access to this model"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 Your organization does not have access to this model"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this model", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "none-403-model-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "model: your organization does not have access to it"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 model: your organization does not have access to it"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 model: your organization does not have access to it", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "none-400-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "answers": {"claude-opus-5-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 400, "maxTokens": 128000, "times": 4, "msAfterPrevious": [null, 27, 16, 162]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "error": "unknown", "is_api_error_message": true, "api_error_status": 400, "api_error_params": {"server_message": "messages.0.content: this prompt is not valid"}, "api_error_type": "invalid_request_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 400 messages.0.content: this prompt is not valid"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 400, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 messages.0.content: this prompt is not valid", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "all-404",
+      "shows": "Only the last Model is asked once more without streaming. The message names the last Model.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-haiku-4-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [42]}, {"model": "claude-haiku-4-5", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [49]}, {"model": "claude-haiku-4-5", "status": 404, "stream": false, "maxTokens": 32000, "times": 1, "msAfterPrevious": [14]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "There's an issue with the selected model (claude-haiku-4-5). It may not exist or you may not have access to it. Run --model to pick a different model.\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 404, "terminal_reason": "api_error", "num_turns": 1, "result": "There's an issue with the selected model (claude-haiku-4-5). It may not exist or you may not have access to it. Run --model to pick a different model.", "modelUsage": {}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-haiku-4-5", "content": "Switched to Haiku 4.5 because Sonnet 4.6 is not available"},
+        {"type": "assistant", "error": "model_not_found", "is_api_error_message": true, "api_error_status": 404, "api_error_type": "not_found_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "There's an issue with the selected model (claude-haiku-4-5). It may not exist or you may not have access to it. Run --model to pick a different model."}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 404, "terminal_reason": "api_error", "num_turns": 1, "result": "There's an issue with the selected model (claude-haiku-4-5). It may not exist or you may not have access to it. Run --model to pick a different model.", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "all-529",
+      "shows": "The last Model's id does not name the opus family: it is retried ten times (f05/16).",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-4-6": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-haiku-4-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 568, 1263]}, {"model": "claude-sonnet-4-6", "status": 529, "maxTokens": 32000, "times": 3, "msAfterPrevious": [54, 541, 1234]}, {"model": "claude-haiku-4-5", "status": 529, "maxTokens": 32000, "times": 11, "msAfterPrevious": [12, 576, 1108, 2435, 4980, 9017, 19723, 38607, 33580, 34773, 33248]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>).\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 529, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>).", "modelUsage": {}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [551, 1162], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens"},
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [594, 1015], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-haiku-4-5", "content": "Switched to Haiku 4.5 due to high demand for Sonnet 4.6"},
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "max_retries": 10, "retry_delay_ms": [534, 1242, 2493, 4968, 9234, 18054, 32459, 36769, 32458, 38968], "error_status": 529, "error": "overloaded"},
+        {"type": "assistant", "error": "server_error", "is_api_error_message": true, "api_error_status": 529, "api_error_params": {"server_message": "Overloaded"}, "api_error_type": "overloaded_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>)."}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 529, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>).", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "all-400",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}], "claude-sonnet-4-6": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}], "claude-haiku-4-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 400, "maxTokens": 128000, "times": 4, "msAfterPrevious": [null, 37, 48, 109]}, {"model": "claude-sonnet-4-6", "status": 400, "maxTokens": 32000, "times": 4, "msAfterPrevious": [16, 8, 12, 13]}, {"model": "claude-haiku-4-5", "status": 400, "maxTokens": 32000, "times": 4, "msAfterPrevious": [147, 29, 127, 13]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: 400 messages.0.content: this prompt is not valid\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 400, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 messages.0.content: this prompt is not valid", "modelUsage": {}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (400 messages.0.content: this prompt is not valid) · context window 1M → 200K tokens"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "last_resort", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-haiku-4-5", "content": "Switched to Haiku 4.5 because Sonnet 4.6 returned an error that could not be retried (400 messages.0.content: this prompt is not valid)"},
+        {"type": "assistant", "error": "unknown", "is_api_error_message": true, "api_error_status": 400, "api_error_params": {"server_message": "messages.0.content: this prompt is not valid"}, "api_error_type": "invalid_request_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 400 messages.0.content: this prompt is not valid"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 400, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 messages.0.content: this prompt is not valid", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "all-403-model-stream",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}], "claude-sonnet-4-6": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}], "claude-haiku-4-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 403, "maxTokens": 32000, "times": 1, "msAfterPrevious": [13]}, {"model": "claude-haiku-4-5", "status": 403, "maxTokens": 32000, "times": 1, "msAfterPrevious": [11]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "permission_denied", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "permission_denied", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-haiku-4-5", "content": "Switched to Haiku 4.5 because Sonnet 4.6 is not available"},
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "model: your organization does not have access to it"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 model: your organization does not have access to it"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 model: your organization does not have access to it", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "all-403",
+      "shows": "The main Model's 403 already ends the Turn.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "text", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this model"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: 403 Your organization does not have access to this model\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this model", "modelUsage": {}},
+      "streamJsonRecords": [
+        {"type": "assistant", "error": "authentication_failed", "is_api_error_message": true, "api_error_status": 403, "api_error": "request_forbidden", "api_error_params": {"server_message": "Your organization does not have access to this model"}, "api_error_type": "permission_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: 403 Your organization does not have access to this model"}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 403, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this model", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "overloaded-last-is-opus",
+      "shows": "The last Model's id names the opus family: its third 529 ends the Turn (f05/16).",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-sonnet-4-6", "--output-format", "text", "--fallback-model", "claude-opus-5-5"],
+      "answers": {"claude-sonnet-4-6": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}]},
+      "requests": [{"model": "claude-sonnet-4-6", "status": 529, "maxTokens": 32000, "times": 3, "msAfterPrevious": [null, 553, 1137]}, {"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [10, 603, 1116]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>).\n",
+      "jsonResult": {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 529, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>).", "modelUsage": {}},
+      "streamJsonRecords": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [574, 1224], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-opus-5-5", "content": "Switched to Opus 5.5 due to high demand for Sonnet 4.6"},
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [611, 1086], "error_status": 529, "error": "overloaded"},
+        {"type": "assistant", "error": "server_error", "is_api_error_message": true, "api_error_status": 529, "api_error_type": "overloaded_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>)."}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 529, "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway (127.0.0.1:<port>).", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "list-main-twice-empty-default",
+      "shows": "Spaces and empty elements fall away, a Model counts once, 'default' is the build's own default Model, and the list ends after three.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", " claude-opus-5-5 , claude-sonnet-4-6,, claude-sonnet-4-6 ,default,claude-haiku-4-5"],
+      "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-opus-5-6", "claude-opus-5-6 without streaming"]
+    },
+    {"name": "list-main-second", "shows": "The main Model is not asked a second time.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-opus-5-5,claude-haiku-4-5"], "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {
+      "name": "list-of-four",
+      "shows": "The fourth Model is never asked. claude-sonnet-5 is in no list: it is the step down to an older version (f04/19).",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5,claude-sonnet-5-5,claude-opus-4-7"],
+      "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-5 without streaming"]
+    },
+    {"name": "list-of-four-with-main-first", "shows": "The main Model takes one of the three places.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-opus-5-5,claude-sonnet-4-6,claude-haiku-4-5,claude-sonnet-5-5,claude-opus-4-7"], "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "list-default-with-model-setting", "shows": "'default' is not the Model of the user's settings.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "default,claude-sonnet-4-6"], "userSettings": {"model": "claude-haiku-4-5"}, "modelsAsked": ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-4-6", "claude-sonnet-4-6 without streaming"]},
+    {"name": "list-default-without-model-setting", "argv": ["-p", "Reply with one line.", "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", "--fallback-model", "default,claude-haiku-4-5"], "modelsAsked": ["claude-sonnet-4-6", "claude-opus-5-6", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "list-default-is-main", "shows": "The Model of the user's settings is the main Model, and 'default' is another one.", "argv": ["-p", "Reply with one line.", "--output-format", "stream-json", "--verbose", "--fallback-model", "default,claude-sonnet-4-6"], "userSettings": {"model": "claude-haiku-4-5"}, "modelsAsked": ["claude-haiku-4-5", "claude-opus-5-6", "claude-sonnet-4-6", "claude-sonnet-4-6 without streaming"]},
+    {"name": "list-aliases", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "sonnet,haiku"], "modelsAsked": ["claude-opus-5-5", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-haiku-5-5 without streaming"]},
+    {
+      "name": "list-main-overloaded",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-opus-5-5,claude-sonnet-4-6"],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 610, 1064]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [12]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [600, 1057], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {"name": "list-main-only", "shows": "A list with the main Model only is no error: there is no fallback Model.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-opus-5-5"], "modelsAsked": ["claude-opus-5-5", "claude-opus-5-5 without streaming"]},
+    {"name": "list-empty", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", ","], "modelsAsked": ["claude-opus-5-5", "claude-opus-5-5 without streaming"]},
+    {"name": "list-empty-string", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", ""], "modelsAsked": ["claude-opus-5-5", "claude-opus-5-5 without streaming"]},
+    {"name": "list-twice-the-option", "shows": "The last option counts alone.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6", "--fallback-model", "claude-haiku-4-5"], "modelsAsked": ["claude-opus-5-5", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "setting-user", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"fallbackModel": ["claude-sonnet-4-6", "claude-haiku-4-5"]}, "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "setting-and-option", "shows": "The option wins as a whole.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-haiku-4-5"], "userSettings": {"fallbackModel": ["claude-sonnet-4-6", "claude-sonnet-5-5"]}, "modelsAsked": ["claude-opus-5-5", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "setting-and-empty-option", "shows": "An empty option wins too: there is no fallback Model.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", ""], "userSettings": {"fallbackModel": ["claude-sonnet-4-6"]}, "modelsAsked": ["claude-opus-5-5", "claude-opus-5-5 without streaming"]},
+    {"name": "setting-string", "shows": "A string is no list: the setting has no effect, and nothing is said.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"fallbackModel": "claude-sonnet-4-6"}, "modelsAsked": ["claude-opus-5-5", "claude-opus-5-5 without streaming"]},
+    {"name": "setting-number-element", "shows": "One element that is no string takes the whole list away, and nothing is said.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"fallbackModel": [7, "claude-sonnet-4-6"]}, "modelsAsked": ["claude-opus-5-5", "claude-opus-5-5 without streaming"]},
+    {"name": "setting-comma-in-element", "shows": "A comma in an element belongs to the ID.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"fallbackModel": ["claude-sonnet-4-6,claude-haiku-4-5", "claude-haiku-4-5"]}, "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6,claude-haiku-4-5", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "setting-odd-elements", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"fallbackModel": ["", " claude-sonnet-4-6 ", "claude-sonnet-4-6", "claude-opus-5-5"]}, "modelsAsked": ["claude-opus-5-5", "claude-sonnet-4-6", "claude-sonnet-4-6 without streaming"]},
+    {"name": "setting-default", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"model": "claude-haiku-4-5", "fallbackModel": ["default", "claude-sonnet-4-6"]}, "modelsAsked": ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-4-6", "claude-sonnet-4-6 without streaming"]},
+    {"name": "setting-user-and-local", "shows": "The list of the local file replaces the user's: lists are not joined.", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "userSettings": {"fallbackModel": ["claude-sonnet-4-6"]}, "localSettings": {"fallbackModel": ["claude-haiku-4-5"]}, "modelsAsked": ["claude-opus-5-5", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "setting-project", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"], "projectSettings": {"fallbackModel": ["claude-haiku-4-5"]}, "modelsAsked": ["claude-opus-5-5", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {"name": "setting-flag", "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--settings", "{\"fallbackModel\": [\"claude-haiku-4-5\"]}"], "modelsAsked": ["claude-opus-5-5", "claude-haiku-4-5", "claude-haiku-4-5 without streaming"]},
+    {
+      "name": "turn-goes-on-after-tool",
+      "shows": "The next request of the same Turn stays with the fallback Model.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"toolCall": "Read"}, {"reply": "SONNET-AFTER-TOOL"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 2, "msAfterPrevious": [11, 99]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_f0531_1", "name": "Read", "input": {"file_path": "<run>\\ws\\a.txt"}}]}},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-AFTER-TOOL"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-AFTER-TOOL", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 24, "outputTokens": 10}}}
+      ]
+    },
+    {
+      "name": "turn-main-fails-after-tool",
+      "shows": "A switch in the middle of a Turn.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"toolCall": "Read"}, {"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [100]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [8]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": "toolu_f0531_1", "name": "Read", "input": {"file_path": "<run>\\ws\\a.txt"}}]}},
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "SONNET-REPLY", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}, "claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "turn-fallback-fails-after-tool",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"toolCall": "Read"}, {"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-haiku-4-5": [{"reply": "HAIKU-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [11]}, {"model": "claude-sonnet-4-6", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [93]}, {"model": "claude-haiku-4-5", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [9]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_f0531_1", "name": "Read", "input": {"file_path": "<run>\\ws\\a.txt"}}]}},
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-sonnet-4-6", "fallback_model": "claude-haiku-4-5", "content": "Switched to Haiku 4.5 because Sonnet 4.6 is not available"},
+        {"type": "assistant", "message": {"model": "claude-haiku-4-5", "content": [{"type": "text", "text": "HAIKU-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "HAIKU-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}, "claude-haiku-4-5": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "stream-overloaded-before-text",
+      "shows": "An overload that comes as an error event before any content counts like a 529.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"stream": ["message_start", "error overloaded_error"]}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 521, 1243]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [11]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [508, 1234], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "stream-overloaded-after-text",
+      "shows": "After content there is no switch: the same Model is asked once without streaming. 'ok' is the mock's reply to it.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"stream": ["message_start", "content_block_start", "content_block_delta", "error overloaded_error"]}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 200, "stream": false, "maxTokens": 64000, "times": 1, "msAfterPrevious": [10]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [{"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "ok"}]}}, {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}]
+    },
+    {
+      "name": "stream-error-after-text",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"stream": ["message_start", "content_block_start", "content_block_delta", "error api_error"]}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 200, "stream": false, "maxTokens": 64000, "times": 1, "msAfterPrevious": [12]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [{"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "ok"}]}}, {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "ok", "modelUsage": {"claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}]
+    },
+    {
+      "name": "unknown-ids-text",
+      "shows": "The demo path of f05/31. IDs that the build does not know bring lines on stderr.",
+      "argv": ["-p", "Reply with one line.", "--model", "missing", "--output-format", "text", "--fallback-model", "backup"],
+      "answers": {"missing": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "backup": [{"reply": "BACKUP-REPLY"}]},
+      "requests": [{"model": "missing", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [null]}, {"model": "backup", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [12]}],
+      "exitCode": 0,
+      "stderrUtf8": "Claude Code doesn't recognize the model \"missing\", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window.\n[claude-code:unrecognized_model] {\"model\":\"missing\",\"query_source\":\"sdk\"}\n[claude-code:unrecognized_model] {\"model\":\"backup\",\"query_source\":\"sdk\"}\n",
+      "stdoutUtf8": "BACKUP-REPLY\n"
+    },
+    {
+      "name": "print-auto-mode-two",
+      "shows": "In auto mode the list passes over claude-haiku-4-5, in which auto mode does not run.",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5", "--permission-mode", "auto"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [10]}, {"model": "claude-sonnet-4-6", "status": 404, "stream": false, "maxTokens": 32000, "times": 1, "msAfterPrevious": [5]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "error": "model_not_found", "is_api_error_message": true, "api_error_status": 404, "api_error_type": "not_found_error", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "There's an issue with the selected model (claude-sonnet-4-6). It may not exist or you may not have access to it. Run --model to pick a different model."}]}},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 404, "terminal_reason": "api_error", "num_turns": 1, "result": "There's an issue with the selected model (claude-sonnet-4-6). It may not exist or you may not have access to it. Run --model to pick a different model.", "modelUsage": {}}
+      ]
+    },
+    {
+      "name": "two-turns-404",
+      "shows": "The second Turn asks the main Model first.",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "stdinPrompts": ["First prompt.", "Second prompt."],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}, {"reply": "MAIN-SECOND"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [14]}, {"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [31]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "model_fallback", "trigger": "model_not_found", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}},
+        {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "MAIN-SECOND"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "MAIN-SECOND", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}, "claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "two-turns-529",
+      "shows": "The count of overloads starts again with the Turn.",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "stdinPrompts": ["First prompt.", "Second prompt."],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}, {"status": 529, "type": "overloaded_error", "message": "Overloaded"}, {"status": 529, "type": "overloaded_error", "message": "Overloaded"}, {"status": 529, "type": "overloaded_error", "message": "Overloaded"}, {"reply": "MAIN-SECOND"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 569, 1077]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [10]}, {"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 1, "msAfterPrevious": [25]}, {"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [621]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": [1, 2], "max_retries": 10, "retry_delay_ms": [559, 1071], "error_status": 529, "error": "overloaded"},
+        {"type": "system", "subtype": "model_fallback", "trigger": "overloaded", "original_model": "claude-opus-5-5", "fallback_model": "claude-sonnet-4-6", "content": "Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens"},
+        {"type": "assistant", "message": {"model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "SONNET-REPLY"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "SONNET-REPLY", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}}},
+        {"type": "system", "subtype": "api_retry", "attempt": [1], "max_retries": 10, "retry_delay_ms": [614], "error_status": 529, "error": "overloaded"},
+        {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": "MAIN-SECOND"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "MAIN-SECOND", "modelUsage": {"claude-sonnet-4-6": {"inputTokens": 12, "outputTokens": 5}, "claude-opus-5-5": {"inputTokens": 12, "outputTokens": 5}}}
+      ]
+    },
+    {
+      "name": "shell-overloaded-two-default-mode",
+      "shows": "One row for each switch. 'transcript' is the detailed transcript (Ctrl+O).",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5", "--permission-mode", "default"],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-4-6": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-haiku-4-5": [{"reply": "HAIKU-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 548, 1063]}, {"model": "claude-sonnet-4-6", "status": 529, "maxTokens": 32000, "times": 3, "msAfterPrevious": [14, 583, 1198]}, {"model": "claude-haiku-4-5", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [9]}],
+      "screens": {
+        "one": {"firstRow": 6, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens", "", "∷ Switched to Haiku 4.5 due to high demand for Sonnet 4.6", "", "● HAIKU-REPLY", "", "✻ Baked for 3s · done <time>"]},
+        "transcript": {"firstRow": 6, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens", "", "∷ Switched to Haiku 4.5 due to high demand for Sonnet 4.6", "", "                                                                                              <time> claude-haiku-4-5", "● HAIKU-REPLY", "", "✻ Baked for 3s · done <time>"]}
+      },
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-overloaded-two-auto-mode",
+      "shows": "Auto mode, with two Models in which it runs.",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-sonnet-5-5"],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-4-6": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-5-5": [{"reply": "NEW-SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 582, 1024]}, {"model": "claude-sonnet-4-6", "status": 529, "maxTokens": 32000, "times": 3, "msAfterPrevious": [11, 573, 1204]}, {"model": "claude-sonnet-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [9]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens", "", "∷ Switched to Sonnet 5.5 due to high demand for Sonnet 4.6", "", "● NEW-SONNET-REPLY", "", "✻ Sautéed for 3s · done <time>"]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-overloaded-two",
+      "shows": "Auto mode is the shell's default. It passes over claude-haiku-4-5, so Sonnet is the last Model and is retried.",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}], "claude-sonnet-4-6": [{"status": 529, "type": "overloaded_error", "message": "Overloaded"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 529, "maxTokens": 128000, "times": 3, "msAfterPrevious": [null, 609, 1044]}, {"model": "claude-sonnet-4-6", "status": 529, "maxTokens": 32000, "times": 7, "msAfterPrevious": [15, 516, 1075, 2363, 4321, 9344, 16309]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "✻ 529 Overloaded · retrying in 3s · attempt 6/10", "  ⎿  If it persists, check your inference gateway (127.0.0.1:<port>)."]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-404-and-next-turns",
+      "shows": "Three Turns. The main Model answers the second, and the third says its switch again.",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}, {"reply": "MAIN-SECOND"}, {"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [
+        {"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]},
+        {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [17]},
+        {"model": "claude-opus-5-5", "status": 200, "maxTokens": 128000, "times": 1, "msAfterPrevious": [3233]},
+        {"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [3503]},
+        {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [17]}
+      ],
+      "screens": {
+        "three": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Cooked for 0s · done <time>", "", "❯ Second prompt.", "", "● MAIN-SECOND", "", "✻ Churned for 0s · done <time>", "", "❯ Third prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Worked for 0s · done <time>"]}
+      },
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-403-model",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [25]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Sautéed for 0s · done <time>"]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-403",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this model"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 2, "msAfterPrevious": [null, 10]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ API Error: 403 Your organization does not have access to this model"]}},
+      "composerRow": {"one": "❯ Once fixed, send a message"},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-400",
+      "shows": "Ten requests to the first Model in auto mode (f05/19).",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 400, "maxTokens": 128000, "times": 10, "msAfterPrevious": [null, 7, 12, 5, 5, 6, 5, 5, 13, 5]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [15]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (400 messages.0.content: this", "  prompt is not valid) · context window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Worked for 0s · done <time>"]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-500",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 500, "type": "api_error", "message": "Internal server error"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 500, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [17]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Brewed for 0s · done <time>"]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-404-plain",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "Not found"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-opus-5-5", "status": 404, "stream": false, "maxTokens": 64000, "times": 1, "msAfterPrevious": [20]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [26]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available (404", "  {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"Not found\"},\"request_id\":\"<request id>\"}) · context", "  window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Crunched for 0s · done <time>"]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-setting",
+      "args": ["--model", "claude-opus-5-5"],
+      "userSettings": {"theme": "auto", "fallbackModel": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"reply": "SONNET-REPLY"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 200, "maxTokens": 32000, "times": 1, "msAfterPrevious": [47]}],
+      "screens": {"one": {"firstRow": 10, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "", "● SONNET-REPLY", "", "✻ Cogitated for 0s · done <time>"]}},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-all-404-default-mode",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5", "--permission-mode", "default"],
+      "answers": {"claude-opus-5-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-sonnet-4-6": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}], "claude-haiku-4-5": [{"status": 404, "type": "not_found_error", "message": "model: this model does not exist"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 404, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [12]}, {"model": "claude-haiku-4-5", "status": 404, "maxTokens": 32000, "times": 1, "msAfterPrevious": [11]}, {"model": "claude-haiku-4-5", "status": 404, "stream": false, "maxTokens": 32000, "times": 1, "msAfterPrevious": [5]}],
+      "screens": {"one": {"firstRow": 6, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "", "∷ Switched to Haiku 4.5 because Sonnet 4.6 is not available", "", "∷ There's an issue with the selected model (claude-haiku-4-5). It may not exist or you may not have access to", "  it. Run /model to pick a different model."]}},
+      "composerRow": {"one": "❯ Once fixed, send a message"},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-all-403-model-default-mode",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5", "--permission-mode", "default"],
+      "answers": {"claude-opus-5-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}], "claude-sonnet-4-6": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}], "claude-haiku-4-5": [{"status": 403, "type": "permission_error", "message": "model: your organization does not have access to it"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 403, "maxTokens": 128000, "times": 1, "msAfterPrevious": [null]}, {"model": "claude-sonnet-4-6", "status": 403, "maxTokens": 32000, "times": 1, "msAfterPrevious": [14]}, {"model": "claude-haiku-4-5", "status": 403, "maxTokens": 32000, "times": 1, "msAfterPrevious": [8]}],
+      "screens": {"one": {"firstRow": 6, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 is not available · context window 1M → 200K tokens", "", "∷ Switched to Haiku 4.5 because Sonnet 4.6 is not available", "", "∷ API Error: 403 model: your organization does not have access to it"]}},
+      "composerRow": {"one": "❯ Once fixed, send a message"},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    },
+    {
+      "name": "shell-all-400-default-mode",
+      "args": ["--model", "claude-opus-5-5", "--fallback-model", "claude-sonnet-4-6,claude-haiku-4-5", "--permission-mode", "default"],
+      "answers": {"claude-opus-5-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}], "claude-sonnet-4-6": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}], "claude-haiku-4-5": [{"status": 400, "type": "invalid_request_error", "message": "messages.0.content: this prompt is not valid"}]},
+      "requests": [{"model": "claude-opus-5-5", "status": 400, "maxTokens": 128000, "times": 4, "msAfterPrevious": [null, 5, 9, 6]}, {"model": "claude-sonnet-4-6", "status": 400, "maxTokens": 32000, "times": 4, "msAfterPrevious": [12, 4, 4, 6]}, {"model": "claude-haiku-4-5", "status": 400, "maxTokens": 32000, "times": 4, "msAfterPrevious": [9, 3, 5, 4]}],
+      "screens": {"one": {"firstRow": 6, "rows": ["❯ First prompt.", "", "∷ Switched to Sonnet 4.6 because Opus 5.5 returned an error that could not be retried (400 messages.0.content: this", "  prompt is not valid) · context window 1M → 200K tokens", "", "∷ Switched to Haiku 4.5 because Sonnet 4.6 returned an error that could not be retried (400 messages.0.content: this", "  prompt is not valid)", "", "∷ API Error: 400 messages.0.content: this prompt is not valid"]}},
+      "composerRow": {"one": "❯"},
+      "headerModelAfterwards": "Opus 5.5 · API Usage Billing"
+    }
+  ]
+}

@@ -1,0 +1,1123 @@
+{
+  "case": "refused-request-resends",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print cases: none, the three standard streams are pipes; shell cases: conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_19_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_19_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the mock answers each request that has tools with the next entry of 'answers' and, when the list is used up, with the reply 'ok'; requests without tools are left out",
+    "ANTHROPIC_BASE_URL is the user's own, and the key is an API key: no Claude subscription is recorded",
+    "the Model is claude-opus-5-6 unless the argv names another"
+  ],
+  "summary": [
+    "A 400 or a 422 that explains nothing takes three resends with the API key's Opus request: the same request again; without thinking-token-count, thinking-display-updates (with thinking.display) and context-management (with context_management); and with optional betas off: only claude-code, interleaved-thinking, effort and context-1m or the user's ANTHROPIC_BETAS values stay, the tools are sent whole without defer_loading, and the system-role message moves into the user message. There is no wait.",
+    "Then the Turn ends with 'API Error: 400 mock: the request is not valid'. With no --model, older Models are asked with the same steps first (f04/19).",
+    "Over a conversation with an earlier thinking block, the order is: repeat, the same without the thinking blocks, then the two steps above with the thinking back. CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE takes away the repeat and the request without thinking.",
+    "Without an earlier thinking block the variable also takes the repeat away (probe-off-400-always).",
+    "What an accepted resend of an unexplained refusal dropped stays off until /clear, and the row '∷ Optional API features are off after a refused request. /clear turns them back on.' stands under the prompt (stream-json: a system/notification with key plain-mode and a system/informational record; text and json print nothing). Where no resend was accepted, or the repeat was, the next prompt holds everything. In print with --continue no such state is kept.",
+    "A 400 or a 403 in the recorded 'Unexpected value(s) `X` for the `anthropic-beta` header' wording drops X at once and it stays off after /clear too. A 400 that names context_management, output_config.effort or a tool's defer_loading does the same for that feature.",
+    "A 403 that names no header of the request gets no resend for a named Model in default mode. The user's own beta values are never dropped."
+  ],
+  "coverage": {
+    "recorded": ["print json and the shell at 120x40 for the refusals; text and stream-json for the unexplained 400", "Opus, Haiku and Sonnet; --betas and ANTHROPIC_BETAS; a conversation with a thinking block; a sub-agent; the next prompt and the first after /clear"],
+    "notRecorded": ["a Claude subscription's request, whose beta list differs: it needs an account", "a helper request (a title, a compaction) that is refused", "the debug log lines of the steps", "a refusal of pictures (f05/32)", "whether /resume or a compaction turns the dropped features on again; a string of the build names both"]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run",
+    "the first request of a case names in 'holds' its betas, members, thinking and tools in 'firstRequestKinds'",
+    "a beta header value is written without its date; 'betaValues' holds the whole value",
+    "'lacksBetas', 'addsBetas' and 'lacksMembers' compare a request with the first request of its case; a member that is not named is as in the first request",
+    "screens leave out the welcome banner and the notice rows that start with '▎'"
+  ],
+  "betaValues": {
+    "claude-code": "claude-code-20250219",
+    "interleaved-thinking": "interleaved-thinking-2025-05-14",
+    "context-management": "context-management-2025-06-27",
+    "per-turn-control": "per-turn-control-2026-07-01",
+    "mid-conversation-tool-changes": "mid-conversation-tool-changes-2026-07-01",
+    "thinking-token-count": "thinking-token-count-2026-05-13",
+    "advanced-tool-use": "advanced-tool-use-2025-11-20",
+    "effort": "effort-2025-11-24",
+    "thinking-display-updates": "thinking-display-updates-2026-08-18",
+    "context-1m": "context-1m-2025-08-07",
+    "my-own-beta": "my-own-beta-2025-01-01",
+    "dangerous-tool-use": "dangerous-tool-use-2026-09-03",
+    "afk-mode": "afk-mode-2026-01-31"
+  },
+  "oneRefusalNamingAHeader": {
+    "message": "Unexpected value(s) `<the header value>` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.",
+    "shows": "one refusal and then a reply, for each header of the request; 'requests' is the number sent, and the second is described",
+    "byHeader": {
+      "claude-code": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["claude-code"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["claude-code"], "requests": 2}},
+      "interleaved-thinking": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["interleaved-thinking"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["interleaved-thinking"], "requests": 2}},
+      "context-management": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["context-management"], "lacksMembers": ["context_management"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["context-management"], "lacksMembers": ["context_management"], "requests": 2}},
+      "per-turn-control": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["per-turn-control"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["per-turn-control"], "requests": 2}},
+      "mid-conversation-tool-changes": {"403": {"model": "claude-opus-5-5", "status": 200, "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["mid-conversation-tool-changes"], "requests": 2}},
+      "thinking-token-count": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["thinking-token-count"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["thinking-token-count"], "requests": 2}},
+      "advanced-tool-use": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["advanced-tool-use"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["advanced-tool-use"], "requests": 2}},
+      "effort": {"403": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["effort"], "lacksMembers": ["output_config"], "requests": 2}, "400": {"model": "claude-opus-5-6", "status": 200, "lacksBetas": ["effort"], "lacksMembers": ["output_config"], "requests": 2}}
+    }
+  },
+  "firstRequestKinds": {
+    "R1": {"betas": ["claude-code", "interleaved-thinking", "context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "effort"], "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "stream", "system", "thinking", "tools"], "thinking": {"type": "adaptive", "display": "omitted"}, "tools": 14, "deferredTools": 1},
+    "R2": {"betas": ["claude-code", "interleaved-thinking", "context-management", "thinking-token-count", "advanced-tool-use", "effort"], "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "stream", "system", "thinking", "tools"], "thinking": {"type": "adaptive", "display": "omitted"}, "tools": 14, "deferredTools": 1},
+    "R3": {"betas": ["interleaved-thinking", "context-management", "claude-code", "thinking-token-count", "advanced-tool-use"], "members": ["context_management", "max_tokens", "messages", "metadata", "model", "stream", "system", "thinking", "tools"], "thinking": {"budget_tokens": 31999, "type": "enabled", "display": "omitted"}, "tools": 14, "deferredTools": 1},
+    "R4": {
+      "betas": ["claude-code", "interleaved-thinking", "context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "effort", "thinking-display-updates"],
+      "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "stream", "system", "thinking", "tools"],
+      "thinking": {"type": "adaptive", "display": "updates"},
+      "tools": 14,
+      "deferredTools": 1
+    },
+    "R5": {
+      "betas": ["claude-code", "interleaved-thinking", "context-management", "per-turn-control", "mid-conversation-tool-changes", "context-1m", "thinking-token-count", "advanced-tool-use", "effort"],
+      "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "stream", "system", "thinking", "tools"],
+      "thinking": {"type": "adaptive", "display": "omitted"},
+      "tools": 14,
+      "deferredTools": 1
+    },
+    "R6": {
+      "betas": ["claude-code", "interleaved-thinking", "context-management", "my-own-beta", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "effort"],
+      "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "stream", "system", "thinking", "tools"],
+      "thinking": {"type": "adaptive", "display": "omitted"},
+      "tools": 14,
+      "deferredTools": 1
+    },
+    "R7": {
+      "betas": ["claude-code", "interleaved-thinking", "context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "effort", "thinking-display-updates"],
+      "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "stream", "system", "thinking", "tools"],
+      "thinking": {"type": "adaptive", "display": "updates"},
+      "tools": 15,
+      "deferredTools": 1
+    },
+    "R8": {
+      "betas": ["claude-code", "interleaved-thinking", "context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "effort", "dangerous-tool-use", "thinking-display-updates", "afk-mode"],
+      "members": ["context_management", "max_tokens", "messages", "metadata", "model", "output_config", "safeguards", "stream", "system", "thinking", "tools"],
+      "thinking": {"type": "adaptive", "display": "updates"},
+      "tools": 15,
+      "deferredTools": 1
+    },
+    "R9": {"betas": ["interleaved-thinking", "context-management", "claude-code", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "members": ["context_management", "max_tokens", "messages", "metadata", "model", "stream", "system", "thinking", "tools"], "thinking": {"budget_tokens": 31999, "type": "enabled", "display": "updates"}, "tools": 15, "deferredTools": 1}
+  },
+  "cases": [
+    {
+      "name": "p400-once",
+      "shows": "A 400 that explains nothing: the same request is sent once more.",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 8}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-always",
+      "shows": "The default Model: after its steps, older Models are asked (f04/19).",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 10, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 14, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 16},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 15, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 18, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 10, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 12, "lacksBetas": ["context-management", "per-turn-control", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 12, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p400-always-text",
+      "argv": ["-p", "Say hello."],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 10, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 15, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 14},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 4},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 14, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 15, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 13, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "API Error: 400 mock: the request is not valid\n"
+    },
+    {
+      "name": "p400-opus-always",
+      "shows": "The Model named with --model: four requests and the end.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p400-sonnet-always",
+      "argv": ["-p", "Say hello.", "--model", "claude-sonnet-4-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-sonnet-4-6", "status": 400, "msAfterPrevious": null, "holds": "R2", "messageRoles": ["user"]},
+        {"model": "claude-sonnet-4-6", "status": 400, "msAfterPrevious": 5},
+        {"model": "claude-sonnet-4-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-sonnet-4-6", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p400-haiku-once",
+      "argv": ["-p", "Say hello.", "--model", "claude-haiku-4-5", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": null, "holds": "R3", "messageRoles": ["user"]}, {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 6}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-haiku-always",
+      "shows": "Haiku holds fewer betas, and the last step drops fewer.",
+      "argv": ["-p", "Say hello.", "--model", "claude-haiku-4-5", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": null, "holds": "R3", "messageRoles": ["user"]},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 10, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 11, "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "tools": 27, "deferredTools": 0}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p400-always-stream-json",
+      "shows": "stream-json asks for thinking.display 'updates' and its beta.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R4", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 11, "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 13, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "API Error: 400 mock: the request is not valid"}]}, "error": "unknown", "is_api_error_message": true, "api_error_status": 400, "api_error_params": {"server_message": "mock: the request is not valid"}, "api_error_type": "invalid_request_error"},
+        {"type": "result", "subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+      ]
+    },
+    {
+      "name": "p400-once-stream-json",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R4", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "RECOVERED1"}]}}, {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}]
+    },
+    {
+      "name": "p400-step2-accepted-stream-json",
+      "shows": "Accepted at the second step: a notification and an informational record say that the features are off.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 2}, {"reply": "RECOVERED1"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R4", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}}
+      ],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "notification", "key": "plain-mode", "text": "Optional API features are off after a refused request. /clear turns them back on.", "priority": "medium", "color": "warning"},
+        {"type": "system", "subtype": "informational", "content": "Optional API features are off after a refused request. /clear turns them back on.", "level": "warning"},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "RECOVERED1"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+      ]
+    },
+    {
+      "name": "p400-step3-accepted-stream-json",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 3}, {"reply": "RECOVERED1"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R4", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 11, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "per_turn_effort_changed", "per_turn_effort_active": false},
+        {"type": "system", "subtype": "notification", "key": "plain-mode", "text": "Optional API features are off after a refused request. /clear turns them back on.", "priority": "medium", "color": "warning"},
+        {"type": "system", "subtype": "informational", "content": "Optional API features are off after a refused request. /clear turns them back on.", "level": "warning"},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "RECOVERED1"}]}},
+        {"type": "result", "subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+      ]
+    },
+    {
+      "name": "p400-step2-accepted-text",
+      "shows": "Text output holds the reply only.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 2}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdoutUtf8": "RECOVERED1\n"
+    },
+    {
+      "name": "p422-once",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 422, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 14}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p422-always",
+      "shows": "A 422 takes the same steps.",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 422, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 13, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-5", "status": 422, "msAfterPrevious": 11},
+        {"model": "claude-opus-5-5", "status": 422, "msAfterPrevious": 4},
+        {"model": "claude-opus-5-5", "status": 422, "msAfterPrevious": 9, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-5", "status": 422, "msAfterPrevious": 8, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5", "status": 422, "msAfterPrevious": 15, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 422, "msAfterPrevious": 4, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 422, "msAfterPrevious": 7, "lacksBetas": ["context-management", "per-turn-control", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5", "status": 422, "msAfterPrevious": 10, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 422, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 422 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "betas-1m-once",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--betas", "context-1m-2025-08-07", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R5", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "betas-1m-always",
+      "shows": "context-1m from --betas stays in every resend.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--betas", "context-1m-2025-08-07", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R5", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "betas-env-always",
+      "shows": "A value of ANTHROPIC_BETAS stays in every resend.",
+      "env": {"ANTHROPIC_BETAS": "my-own-beta-2025-01-01"},
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R6", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p400-betas-always",
+      "shows": "With an API key, --betas drops a value that is not context-1m before the first request.",
+      "argv": ["-p", "Say hello.", "--betas", "my-own-beta-2025-01-01", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 10},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 4},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 5, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 6, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 4, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "per-turn-control", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "Warning: Beta header 'my-own-beta-2025-01-01' is not allowed. Only the following betas are supported: context-1m-2025-08-07\n",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "opus-403-two-betas",
+      "shows": "Two refusals, each naming a header: both stay dropped.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [
+        {"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:advanced-tool-use__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."},
+        {"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:context-management__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."},
+        {"reply": "RECOVERED1"}
+      ],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": 12, "lacksBetas": ["advanced-tool-use"], "tools": 23, "deferredTools": 0},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5, "lacksBetas": ["context-management", "advanced-tool-use"], "lacksMembers": ["context_management"], "tools": 23, "deferredTools": 0}
+      ],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "opus-403-beta-every",
+      "shows": "The same header is named again after it was dropped: nothing more is sent.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "times": 24}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": 18, "lacksBetas": ["advanced-tool-use"], "tools": 23, "deferredTools": 0}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p403-beta-every",
+      "shows": "The default Model: older Models are asked after it (f04/19).",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": 15, "lacksBetas": ["advanced-tool-use"], "tools": 23, "deferredTools": 0},
+        {"model": "claude-opus-5-5", "status": 403, "msAfterPrevious": 12},
+        {"model": "claude-opus-5-5", "status": 403, "msAfterPrevious": 9, "lacksBetas": ["advanced-tool-use"], "tools": 23, "deferredTools": 0},
+        {"model": "claude-opus-5", "status": 403, "msAfterPrevious": 13, "lacksBetas": ["per-turn-control"]},
+        {"model": "claude-opus-5", "status": 403, "msAfterPrevious": 15, "lacksBetas": ["per-turn-control", "advanced-tool-use"], "tools": 23, "deferredTools": 0}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "opus-400-beta-advanced-every",
+      "shows": "The same 400 again: then the steps of an unexplained 400.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 15, "lacksBetas": ["advanced-tool-use"], "tools": 23, "deferredTools": 0},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 18, "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 15, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 Unexpected value(s) `advanced-tool-use-2025-11-20` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "opus-403-beta-plain-words",
+      "shows": "The header named in other words is not read.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "The beta header __BETA:advanced-tool-use__ is not allowed for this organization"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 The beta header advanced-tool-use-2025-11-20 is not allowed for this organization", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "opus-403-beta-mid-conversation",
+      "shows": "A 403 that names mid-conversation-tool-changes is not answered by a resend.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:mid-conversation-tool-changes__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Unexpected value(s) `mid-conversation-tool-changes-2026-07-01` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p403-beta-mid-conversation-tool-changes",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:mid-conversation-tool-changes__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 12}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p403-beta-not-sent",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `made-up-beta-2030-01-01` for the `anthropic-beta` header."}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-5", "status": 200, "msAfterPrevious": 10}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "opus-403-betas-own",
+      "shows": "A 403 that names the user's --betas value: nothing is sent again.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--betas", "context-1m-2025-08-07", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:context-1m__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R5", "messageRoles": ["user", "system"]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Unexpected value(s) `context-1m-2025-08-07` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "betas-env-403-own",
+      "shows": "The same for a value of ANTHROPIC_BETAS.",
+      "env": {"ANTHROPIC_BETAS": "my-own-beta-2025-01-01"},
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:my-own-beta__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R6", "messageRoles": ["user", "system"]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Unexpected value(s) `my-own-beta-2025-01-01` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header.", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "opus-403-none",
+      "shows": "A 403 that names no header: one request.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this feature", "times": 24}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this feature", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p403-none",
+      "shows": "The default Model: older Models are asked (f04/19).",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this feature", "times": 24}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-5", "status": 403, "msAfterPrevious": 11}, {"model": "claude-opus-5", "status": 403, "msAfterPrevious": 8, "lacksBetas": ["per-turn-control"]}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 403, "api_error_type": "permission_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 403 Your organization does not have access to this feature", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "p400-member-context_management",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "context_management: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 4, "lacksBetas": ["context-management"], "lacksMembers": ["context_management"]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-output_config",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "output_config: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6, "lacksBetas": ["per-turn-control"]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-effort",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "output_config.effort: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5, "lacksBetas": ["effort"], "lacksMembers": ["output_config"]}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-thinking",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "thinking: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-thinking-adaptive",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "thinking.adaptive: adaptive thinking is not supported on this model"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6, "thinking": {"budget_tokens": 127999, "type": "enabled", "display": "omitted"}}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-metadata",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "metadata: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 9}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-defer_loading",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "tools.0.custom.defer_loading: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 12, "lacksBetas": ["advanced-tool-use"], "tools": 23, "deferredTools": 0}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-eager",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "tools.0.custom.eager_input_streaming: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "p400-member-cache_control",
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "system.0.cache_control.scope: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "opus-400-member-context_management-every",
+      "shows": "The member named again after it was dropped: the steps go on.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "context_management: Extra inputs are not permitted", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "lacksBetas": ["context-management"], "lacksMembers": ["context_management"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 context_management: Extra inputs are not permitted", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "think-opus-400-once",
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 1112, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1}],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}}
+      ]
+    },
+    {
+      "name": "think-opus-400-twice",
+      "shows": "The third request leaves the earlier thinking out.",
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 2}, {"reply": "RECOVERED1"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 950, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 4, "messageRoles": ["user", "system", "assistant", "user"]}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}}
+      ]
+    },
+    {
+      "name": "think-opus-400-always",
+      "shows": "Where the request without thinking is refused too, the thinking comes back for the steps that follow.",
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 833, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 4, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 4, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 1, "stderrUtf8": "", "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid\n\nIf other sessions work and this one keeps failing, start a new session.", "stop_reason": "stop_sequence"}}
+      ]
+    },
+    {
+      "name": "think-opus-400-always-probe-off",
+      "env": {"CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE": "1"},
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 812, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 1, "stderrUtf8": "", "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}}
+      ]
+    },
+    {
+      "name": "think-haiku-400-once",
+      "argv": [["-p", "First prompt.", "--model", "claude-haiku-4-5", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-haiku-4-5", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": null, "holds": "R3", "messageRoles": ["user"]}, {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 809, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}, {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 5, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}}
+      ]
+    },
+    {
+      "name": "think-haiku-400-twice",
+      "argv": [["-p", "First prompt.", "--model", "claude-haiku-4-5", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-haiku-4-5", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 2}, {"reply": "RECOVERED1"}],
+      "requests": [
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": null, "holds": "R3", "messageRoles": ["user"]},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 807, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 5, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 5, "messageRoles": ["user", "assistant", "user"]}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}}
+      ]
+    },
+    {
+      "name": "think-haiku-400-always",
+      "argv": [["-p", "First prompt.", "--model", "claude-haiku-4-5", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-haiku-4-5", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": null, "holds": "R3", "messageRoles": ["user"]},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 845, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 5, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 4, "messageRoles": ["user", "assistant", "user"]},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 10, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 1, "stderrUtf8": "", "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid\n\nIf other sessions work and this one keeps failing, start a new session.", "stop_reason": "stop_sequence"}}
+      ]
+    },
+    {
+      "name": "think-haiku-400-always-probe-off",
+      "env": {"CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE": "1"},
+      "argv": [["-p", "First prompt.", "--model", "claude-haiku-4-5", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-haiku-4-5", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": null, "holds": "R3", "messageRoles": ["user"]},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 863, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 9, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 11, "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 1, "stderrUtf8": "", "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}}
+      ]
+    },
+    {
+      "name": "think-opus-422-always",
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 422, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 888, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 5, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 4, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 5, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 8, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 1, "stderrUtf8": "", "result": {"subtype": "success", "is_error": true, "api_error_status": 422, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 422 mock: the request is not valid\n\nIf other sessions work and this one keeps failing, start a new session.", "stop_reason": "stop_sequence"}}
+      ]
+    },
+    {
+      "name": "think-default-400-always",
+      "argv": [["-p", "First prompt.", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 911, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 5, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 4, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 13, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 6, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 16, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-5", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["per-turn-control"], "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 3, "lacksBetas": ["per-turn-control"], "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 6, "lacksBetas": ["context-management", "per-turn-control", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5", "status": 400, "msAfterPrevious": 7, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"]}
+      ],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 1, "stderrUtf8": "", "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}}
+      ]
+    },
+    {
+      "name": "think-opus-400-signature",
+      "shows": "A refusal that names the signature: the thinking is left out at once.",
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "messages.1.content.0: Invalid `signature` in `thinking` block"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 904, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 4, "messageRoles": ["user", "system", "assistant", "user"]}],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}}
+      ]
+    },
+    {
+      "name": "think-opus-400-signature-probe-off",
+      "env": {"CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE": "1"},
+      "argv": [["-p", "First prompt.", "--model", "claude-opus-5-6", "--output-format", "json"], ["-p", "Second prompt.", "--continue", "--model", "claude-opus-5-6", "--output-format", "json"]],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "messages.1.content.0: Invalid `signature` in `thinking` block"}, {"reply": "RECOVERED1"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 899, "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5, "messageRoles": ["user", "system", "assistant", "user"]}],
+      "launches": [
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "FIRST_REPLY", "stop_reason": "end_turn"}},
+        {"exitCode": 0, "stderrUtf8": "", "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "RECOVERED1", "stop_reason": "end_turn"}}
+      ]
+    },
+    {
+      "name": "probe-off-400-always",
+      "shows": "A first prompt holds no thinking block, and the variable takes the repeat away.",
+      "env": {"CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE": "1"},
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 24}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": true, "api_error_status": 400, "api_error_type": "invalid_request_error", "terminal_reason": "api_error", "num_turns": 1, "result": "API Error: 400 mock: the request is not valid", "stop_reason": "stop_sequence"}
+    },
+    {
+      "name": "sub-agent-after-400",
+      "shows": "What the main request lost stays off for the sub-agent and for later requests.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 3}, {"toolCall": "Agent"}, {"reply": "SUB_REPLY"}, {"reply": "MAIN_REPLY"}, {"reply": "MORE"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "by": "main", "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "by": "main"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "by": "main", "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6, "by": "main", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 33, "by": "main", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5, "by": "sub-agent", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 16, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 54, "by": "main", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 23, "deferredTools": 0, "messageRoles": ["user", "assistant", "user", "assistant", "user"]}
+      ],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "MORE", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "sub-agent-400",
+      "shows": "What a sub-agent's request lost stays on for the main requests.",
+      "argv": ["-p", "Say hello.", "--model", "claude-opus-5-6", "--output-format", "json"],
+      "answers": [{"toolCall": "Agent"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 3}, {"reply": "SUB_REPLY"}, {"reply": "MAIN_REPLY"}, {"reply": "MORE"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "by": "main", "holds": "R1", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 26, "by": "sub-agent", "tools": 12},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "by": "sub-agent", "tools": 12},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "by": "sub-agent", "lacksBetas": ["context-management", "thinking-token-count"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 12},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 9, "by": "sub-agent", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 21, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 44, "by": "main", "messageRoles": ["user", "system", "assistant", "user"]}
+      ],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 2, "result": "MAIN_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "shell-default-400-once",
+      "shows": "Default permission mode. Accepted at the repeat: nothing stays off.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid"}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3217, "prompt": "two", "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6857, "prompt": "three"}
+      ]
+    },
+    {
+      "name": "shell-default-400-twice",
+      "shows": "Accepted at the second step: it stays off until /clear.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 2}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 10, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3217, "prompt": "two", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6912, "prompt": "three"}
+      ],
+      "screens": {"one": [[6, "❯ Prompt one."], [8, "∷ Optional API features are off after a refused request. /clear turns them back on."], [10, "● RECOVERED1"], [12, "✻ <verb> for 0s · done <clock>"], [37, "❯"]]}
+    },
+    {
+      "name": "shell-default-400-thrice",
+      "shows": "Accepted with optional betas off: they stay off until /clear.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 3}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 10, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 10, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 18, "prompt": "one", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3221, "prompt": "two", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7151, "prompt": "three"}
+      ]
+    },
+    {
+      "name": "shell-default-400-4",
+      "shows": "Four refusals and no accepted resend: the next prompt holds everything.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 4}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 12, "prompt": "one", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3200, "prompt": "two"},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 7230, "prompt": "three"}
+      ],
+      "screens": {"one": [[6, "❯ Prompt one."], [8, "∷ API Error: 400 mock: the request is not valid"], [37, "❯"]], "two": [[6, "❯ Prompt one."], [8, "∷ API Error: 400 mock: the request is not valid"], [10, "❯ Prompt two."], [12, "● RECOVERED2"], [14, "✻ <verb> for 0s · done <clock>"], [37, "❯"]]}
+    },
+    {
+      "name": "shell-default-400-always",
+      "shows": "Every resend refused, in two prompts.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 8}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 10, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "prompt": "one", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 3210, "prompt": "two"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 5, "prompt": "two"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "prompt": "two", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "prompt": "two", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6832, "prompt": "three"}
+      ],
+      "screens": {"one": [[6, "❯ Prompt one."], [8, "∷ API Error: 400 mock: the request is not valid"], [37, "❯"]], "two": [[6, "❯ Prompt one."], [8, "∷ API Error: 400 mock: the request is not valid"], [10, "❯ Prompt two."], [12, "∷ API Error: 400 mock: the request is not valid"], [37, "❯"]]}
+    },
+    {
+      "name": "shell-default-422-always",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 422, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 8}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 6, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 43, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 12, "prompt": "one", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 3224, "prompt": "two"},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 5, "prompt": "two"},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 7, "prompt": "two", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 422, "msAfterPrevious": 9, "prompt": "two", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6903, "prompt": "three"}
+      ],
+      "screens": {"one": [[6, "❯ Prompt one."], [8, "∷ API Error: 422 mock: the request is not valid"], [37, "❯"]], "two": [[6, "❯ Prompt one."], [8, "∷ API Error: 422 mock: the request is not valid"], [10, "❯ Prompt two."], [12, "∷ API Error: 422 mock: the request is not valid"], [37, "❯"]]}
+    },
+    {
+      "name": "shell-default-403-beta",
+      "shows": "A header that a 403 named stays off, also after /clear.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:advanced-tool-use__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 17, "prompt": "one", "lacksBetas": ["advanced-tool-use"], "tools": 27, "deferredTools": 0},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3259, "prompt": "two", "lacksBetas": ["advanced-tool-use"], "tools": 27, "deferredTools": 0, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6925, "prompt": "three", "lacksBetas": ["advanced-tool-use"], "tools": 27, "deferredTools": 0}
+      ]
+    },
+    {
+      "name": "shell-default-403-none",
+      "shows": "One request, and the row.",
+      "args": ["--model", "claude-opus-5-6", "--permission-mode", "default"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this feature"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [{"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "prompt": "one", "holds": "R7", "messageRoles": ["user", "system"]}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3257, "prompt": "two"}, {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6914, "prompt": "three"}],
+      "screens": {"one": [[6, "❯ Prompt one."], [8, "∷ API Error: 403 Your organization does not have access to this feature"], [37, "❯ Once fixed, send a message"]]}
+    },
+    {
+      "name": "shell-400-beta",
+      "shows": "A header that a 400 named stays off, also after /clear. Auto mode.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "Unexpected value(s) `__BETA:thinking-token-count__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 9, "prompt": "one", "lacksBetas": ["thinking-token-count"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3198, "prompt": "two", "lacksBetas": ["thinking-token-count"], "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6849, "prompt": "three", "lacksBetas": ["thinking-token-count"]}
+      ]
+    },
+    {
+      "name": "shell-400-member",
+      "shows": "A member that a 400 named stays off, also after /clear. Auto mode.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "context_management: Extra inputs are not permitted"}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 9, "prompt": "one", "lacksBetas": ["context-management"], "lacksMembers": ["context_management"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3234, "prompt": "two", "lacksBetas": ["context-management"], "lacksMembers": ["context_management"], "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6856, "prompt": "three", "lacksBetas": ["context-management"], "lacksMembers": ["context_management"]}
+      ]
+    },
+    {
+      "name": "shell-thinking-400",
+      "shows": "Thinking that was left out stays out in the next prompt. Auto mode.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "three", "/clear", "four"],
+      "answers": [{"reply": "a thinking block with a signature, then the text"}, {"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 2}, {"reply": "RECOVERED1"}, {"reply": "a thinking block with a signature, then the text"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 3222, "prompt": "two", "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "prompt": "two", "messageRoles": ["user", "system", "assistant", "user"], "thinkingBlocks": 1},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5, "prompt": "two", "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3607, "prompt": "three", "messageRoles": ["user", "system", "assistant", "user", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6879, "prompt": "four"}
+      ]
+    },
+    {
+      "name": "shell-400-haiku",
+      "shows": "Haiku, auto mode.",
+      "args": ["--model", "claude-haiku-4-5"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 3}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R9", "messageRoles": ["user"]},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 7, "prompt": "one"},
+        {"model": "claude-haiku-4-5", "status": 400, "msAfterPrevious": 10, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}},
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 10, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "tools": 31, "deferredTools": 0},
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 3216, "prompt": "two", "lacksBetas": ["context-management", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"budget_tokens": 31999, "type": "enabled"}, "tools": 31, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"]},
+        {"model": "claude-haiku-4-5", "status": 200, "msAfterPrevious": 7179, "prompt": "three"}
+      ]
+    },
+    {
+      "name": "shell-400-refused-all",
+      "shows": "Auto mode, every request refused: its request also holds safeguards and dangerous-tool-use, and its order is longer.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 40}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 11, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 11, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 8, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 13, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 5, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 6, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "dangerous-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management", "safeguards"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 12, "prompt": "one", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {
+          "model": "claude-opus-5-6",
+          "status": 400,
+          "msAfterPrevious": 7,
+          "prompt": "one",
+          "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "dangerous-tool-use", "thinking-display-updates"],
+          "lacksMembers": ["context_management", "safeguards"],
+          "thinking": {"type": "adaptive"},
+          "tools": 27,
+          "deferredTools": 0,
+          "messageRoles": ["user"]
+        }
+      ],
+      "screens": {"one": [[10, "❯ Prompt one."], [12, "∷ API Error: 400 mock: the request is not valid"], [37, "❯"]]}
+    },
+    {
+      "name": "shell-400-thrice",
+      "shows": "Auto mode: accepted at a repeat of the second step.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 3}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 5, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 5, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3225, "prompt": "two", "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6843, "prompt": "three"}
+      ]
+    },
+    {
+      "name": "shell-400-always",
+      "shows": "Auto mode: accepted with safeguards and the optional betas off.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 400, "type": "invalid_request_error", "message": "mock: the request is not valid", "times": 8}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 7, "prompt": "one"},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 9, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 4, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 4, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 4, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 3, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 400, "msAfterPrevious": 5, "prompt": "one", "lacksBetas": ["context-management", "thinking-token-count", "dangerous-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management", "safeguards"], "thinking": {"type": "adaptive"}},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 10, "prompt": "one", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3214, "prompt": "two", "lacksBetas": ["context-management", "per-turn-control", "mid-conversation-tool-changes", "thinking-token-count", "advanced-tool-use", "thinking-display-updates"], "lacksMembers": ["context_management"], "thinking": {"type": "adaptive"}, "tools": 27, "deferredTools": 0, "messageRoles": ["user", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6869, "prompt": "three"}
+      ]
+    },
+    {
+      "name": "shell-403-beta",
+      "shows": "Auto mode.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Unexpected value(s) `__BETA:advanced-tool-use__` for the `anthropic-beta` header. Please consult our documentation at docs.anthropic.com or try again without the header."}, {"reply": "RECOVERED1"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 19, "prompt": "one", "lacksBetas": ["advanced-tool-use"], "tools": 27, "deferredTools": 0},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3241, "prompt": "two", "lacksBetas": ["advanced-tool-use"], "tools": 27, "deferredTools": 0, "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6925, "prompt": "three", "lacksBetas": ["advanced-tool-use"], "tools": 27, "deferredTools": 0}
+      ]
+    },
+    {
+      "name": "shell-403-none",
+      "shows": "Auto mode: a 403 that names nothing is answered without safeguards, for that request only.",
+      "args": ["--model", "claude-opus-5-6"],
+      "prompts": ["one", "two", "/clear", "three"],
+      "answers": [{"status": 403, "type": "permission_error", "message": "Your organization does not have access to this feature"}, {"reply": "RECOVERED2"}, {"reply": "RECOVERED3"}, {"reply": "RECOVERED4"}, {"reply": "RECOVERED5"}],
+      "requests": [
+        {"model": "claude-opus-5-6", "status": 403, "msAfterPrevious": null, "prompt": "one", "holds": "R8", "messageRoles": ["user", "system"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6, "prompt": "one", "lacksBetas": ["dangerous-tool-use"], "lacksMembers": ["safeguards"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 3218, "prompt": "two", "messageRoles": ["user", "system", "assistant", "user"]},
+        {"model": "claude-opus-5-6", "status": 200, "msAfterPrevious": 6880, "prompt": "three"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "case": "interactive-api-timeout",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_09_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_09_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the default Model of the build is used (claude-opus-5-6); a request without tools, such as the one for a title, gets the reply 'ok' and is left out",
+    "the mock holds each reply for 20 s before its headers; the shell starts with its default permission mode"
+  ],
+  "summary": [
+    "Attempts 1 and 2 read '✻ API error · retrying …', and from the third attempt the row reads '✻ Request timed out. · retrying in Ns · attempt n/10'.",
+    "The Turn ends with the row '∷ Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.', no completion row, and the composer's placeholder 'Send a message to try again'."
+  ],
+  "coverage": {"recorded": ["the retry rows up to attempt 7 and the final row"], "notRecorded": ["the final screen of the run with ten retries: the run with no retry shows the final row"]},
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run",
+    "the welcome banner (rows 0 to 3) and the notice rows that start with '▎' are left out"
+  ],
+  "cases": [
+    {
+      "name": "shell-timeout-2000",
+      "shows": "The retry row while the ten retries run. The snapshots are named by the seconds after Enter.",
+      "env": {"API_TIMEOUT_MS": "2000"},
+      "args": [],
+      "screens": {
+        "at-1": [
+          [10, "❯ Say hello."],
+          [34, "✻ API error · retrying in 1s · attempt 1/10"],
+          [35, "                                                                                                    ◐ medium · /effort"],
+          [37, "❯"],
+          [39, "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents"]
+        ],
+        "at-4": [[10, "❯ Say hello."], [34, "✻ API error · retrying… · attempt 2/10"], [37, "❯"], [39, "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"]],
+        "at-12": [[10, "❯ Say hello."], [34, "✻ Request timed out. · retrying in 2s · attempt 4/10"], [37, "❯"], [39, "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"]],
+        "at-25": [[10, "❯ Say hello."], [34, "✻ Request timed out. · retrying… · attempt 5/10"], [37, "❯"], [39, "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"]],
+        "at-60": [[10, "❯ Say hello."], [34, "✻ Request timed out. · retrying in 24s · attempt 7/10"], [37, "❯"], [39, "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"]]
+      }
+    },
+    {
+      "name": "shell-timeout-2000-retries-0",
+      "shows": "The last screen of a request that timed out.",
+      "env": {"API_TIMEOUT_MS": "2000", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "args": [],
+      "requests": 1,
+      "screen": [
+        [10, "❯ Say hello."],
+        [12, "∷ Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS"],
+        [13, "  above 2000."],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯ Send a message to try again"],
+        [39, "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"]
+      ]
+    }
+  ]
+}

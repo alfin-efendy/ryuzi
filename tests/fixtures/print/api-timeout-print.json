@@ -1,0 +1,324 @@
+{
+  "case": "print-api-timeout",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: print with the three standard streams as pipes",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_09_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_09_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the default Model of the build is used (claude-opus-5-6); a request without tools, such as the one for a title, gets the reply 'ok' and is left out",
+    "the mock holds each reply for 20 s (3 s, 100 s or 8 s where a case says so) before its headers; the two slow- cases send the headers at once and pause inside the stream",
+    "x-stainless-timeout is the request header in which the build's client names its timeout in seconds",
+    "answerStatus is null where the request timed out before the mock answered"
+  ],
+  "summary": [
+    "API_TIMEOUT_MS ends a request whose response has not begun. Unset, empty and 'abc' give 600 s; 0 and a negative number give no timeout (the header reads 2147483); '2000ms' and '2e3' give 2 s.",
+    "A timed out request is retried like other failed requests: eleven requests with the default count, with growing waits, and then 'Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above <value>.', exit status 1, terminal_reason api_error, no api_error_status.",
+    "No request without streaming follows a timeout.",
+    "A stream that has begun is not ended by this timeout.",
+    "The message names only API_TIMEOUT_MS. No case shows a message that names CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS."
+  ],
+  "coverage": {
+    "recorded": ["print json with the value short, 0, negative, empty, invalid and unset", "print text and stream-json with the value short", "the retry count, and the timeout of the request without streaming"],
+    "notRecorded": [
+      "the default of 600 s was not waited for: it is read from the request header",
+      "the message that names CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS: it belongs to a request with no response under the first-byte watchdog, which a base URL of the user's own does not turn on (f05/10)"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run"
+  ],
+  "cases": [
+    {
+      "name": "timeout-unset",
+      "shows": "Each reply starts 20 s after its request.",
+      "env": {},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "600", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-0",
+      "shows": "Each reply starts 20 s after its request. 0 is no timeout.",
+      "env": {"API_TIMEOUT_MS": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "2147483", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-invalid",
+      "shows": "Each reply starts 20 s after its request. 'abc' counts as unset.",
+      "env": {"API_TIMEOUT_MS": "abc"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "600", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-2000",
+      "shows": "Ten retries, and then the message.",
+      "env": {"API_TIMEOUT_MS": "2000"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 2565},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 3165},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 4150},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 6195},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 11434},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 20919},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 41931},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 41631},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 34277},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 39207}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 1,
+        "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "timeout-2000-retries-0",
+      "env": {"API_TIMEOUT_MS": "2000", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 1,
+        "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "timeout-2000-retries-0-text",
+      "env": {"API_TIMEOUT_MS": "2000", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello."],
+      "requests": [{"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "stdoutUtf8": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.\n"
+    },
+    {
+      "name": "timeout-2000-retries-1-stream-json",
+      "env": {"API_TIMEOUT_MS": "2000", "CLAUDE_CODE_MAX_RETRIES": "1"},
+      "argv": ["-p", "Say hello.", "--output-format", "stream-json", "--verbose"],
+      "requests": [
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 2610}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "records": [
+        {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 1, "retry_delay_ms": 607, "error_status": null, "error": "unknown"},
+        {
+          "type": "assistant",
+          "message": {"role": "assistant", "content": [{"type": "text", "text": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000."}]},
+          "error": "server_error",
+          "is_api_error_message": true,
+          "api_error": "request_timeout"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "api_error_status": null,
+          "terminal_reason": "api_error",
+          "num_turns": 1,
+          "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+          "stop_reason": "stop_sequence"
+        }
+      ]
+    },
+    {
+      "name": "timeout-2000-nofallback",
+      "shows": "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1 changes nothing: a timeout does not lead to a request without streaming.",
+      "env": {"API_TIMEOUT_MS": "2000", "CLAUDE_CODE_MAX_RETRIES": "1", "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null},
+        {"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": 2616}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 1,
+        "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "timeout-0-retries-0",
+      "shows": "Each reply starts 20 s after its request.",
+      "env": {"API_TIMEOUT_MS": "0", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "2147483", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-negative",
+      "shows": "Each reply starts 20 s after its request. A negative number is no timeout.",
+      "env": {"API_TIMEOUT_MS": "-5", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "2147483", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-empty",
+      "shows": "The reply starts after 3 s. An empty value counts as unset.",
+      "env": {"API_TIMEOUT_MS": "", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "600", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-suffix",
+      "shows": "Each reply starts 20 s after its request. '2000ms' is read as 2000.",
+      "env": {"API_TIMEOUT_MS": "2000ms", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 1,
+        "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "timeout-exponent",
+      "shows": "Each reply starts 20 s after its request. '2e3' is read as 2000.",
+      "env": {"API_TIMEOUT_MS": "2e3", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 1,
+        "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "timeout-in-time",
+      "shows": "The reply starts after 3 s, inside the 30 s.",
+      "env": {"API_TIMEOUT_MS": "30000", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "30", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "slow-before-first-event",
+      "shows": "The headers come at once, and then nothing for 8 s: the timeout does not end a stream that has begun.",
+      "env": {"API_TIMEOUT_MS": "2000"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "PART_ONE PART_TWO", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "slow-between-deltas",
+      "shows": "8 s of silence between two deltas, with the timeout at 2 s.",
+      "env": {"API_TIMEOUT_MS": "2000"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "PART_ONE PART_TWO", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "timeout-2000-on-fallback",
+      "shows": "A damaged stream, then the request without streaming is late: the same timeout and message.",
+      "env": {"API_TIMEOUT_MS": "2000", "CLAUDE_CODE_MAX_RETRIES": "0"},
+      "argv": ["-p", "Write it.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "x-stainless-timeout": "2", "maxTokens": 128000, "msAfterPrevious": null},
+        {"stream": false, "answerStatus": null, "x-stainless-timeout": "2", "maxTokens": 64000, "msAfterPrevious": 26}
+      ],
+      "exitCode": 1,
+      "stderrUtf8": "",
+      "result": {
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": null,
+        "terminal_reason": "api_error",
+        "num_turns": 1,
+        "result": "Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 2000.",
+        "stop_reason": "stop_sequence"
+      }
+    },
+    {
+      "name": "first-byte-3000",
+      "shows": "Each reply starts 20 s after its request. CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS does not act at a base URL of the user's own.",
+      "env": {"CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": "3000"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "600", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "first-byte-3000-timeout-30000",
+      "shows": "Each reply starts 20 s after its request.",
+      "env": {"API_TIMEOUT_MS": "30000", "CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": "3000"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "30", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    },
+    {
+      "name": "first-byte-15000",
+      "shows": "The reply starts after 100 s. Nothing ends the wait.",
+      "env": {"CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": "15000"},
+      "argv": ["-p", "Say hello.", "--output-format", "json"],
+      "requests": [{"stream": true, "answerStatus": 200, "x-stainless-timeout": "600", "maxTokens": 128000, "msAfterPrevious": null}],
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "result": {"subtype": "success", "is_error": false, "api_error_status": null, "terminal_reason": "completed", "num_turns": 1, "result": "LATE_REPLY", "stop_reason": "end_turn"}
+    }
+  ]
+}

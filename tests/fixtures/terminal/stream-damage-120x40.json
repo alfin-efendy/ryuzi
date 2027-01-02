@@ -1,0 +1,387 @@
+{
+  "case": "interactive-stream-damage",
+  "family": "F05",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), 120x40",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f05/driver/f05_09_cases.py", "fixtureFile": "stock/cap-s1-f05/driver/f05_09_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "fresh folders for each run, a dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, a proxy address where nothing listens, no nonessential traffic, no instruction files, NO_COLOR=1; the working folder is trusted",
+    "the default Model of the build is used (claude-opus-5-6); a request without tools, such as the one for a title, gets the reply 'ok' and is left out",
+    "the replies are those of tests/fixtures/print/stream-damage-print.json; the shell starts with --permission-mode acceptEdits",
+    "'screen' is the screen when the Turn is over, 'detailedTranscript' the same after Ctrl+O"
+  ],
+  "summary": [
+    "The shell draws no row for the damage itself and none for the resend without streaming.",
+    "With no resend possible, the row '∷ API Error: Stream event unreadable' stands under the prompt, no completion row follows, and the empty composer reads 'Send a message to try again'.",
+    "After a whole block, the shell sends no further request, unlike print: the block stays on screen and the row reads '∷ API Error: The response stream was malformed. The response above may be incomplete.'"
+  ],
+  "coverage": {
+    "recorded": ["each of the four reasons after the first content_block_start, and one damaged frame before it", "the variable set to 1, and the resend without streaming turned off"],
+    "notRecorded": ["the shell with the variable set to 0: print shows that 0 leaves the check on", "the screen while the damaged stream is open"]
+  },
+  "normalizations": [
+    "<run> is the run's folder, in every spelling; <uuid>, <time>, <clock>, <request id> and <port> stand for ids, clock times, the mock's request ids and its port",
+    "records keep no uuid, session_id, written_at, timestamp, parent_tool_use_id or request_id, and the records init and status are left out",
+    "a completion row reads '✻ <verb> for <time> · done <clock>': the past verb and the time of day differ from run to run",
+    "rows are screen rows without trailing spaces; blank rows are left out, and the number before a row is the row of the screen, counted from 0",
+    "msAfterPrevious is a measured time and differs from run to run",
+    "the welcome banner (rows 0 to 3) and the notice rows that start with '▎' are left out"
+  ],
+  "cases": [
+    {
+      "name": "shell-damaged_line-after",
+      "shows": "Nothing tells of the resend without streaming.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta� | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● ok"],
+        [10, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● ok"],
+        [11, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-quoted_name-after",
+      "shows": "Nothing tells of the resend without streaming.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta\" | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● ok"],
+        [10, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● ok"],
+        [11, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-nameless_event-after",
+      "shows": "Nothing tells of the resend without streaming.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● ok"],
+        [10, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● ok"],
+        [11, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-name_one_letter_off-after",
+      "shows": "Nothing tells of the resend without streaming.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● ok"],
+        [10, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● ok"],
+        [11, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-before",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_delte | data: content_block_delta 0 input_json_delta XXXX",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAABBBBCCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAABBBBCCCC",
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● Write(out.txt)"],
+        [9, "  ⎿  Wrote 1 line to out.txt"],
+        [10, "      1 AAAABBBBCCCC"],
+        [12, "● AFTER_REPLY"],
+        [14, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "● Write(<run>\\ws\\out.txt)"],
+        [9, "  ⎿  Wrote 1 line to <run>\\ws\\out.txt"],
+        [10, "      1 AAAABBBBCCCC"],
+        [12, "                                                                                               <clock> claude-opus-5-6"],
+        [13, "● AFTER_REPLY"],
+        [15, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-after-set1",
+      "env": {"CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK": "1"},
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [
+        {"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000},
+        {
+          "stream": true,
+          "answerStatus": 200,
+          "messagesAfterTheFirstRequests": [
+            {"role": "assistant", "content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "<run>\\ws\\out.txt", "content": "AAAACCCC"}}]},
+            {
+              "role": "user",
+              "content": [{"type": "tool_result", "is_error": false, "content": "File created successfully at: <run>\\ws\\out.txt (file state is current in your context — no need to Read it back)"}]
+            }
+          ],
+          "maxTokens": 128000
+        }
+      ],
+      "fileTheToolWrote": "AAAACCCC",
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● Write(out.txt)"],
+        [9, "  ⎿  Wrote 1 line to out.txt"],
+        [10, "      1 AAAACCCC"],
+        [12, "● AFTER_REPLY"],
+        [14, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "● Write(<run>\\ws\\out.txt)"],
+        [9, "  ⎿  Wrote 1 line to <run>\\ws\\out.txt"],
+        [10, "      1 AAAACCCC"],
+        [12, "                                                                                               <clock> claude-opus-5-6"],
+        [13, "● AFTER_REPLY"],
+        [15, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-after-nofallback",
+      "shows": "The error row and the composer's placeholder; no completion row.",
+      "env": {"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"},
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 tool_use",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 0 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 0 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "∷ API Error: Stream event unreadable"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯ Send a message to try again"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [[6, "❯ Write it."], [8, "                                                                                                   03:27 PM <synthetic>"], [9, "∷ API Error: Stream event unreadable"]]
+    },
+    {
+      "name": "shell-second-block",
+      "shows": "A whole block, then the damaged frame. One request: the shell does not go on from the block, as print does. The same in three runs.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 text",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_ONE'",
+        "event: content_block_stop | data: content_block_stop",
+        "event: content_block_start | data: content_block_start 1 tool_use",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 1 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● PART_ONE"],
+        [10, "∷ API Error: The response stream was malformed. The response above may be incomplete."],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯ Send a message to try again"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● PART_ONE"],
+        [11, "                                                                                                   03:40 PM <synthetic>"],
+        [12, "∷ API Error: The response stream was malformed. The response above may be incomplete."]
+      ]
+    },
+    {
+      "name": "shell-text-delta",
+      "shows": "PART_ONE is never drawn: its block did not stop.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 text",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_ONE '",
+        "event: content_block_delte | data: content_block_delta 0 text_delta 'LOST '",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_TWO'",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}, {"stream": false, "answerStatus": 200, "messages": "those of the first request", "maxTokens": 64000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● ok"],
+        [10, "✻ <verb> for 0s · done <clock>"],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● ok"],
+        [11, "✻ <verb> for 0s · done <clock>"]
+      ]
+    },
+    {
+      "name": "shell-every-second-block",
+      "shows": "Every reply would be damaged. Only one is asked for.",
+      "args": ["--permission-mode", "acceptEdits"],
+      "damagedStream": [
+        "event: message_start | data: message_start",
+        "event: content_block_start | data: content_block_start 0 text",
+        "event: content_block_delta | data: content_block_delta 0 text_delta 'PART_ONE'",
+        "event: content_block_stop | data: content_block_stop",
+        "event: content_block_start | data: content_block_start 1 tool_use",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta <the input up to AAAA>",
+        "event: content_block_delte | data: content_block_delta 1 input_json_delta BBBB",
+        "event: content_block_delta | data: content_block_delta 1 input_json_delta CCCC\"}",
+        "event: content_block_stop | data: content_block_stop",
+        "event: message_delta | data: message_delta",
+        "event: message_stop | data: message_stop"
+      ],
+      "requests": [{"stream": true, "answerStatus": 200, "messages": 2, "maxTokens": 128000}],
+      "fileTheToolWrote": null,
+      "screen": [
+        [6, "❯ Write it."],
+        [8, "● PART_ONE"],
+        [10, "∷ API Error: The response stream was malformed. The response above may be incomplete."],
+        [35, "                                                                                                    ◐ medium · /effort"],
+        [37, "❯ Send a message to try again"],
+        [39, "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"]
+      ],
+      "detailedTranscript": [
+        [6, "❯ Write it."],
+        [8, "                                                                                               <clock> claude-opus-5-6"],
+        [9, "● PART_ONE"],
+        [11, "                                                                                                   03:41 PM <synthetic>"],
+        [12, "∷ API Error: The response stream was malformed. The response above may be incomplete."]
+      ]
+    }
+  ]
+}
