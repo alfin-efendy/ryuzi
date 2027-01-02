@@ -516,7 +516,7 @@ function selected(call, all) {
       const found = new RegExp(` test ${flags[++i]}$`)
       assert.ok(all.some(program => found.test(program)), `no test program is named ${flags[i]}`)
       wanted.push(found)
-    } else assert.ok(['--no-fail-fast', '--no-run'].includes(flags[i]), `${flags[i]} in: ${call}`)
+    } else assert.equal(flags[i], '--no-fail-fast', `in: ${call}`)
   }
   return wanted.length > 0 ? all.filter(program => wanted.some(one => one.test(program))) : all
 }
@@ -570,7 +570,7 @@ for (const suite of Object.keys(suites)) {
     assert.equal(jobOf(suite).strategy['fail-fast'], 'false')
   })
 
-  for (const event of ['pull_request', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
     test(`ci.yml: for the event ${event} each test program and each tool of ${suite} runs in exactly one of its jobs`, t => {
       const counts = counted(t, suite, event)
       for (const name of ['ryuzi-engine lib ryuzi_engine', 'ryuzi-engine doc ryuzi_engine', 'ryuzi bin ryuzi', 'ryuzi test print']) {
@@ -587,13 +587,6 @@ for (const suite of Object.keys(suites)) {
     described.packages.find(one => one.name === 'ryuzi').targets.push({ name: 'new_program', kind: ['test'], test: true, doctest: false })
     const counts = counted(t, suite, 'pull_request', described)
     assert.equal(counts['ryuzi test new_program'], 1)
-  })
-
-  test(`ci.yml: on a push ${suite} compiles each test program in one job and runs none`, t => {
-    const calls = partsOf(suite).flatMap(part => stepsRunBy(t, suite, part, 'push').flatMap(step => step.calls))
-    assert.deepEqual(calls.filter(call => !/^test --locked --no-fail-fast (.* )?--no-run( |$)/.test(call)), [])
-    // Cargo cannot compile the doc tests without running them.
-    assert.deepEqual(notOnce(counted(t, suite, 'push')), [['ryuzi-engine doc ryuzi_engine', 0]])
   })
 
   test(`ci.yml: a failing command makes its step of ${suite} fail and keeps no other command from running`, t => {
@@ -651,10 +644,10 @@ test('suite.mjs starts test.ps1 in PowerShell on Windows, and fails when it fail
   const onWindows = "data:text/javascript,Object.defineProperty(process,'platform',{value:'win32'})"
   for (const exit of [0, 101]) {
     writeFileSync(calls, '')
-    const { status } = spawnSync(process.execPath, ['--import', onWindows, join(root, 'tools/ci/suite.mjs'), 'background', '--no-run'],
+    const { status } = spawnSync(process.execPath, ['--import', onWindows, join(root, 'tools/ci/suite.mjs'), 'background', '--release'],
       { env: { ...process.env, PATH: folder + delimiter + process.env.PATH, CALLS: calls, STATUS: String(exit) } })
     assert.equal(status, exit === 0 ? 0 : 1)
-    assert.equal(readFileSync(calls, 'utf8'), `-File ${join(root, 'tools/test/test.ps1')} --no-fail-fast --bins --test background --no-run\n`)
+    assert.equal(readFileSync(calls, 'utf8'), `-File ${join(root, 'tools/test/test.ps1')} --no-fail-fast --bins --test background --release\n`)
   }
 })
 

@@ -700,7 +700,7 @@ impl Conversation {
 
     pub(in crate::adapters::input::tui) fn finish_model_pick(
         &mut self,
-        transcript: &mut [Entry],
+        transcript: &mut Entries,
         composer: &mut Composer,
     ) {
         if self.panel.is_some() {

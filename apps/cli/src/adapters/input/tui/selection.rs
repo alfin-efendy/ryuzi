@@ -560,6 +560,14 @@ impl Copying {
         }
     }
 
+    /// Forgets the rows from `row` on.
+    pub fn cut(&mut self, row: usize) {
+        let joins = self.joins.partition_point(|&(at, _)| at < row);
+        self.joins.truncate(joins);
+        let gutters = self.gutters.partition_point(|&(at, _)| at < row);
+        self.gutters.truncate(gutters);
+    }
+
     /// Adds what `other` knows of rows that start at `row` and `column` of these.
     pub fn append(&mut self, other: Self, row: usize, column: usize) {
         self.joins

@@ -211,6 +211,143 @@ fn a_new_entry_lays_out_no_reply_again() {
     assert_eq!(view::REPLY_LAYOUTS.get() - laid, 4);
 }
 
+/// Only what changed is laid out again, with what stands after it.
+#[test]
+fn a_changed_entry_lays_out_none_above_it_again() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    (0..50).for_each(|at| grow(&mut shell, at));
+    let count = shell.transcript.len();
+    let command = |line: &str| Entry::Shell {
+        line: line.into(),
+        result: (0..9).map(numbered).collect(),
+    };
+    let mut laid = |change: &dyn Fn(&mut view::Entries)| {
+        shell.screen();
+        let before = view::ENTRY_LAYOUTS.get();
+        change(&mut shell.transcript);
+        let screen = shell.screen();
+        (view::ENTRY_LAYOUTS.get() - before, screen)
+    };
+    assert_eq!(laid(&|_| {}).0, 0);
+    assert_eq!(laid(&|all| all.push(Entry::reply("new".into()))).0, 1);
+    let (streamed, screen) = laid(&|all| *all.last_mut().unwrap() = Entry::reply("newer".into()));
+    assert_eq!(streamed, 1);
+    assert!(screen.iter().any(|row| row == "● newer"), "{screen:#?}");
+    assert_eq!(laid(&|all| drop(all.pop())).0, 0);
+    assert_eq!(laid(&|all| drop(all.remove(count - 3))).0, 2);
+    assert_eq!(laid(&|all| all.push(command("first"))).0, 1);
+    // The output of a command before the last is cut shorter, and whole again once it is the last.
+    let more = |screen: &[String]| screen.iter().filter(|row| row.contains("lines")).count();
+    let (commands, screen) =
+        laid(&|all| all.extend([Entry::reply("between".into()), command("second")]));
+    assert_eq!((commands, more(&screen)), (3, 1), "{screen:#?}");
+    let (whole, screen) = laid(&|all| drop(all.pop()));
+    assert_eq!((whole, more(&screen)), (2, 0), "{screen:#?}");
+}
+
+/// The rows of an entry that takes the place of any other stand as in a layout made afresh, which
+/// every layout of a test is compared with: under an opened entry, of a kind that has no blank row
+/// over it or no row at all, before the last shell command and after it.
+#[test]
+fn each_kind_of_entry_takes_the_place_of_each_other() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let (line, result) = ("wait".to_owned(), (0..9).map(numbered).collect::<Vec<_>>());
+    let kinds = [
+        Entry::reply(
+            "one
+
+```sh
+echo two
+```"
+            .into(),
+        ),
+        Entry::Submitted {
+            line: line.clone(),
+            result: result.clone(),
+        },
+        group(),
+        Entry::Refusal("No.".into()),
+        Entry::Shell { line, result },
+        Entry::Summary("not shown".into()),
+        Entry::CallError {
+            shown: "Error: no such tool".into(),
+            detail: vec!["● Tool()".into()],
+        },
+        Entry::Agent {
+            row: "● Agent(a)".into(),
+            result: Some("It found nothing.".into()),
+            done: None,
+            prompt: "Look.".into(),
+            calls: Vec::new(),
+            label: "model".into(),
+            managed: false,
+        },
+    ];
+    shell.transcript = kinds
+        .iter()
+        .chain(&kinds)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    type Change = fn(&mut view::Frame);
+    let changes: [Change; 4] = [
+        |_| {},
+        |frame| frame.opened = (0..16).collect(),
+        |frame| frame.focus = true,
+        |frame| frame.detailed = true,
+    ];
+    let lay = |shell: &Shell, change: Change| {
+        let mut frame = shell.frame(None, 60, 40).1;
+        change(&mut frame);
+        frame.transcript_view(60, 40).unwrap();
+    };
+    for change in changes {
+        for at in 0..kinds.len() + 1 {
+            for kind in &kinds {
+                lay(&shell, change);
+                let was = shell.transcript.splice(at..=at, [kind.clone()]);
+                lay(&shell, change);
+                shell.transcript.splice(at..=at, was);
+            }
+        }
+    }
+}
+
+/// The mark of a running call blinks and its time goes on under the entries, which are not laid out
+/// again for it.
+#[test]
+fn a_running_call_lays_out_no_entry_again() {
+    let mut boot = Boot::default();
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let call = Content::ToolUse(ToolUse {
+        id: "toolu_wait".into(),
+        name: "Bash".into(),
+        input: serde_json::json!({"command": "wait"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    let turns = vec![vec![call], text("Waited.")];
+    let held = Some(("wait", release.clone()));
+    let (mut shell, record) = tool_shell(&mut boot, turns, allow_bash(), held);
+    shell.enter("Wait.");
+    shell.wait(|_| record.ran().len() == 1);
+    shell.screen();
+    let layouts = view::LAYOUTS.get();
+    let now = Instant::now();
+    let screens = (0..8).map(|half| {
+        let at = now + Duration::from_millis(500 * half);
+        drawn(&shell.frame_at(None, WIDTH, HEIGHT, at).1, WIDTH, HEIGHT)
+    });
+    let screens: std::collections::HashSet<_> = screens.collect();
+    assert!(screens.len() > 2, "{screens:#?}");
+    assert_eq!(view::LAYOUTS.get() - layouts, 0);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
 /// A prompt can be hundreds of kilobytes long: it is laid out once, not with each entry after it.
 #[test]
 fn a_new_entry_lays_out_no_prompt_again() {

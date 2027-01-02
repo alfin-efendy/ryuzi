@@ -47,7 +47,10 @@ fn ended_process() -> u32 {
         .spawn()
         .unwrap();
     child.wait().unwrap();
-    child.id()
+    let pid = child.id();
+    // Windows gives the ID to another process once every handle of this one is closed.
+    std::mem::forget(child);
+    pid
 }
 
 fn junction(link: &Path, target: &Path) {
