@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:35b72c4292852b22caf3b1601f6c91b07c50656b8e03d163eb90722fd01529e3"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:2ecf09b3676a5605a59656be5012ce88c5b6be1357f6e80a962a4858251191d9"
 language: id
 published: []
 tickets: ""
@@ -104,7 +104,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R62** | A resize rewraps the draft and the transcript, keeps the cursor at its place and redraws an open panel. | chunk-d49htyb6.js: "process.stdout.on("resize",k)"; research/register.md, the resize with a draft row | in |
 | **R63** | `/terminal-setup` installs the terminal's newline key binding and the related terminal settings, with the terminal's own wording. | chunk-apeq4vjx.js: "type:"local-jsx",name:"terminal-setup"" | in |
 | **R64** | The terminal is identified from its environment variables, which choose its key encodings, colours, images and notification channel. | chunk-c67krfr1.js: "hasVteVersion:a(await o.env.get("VTE_VERSION"))" | in |
-| **R65** | The AskUserQuestion dialog pages through single choices, multiple choices and free text, then reviews answers. It shows focused option previews, takes notes and honours `RYUZI_QUESTION_PREVIEW_FORMAT`. | chunk-7efwbsvy.js: "Review your answers"; `tests/fixtures/authorization/ask-user-question-preview-notes-120x40.json` | in |
+| **R65** | The AskUserQuestion dialog pages through single choices, multiple choices and free text, then reviews answers. It shows no option previews: a question that carries one is refused, whatever `RYUZI_QUESTION_PREVIEW_FORMAT` says (f08/R20). | chunk-7efwbsvy.js: "Review your answers"; `tests/fixtures/authorization/ask-user-question-typed-answer-120x40.json`; changelog 2.1.339: "Removed option previews" | in |
 | **R66** | The screen diagnostic variables log frame timing, flash repaints, record the terminal and exit after the first frame. | chunk-gw03y702.js: "CLAUDE_CODE_FRAME_TIMING_LOG:()=>" | in |
 | **R67** | In the composer, `!` at the start of the draft enters shell mode, with its own history and Tab completion, Esc restoring a running command as a draft, and Ctrl+B sending it to the background. | chunk-7efwbsvy.js: "Tt.startsWith("!"))z.setMode("bash")"; research/register.md, the shell mode rows | in |
 | **R68** | The push-to-talk key of voice input, which waits for Ryuzi's own hosts (product-parity/D19, ADR 0076). | chunk-7efwbsvy.js: "Br=If("voice:pushToTalk"" | deferred: server and web-app phase |
