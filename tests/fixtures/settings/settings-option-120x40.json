@@ -1,0 +1,184 @@
+{
+  "case": "settings-option-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "ConPTY, 120 columns by 40 rows, fullscreen renderer",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f09/driver/f09_03_cases.py",
+    "fixtureFile": "stock/cap-s1-f09/driver/f09_03_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "each run has a fresh root outside the account's home directory: HOME and USERPROFILE are <run>, the workspace is <run>\\ws, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, and AppData, TEMP and TMP are in <run>; no directory above <run> holds instruction files or a .git",
+    "the environment is built from scratch: PATH holds only the Windows system directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, a dummy ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL on a loopback port of the scripted mock Provider, HTTP_PROXY and HTTPS_PROXY on a loopback port where nothing listens",
+    "user settings are <run>\\profile\\settings.json, project settings <run>\\ws\\.claude\\settings.json, local settings <run>\\ws\\.claude\\settings.local.json",
+    "onboarding is done, the key is approved and the workspace is trusted",
+    "user settings set claude-sonnet-4-6, project settings claude-opus-4-6 and local settings claude-haiku-4-5 in every case"
+  ],
+  "summary": "The shell loads --settings as print mode does: the file's or the inline model is shown in the header and sent with the first prompt. A missing file or malformed inline JSON prints the print-mode line and exits 1 before any screen and any request. A --settings file with a refused value opens the Settings Error dialog.",
+  "coverage": {
+    "recorded": [
+      "a file and an inline value that set model",
+      "a missing file and malformed inline JSON",
+      "a file with a wrong type: the dialog's first screen"
+    ],
+    "notRecorded": [
+      "the choices of the dialog: ticket f09-settings-and-policy/08 owns the dialog",
+      "the classic renderer"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder; the header shows it as ~",
+    "rows are the non-blank rows, keyed by row number from 0",
+    "the background requests of claude-haiku-5-5 (no tools) are the session title"
+  ],
+  "cases": [
+    {
+      "name": "shell-file",
+      "argv": [
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": \"claude-opus-4-8\"}"
+      },
+      "exitCode": 0,
+      "providerRequests": 3,
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "tools": 0
+        },
+        {
+          "model": "claude-opus-4-8",
+          "tools": 15
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "tools": 0
+        }
+      ],
+      "headerRows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.358",
+        "2": "▝▜██████▀  Opus 4.8 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws"
+      },
+      "replyRows": {
+        "10": "❯ Reply with one line.",
+        "12": "● ok"
+      }
+    },
+    {
+      "name": "shell-inline",
+      "argv": [
+        "--settings",
+        "{\"model\":\"claude-opus-4-8\"}"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "providerRequests": 3,
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "tools": 0
+        },
+        {
+          "model": "claude-opus-4-8",
+          "tools": 15
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "tools": 0
+        }
+      ],
+      "headerRows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.358",
+        "2": "▝▜██████▀  Opus 4.8 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws"
+      },
+      "replyRows": {
+        "10": "❯ Reply with one line.",
+        "12": "● ok"
+      }
+    },
+    {
+      "name": "shell-missing-file",
+      "argv": [
+        "--settings",
+        "missing.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "providerRequests": 0,
+      "requests": [],
+      "screenRows": {
+        "0": "Error: Settings file not found: <run>\\ws\\missing",
+        "1": ".json"
+      }
+    },
+    {
+      "name": "shell-inline-malformed",
+      "argv": [
+        "--settings",
+        "{\"model\":}"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "providerRequests": 0,
+      "requests": [],
+      "screenRows": {
+        "0": "Error: Invalid JSON provided to --settings"
+      }
+    },
+    {
+      "name": "shell-file-wrong-type",
+      "argv": [
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": 42}"
+      },
+      "exitCode": 1,
+      "providerRequests": 0,
+      "requests": [],
+      "firstScreenRows": {
+        "1": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "2": "  Settings Error",
+        "4": "  <run>\\ws\\extra.json",
+        "5": "  └ model: Expected string, but received number",
+        "7": "  Files with errors are skipped entirely, not just the invalid settings.",
+        "9": "  ❯ 1. Fix with Claude",
+        "10": "    2. Exit and fix manually",
+        "11": "    3. Continue without these settings",
+        "13": "  enter to confirm · esc to cancel"
+      },
+      "keysSent": "Ctrl+C twice on the dialog"
+    }
+  ]
+}

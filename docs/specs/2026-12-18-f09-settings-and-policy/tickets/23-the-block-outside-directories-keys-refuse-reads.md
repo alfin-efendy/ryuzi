@@ -34,11 +34,11 @@ Produces (exact, because 37 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Fixtures record the reference's two keys, taken through the stock harness (print mode, against the scripted mock Provider on loopback, with a dummy key, no sign-in and nothing read under the user's home). The cases cover, for each key, the file tools of its family (reads: Read, Grep, Glob; writes: Write, Edit, NotebookEdit) on a path outside the working directories and on a path inside them, in each of the permission modes Ryuzi offers (`default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`; ADR 0025), each with and without an allow rule for the outside path. They also cover a folder named by `--add-dir`, the key set in the user file, in the project file and in the local file, and a Read of the running Session's own saved tool results under the reads key (ADR 0025, amended 2026-12-17, which marks the comparator's handling of that read as not measured). Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [x] AC1 The behaviour of the reference is recorded: tests/fixtures/settings/block-outside-directories-print.json holds both keys with their file tools, inside and outside, in the five modes, with and without allow rules, their sources, and the reads of the Session's saved tool results, and tests/fixtures/settings/block-outside-directories-120x40.json holds one Read and one Write in the shell, from 2.1.358. Verify: the fixture exists and names the build, and `make docs-check` accepts it.
 - [ ] AC2 Given `permissions.blockReadsOutsideWorkingDirectories` true, when Read, Grep or Glob targets a path outside the working directories, then the call is refused with the text of the recording in each mode, also with an allow rule for that path, and a path inside the working directories (a `--add-dir` folder included) is answered as with the key off. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given `permissions.blockWritesOutsideWorkingDirectories` true, when Write, Edit or NotebookEdit targets a path outside the working directories, then the call is refused with the text of the recording in each mode, also with an allow rule for that path, and a path inside is answered as with the key off. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given either key true in only one of the user, project or local files, then it applies, and a source that sets it to false does not lift it, as the recording says; the reference's schema text states "true in any settings source wins" (chunk-w5hzhzjk.js: "blockReadsOutsideWorkingDirectories:M().optional().describe('Refuse file-tool reads"). Verify: a test at the print seam compares the fixture.
-- [ ] AC5 Given the reads key true, when a Read targets a file in the running Session's own saved tool results, then it is answered as the recording says, in every permission mode. Verify: a test at the print seam compares the fixture. If the recording differs from what ADR 0025's amendment of 2026-12-17 says for that read, the pull request states the difference and leaves the ADR to the owner.
+- [ ] AC5 Given the reads key true, when a Read or a Grep targets a file in the running Session's own saved tool results, then it is answered with the file's content and no question, in every permission mode, as recorded (own-default-on and the four other modes). Verify: a test at the print seam compares the fixture. The recording differs from ADR 0025's amendment of 2026-12-17 in one point: the reference also reads the saved results of another Session of the same project without a question, with the key on and off. Ryuzi goes on asking about that folder (ADR 0025), so the cases that read it are compared for the Session's own folder only.
 - [ ] AC6 The ledger row of R45 in `ledger.md` has the state `partial` with the new tests as proof and a gap that names what 37 builds. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -47,8 +47,15 @@ The executable at AS1 of the root spec: print runs with pipes and a fresh profil
 
 ## Edge cases to pin
 
-- A symbolic link or a `..` segment that leads out of a working directory.
-- An allow rule that names the outside path exactly, and one that names its folder with `**`.
+- A link or a `..` segment that leads out of a working directory is refused. For a link the text reads "<path> resolves through a symlink to <target>, which is outside <workspace>; …" (reads-tricks-on, writes-tricks-on, recorded with a directory junction).
+- An allow rule that names the outside path exactly, and one that names its folder with `**`, lift nothing (reads-default-on-exact, writes-default-on-exact, and the `-allow` cases).
+- The refusal comes before the answer of `plan` and `dontAsk`, and is listed in `permission_denials` (the `-on` cases).
+- Under the writes key, the Session's plan file is written and edited, and a memory file is written. Another file in the plans folder and a file in the temporary folder are refused (planfile-on, internal-writes-*-on).
+- Under the reads key, the Session's plan file and memory file are read, and the profile's settings.json is refused. A skill's file in the profile gets the answer that it gets with the key off in `default`, not the block (planfile-on, own-*).
+- `Edit` outside gets the block also without a Read first. `NotebookEdit` without a Read first gets "File has not been read yet" (writes-default-on-unread).
+- A Grep or Glob without a path is answered, and a Glob whose pattern names a folder outside is refused (reads-tricks-on).
+- The value "true" as a string does not turn a key on (reads-source-string, writes-source-string).
+- The shell shows no permission dialog for a refused call (shell-reads-on, shell-writes-on).
 
 ## Scope
 

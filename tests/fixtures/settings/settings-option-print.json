@@ -1,0 +1,1263 @@
+{
+  "case": "settings-option-print",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-f09/driver/f09_03_cases.py",
+    "fixtureFile": "stock/cap-s1-f09/driver/f09_03_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "each run has a fresh root outside the account's home directory: HOME and USERPROFILE are <run>, the workspace is <run>\\ws, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, and AppData, TEMP and TMP are in <run>; no directory above <run> holds instruction files or a .git",
+    "the environment is built from scratch: PATH holds only the Windows system directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, a dummy ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL on a loopback port of the scripted mock Provider, HTTP_PROXY and HTTPS_PROXY on a loopback port where nothing listens",
+    "user settings are <run>\\profile\\settings.json, project settings <run>\\ws\\.claude\\settings.json, local settings <run>\\ws\\.claude\\settings.local.json",
+    "files.extra.json and files.sub/extra.json are the files that --settings names, in the workspace; a relative value is resolved from the workspace, which is the working directory",
+    "every reply of the mock is scripted: Bash calls 'mkdir <name>' in the cases with toolResults, then the text 'Mock reply.'",
+    "files left: workspaceAfter, profileAfter, temporaryEntries (count), homeGitIgnoreWritten; seededFilesChanged lists seeded files whose bytes changed"
+  ],
+  "summary": "--settings takes a value that starts with '{' and ends with '}' (after trimming) as inline JSON, and any other value as a file path. Its keys win over user, project and local settings, its permission allow rules add to theirs, and a deny rule of any source wins. It applies in an untrusted workspace and with --setting-sources. Unreadable input stops the run with one stderr line and exit 1; a file or inline object whose content the settings reader refuses is skipped with the print notice and exit 0.",
+  "coverage": {
+    "recorded": [
+      "inline JSON and a file path (absolute, relative), a BOM, an unknown member, an empty file, an empty value, --settings=value, no value, the option twice (the last wins and the first is not read at all)",
+      "errors that stop the run: missing file, directory, file over 2 MiB, malformed inline JSON, a value read as a path",
+      "content that skips only the source: invalid JSON in a file, an array, a wrong type in a file or inline, a rule entry that is not a string",
+      "precedence and union: model, env headers, allow and deny rules, trusted and untrusted, beside --setting-sources and beside invalid files"
+    ],
+    "notRecorded": [
+      "a UNC or network path, a file without read permission, and a value with a path through a link: not run",
+      "a managed settings source: the harness seeds none",
+      "the files of one run were compared with no second run"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder, in the Windows and the forward-slash spelling",
+    "<sessionId> and <hex> replace the session id and a hash in names of files left",
+    "a system-reminder block after a tool result is cut off; tool result texts are cut at 400 characters",
+    "of a JSON result only type, subtype, is_error, num_turns, result and permission_denials are kept"
+  ],
+  "cases": [
+    {
+      "name": "inline-wins-untrusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{\"model\":\"claude-opus-4-8\"}"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "inline-wins-trusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{\"model\":\"claude-opus-4-8\"}"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": true,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-absolute",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "<run>\\ws\\extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": \"claude-opus-4-8\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-relative",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "sub/extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "sub/extra.json": "{\"model\": \"claude-opus-4-8\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "sub/",
+        "sub/extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-missing",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "missing.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Settings file not found: <run>\\ws\\missing.json\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "file-missing-absolute",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "<run>\\ws\\sub\\missing.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Settings file not found: <run>\\ws\\sub\\missing.json\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "file-directory",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "adir"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "directoriesSeededInWorkspace": [
+        "adir"
+      ],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Cannot use settings file (EISDIR: illegal operation on a directory, read): <run>\\ws\\adir\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "adir/"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "file-invalid-json",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": \"claude-opus-4-8\",\n"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\ws\\extra.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-empty",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": ""
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-array",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "[1]"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\ws\\extra.json: Expected object, but received array\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-wrong-type",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": 42, \"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Flag: from-flag\"}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\ws\\extra.json (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-wrong-type-trusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": 42, \"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Flag: from-flag\"}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\ws\\extra.json (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": true,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-wrong-type-json-output",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": 42}"
+      },
+      "exitCode": 0,
+      "stdoutJson": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 1,
+        "result": "Mock reply.",
+        "permission_denials": []
+      },
+      "stdoutHoldsTheNotice": false,
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": true,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-invalid-rule",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "extra.json": "{\"permissions\": {\"allow\": [42, \"Bash(mkdir m-flag)\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings entries were skipped; the rest of each source is in effect:\n  <run>\\ws\\extra.json (permissions.allow): Non-string value in allow array was removed\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 2,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "toolResults": [
+        {
+          "id": "toolu_1",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "workspaceAfter": [
+        "extra.json",
+        "m-flag/"
+      ],
+      "temporaryEntries": 5,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-unknown-key",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": \"claude-opus-4-8\", \"zzProbe\": 1}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-bom",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "﻿{\"model\":\"claude-opus-4-8\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "file-too-large",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": {
+          "bytes": 2097187,
+          "startsWith": "{\"model\":\"claude-opus-4-8\",\"zz\":\"aaaaaaa",
+          "form": "a valid object padded with one long string member"
+        }
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Settings file exceeds the 2MiB limit: <run>\\ws\\extra.json\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "inline-malformed",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{\"model\":}"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Invalid JSON provided to --settings\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "inline-unclosed",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{\"model\":"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Settings file not found: <run>\\ws\\{\"model\":\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "inline-array",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "[1]"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Settings file not found: <run>\\ws\\[1]\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "inline-spaces",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "  {\"model\":\"claude-opus-4-8\"}  "
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "inline-wrong-type",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{\"model\":42}"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  --settings (inline JSON) (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "inline-empty-object",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{}"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "value-empty",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        ""
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "value-equals-form",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings={\"model\":\"claude-opus-4-8\"}"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "option-no-value",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "error: option '--settings <file-or-json>' argument missing\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        "settings.json"
+      ]
+    },
+    {
+      "name": "option-twice",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "{\"model\":\"claude-opus-4-7\",\"env\":{\"ANTHROPIC_CUSTOM_HEADERS\":\"X-Probe-First: 1\"}}",
+        "--settings",
+        "{\"model\":\"claude-opus-4-8\"}"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "sources-user-with-file",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--setting-sources",
+        "user",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"model\": \"claude-opus-4-8\"}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-8"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "env-untrusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\", \"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Project: from-project\"}}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}",
+        "extra.json": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Flag: from-flag\"}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-haiku-4-5"
+      ],
+      "probeHeaders": {
+        "x-probe-flag": "from-flag"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "env-over-local",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Local: from-local\"}}",
+        "extra.json": "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-Probe-Flag: from-flag\"}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-4-6"
+      ],
+      "probeHeaders": {
+        "x-probe-flag": "from-flag"
+      },
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": true,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "rules-union-trusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "extra.json": "{\"permissions\": {\"allow\": [\"Bash(mkdir m-flag)\"]}}",
+        "project": "{\"permissions\": {\"allow\": [\"Bash(mkdir m-project)\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 4,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "toolResults": [
+        {
+          "id": "toolu_1",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "id": "toolu_2",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "id": "toolu_3",
+          "isError": true,
+          "content": "mkdir in '<run>\\ws\\m-none' needs approval. The path is inside the working directories for this session ('<run>\\ws'), and Claude Code asks before a shell command creates, changes or removes files there."
+        }
+      ],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        "extra.json",
+        "m-flag/",
+        "m-project/"
+      ],
+      "temporaryEntries": 5,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "rules-union-untrusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": false,
+      "files": {
+        "extra.json": "{\"permissions\": {\"allow\": [\"Bash(mkdir m-flag)\"]}}",
+        "project": "{\"permissions\": {\"allow\": [\"Bash(mkdir m-project)\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects[\"<run>/ws\"].hasTrustDialogAccepted: true in <run>\\profile\\.claude.json.\n",
+      "providerRequests": 4,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "toolResults": [
+        {
+          "id": "toolu_1",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        },
+        {
+          "id": "toolu_2",
+          "isError": true,
+          "content": "mkdir in '<run>\\ws\\m-project' needs approval. The path is inside the working directories for this session ('<run>\\ws'), and Claude Code asks before a shell command creates, changes or removes files there."
+        },
+        {
+          "id": "toolu_3",
+          "isError": true,
+          "content": "mkdir in '<run>\\ws\\m-none' needs approval. The path is inside the working directories for this session ('<run>\\ws'), and Claude Code asks before a shell command creates, changes or removes files there."
+        }
+      ],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        "extra.json",
+        "m-flag/"
+      ],
+      "temporaryEntries": 5,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "rules-deny-trusted",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "extra.json": "{\"permissions\": {\"allow\": [\"Bash(mkdir m-one)\"], \"deny\": [\"Bash(mkdir m-two)\"]}}",
+        "project": "{\"permissions\": {\"deny\": [\"Bash(mkdir m-one)\"]}}",
+        "user": "{\"permissions\": {\"allow\": [\"Bash(mkdir m-two)\"]}}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "providerRequests": 3,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "toolResults": [
+        {
+          "id": "toolu_1",
+          "isError": true,
+          "content": "Permission to use Bash with command mkdir m-one has been denied."
+        },
+        {
+          "id": "toolu_2",
+          "isError": true,
+          "content": "Permission to use Bash with command mkdir m-two has been denied."
+        }
+      ],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    },
+    {
+      "name": "bad-setting-sources-and-bad-settings",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--setting-sources",
+        "nope",
+        "--settings",
+        "{\"model\":}"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": \"claude-sonnet-4-6\"}",
+        "project": "{\"model\": \"claude-opus-4-6\"}",
+        "local": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Invalid JSON provided to --settings\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        ".claude.json",
+        "settings.json"
+      ]
+    },
+    {
+      "name": "missing-file-with-invalid-user-file",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "missing.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Settings file not found: <run>\\ws\\missing.json\n",
+      "providerRequests": 0,
+      "requestModels": [],
+      "workspaceAfter": [],
+      "temporaryEntries": 0,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": [],
+      "profileAfter": [
+        ".claude.json",
+        "settings.json"
+      ]
+    },
+    {
+      "name": "flag-and-others-invalid",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--settings",
+        "extra.json"
+      ],
+      "workspaceTrusted": true,
+      "files": {
+        "user": "{\"model\": 42}",
+        "project": "{\"model\": 43}",
+        "local": "{",
+        "extra.json": "{\"model\": 44}"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  <run>\\profile\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.json (model): Expected string, but received number\n  <run>\\ws\\.claude\\settings.local.json: Invalid or malformed JSON\n  <run>\\ws\\extra.json (model): Expected string, but received number\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+      "providerRequests": 1,
+      "requestModels": [
+        "claude-opus-5-6"
+      ],
+      "probeHeaders": {},
+      "workspaceAfter": [
+        ".claude/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "extra.json"
+      ],
+      "temporaryEntries": 3,
+      "homeGitIgnoreWritten": false,
+      "seededFilesChanged": []
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case": "block-outside-directories-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "windows-x64",
+  "host": "conpty-capture (ConPTY), 120 columns x 40 rows, fullscreen renderer",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-tools/driver/f09_23_cases.py",
+    "fixtureFile": "stock/cap-s1-tools/driver/f09_23_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "The shell at 120x40 in default mode, one key true in the user file, one call on a path outside."
+  ],
+  "summary": "The shell shows no permission dialog. The refused Read is folded as 'Read 1 file' with 'Not run · permission denied' and the reason; the refused Write shows 'Error: <text>' under its row.",
+  "coverage": {
+    "recorded": [
+      "one Read under the reads key and one Write under the writes key"
+    ],
+    "notRecorded": [
+      "the other tools and modes in the shell",
+      "the classic renderer"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run folder: <run>\\ws the workspace, <run>\\outside and <run>\\added folders beside it, <run>\\profile the configuration folder. <project> is the folder name of the workspace under profile\\projects; <id> and <plan> are random names. <uuid> a random id.",
+    "A call is 'Tool target -> [ERROR ]tNN'; the result text is in the case 'texts'. A path rule is //c/... on Windows; there <run> stands for the /c/... form, so that a rule reads /<run>/...."
+  ],
+  "cases": [
+    {
+      "name": "texts",
+      "texts": {
+        "t01": "<run>\\outside\\a.txt is outside <run>\\ws; the permissions.blockReadsOutsideWorkingDirectories setting blocks reads outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "t09": "<run>\\outside\\new.txt is outside <run>\\ws; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code."
+      }
+    },
+    {
+      "name": "shell-reads-on",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockReadsOutsideWorkingDirectories": true
+        }
+      },
+      "rowsFromThePrompt": [
+        "❯ Run it.",
+        "",
+        "  Read 1 file",
+        "  ⎿  Not run · permission denied",
+        "     │ Reason: <run>\\outside\\a.txt is outside",
+        "     │ <run>\\ws; the permissions.bl…",
+        "",
+        "● Done.",
+        "",
+        "✻ Crunched for 0s · done <clock>"
+      ],
+      "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "dialogShown": false,
+      "calls": [
+        "Read <run>\\outside\\a.txt -> ERROR t01"
+      ]
+    },
+    {
+      "name": "shell-writes-on",
+      "permissionMode": "default",
+      "settings": {
+        "user": {
+          "blockWritesOutsideWorkingDirectories": true
+        }
+      },
+      "rowsFromThePrompt": [
+        "❯ Run it.",
+        "",
+        "● Write(~\\outside\\new.txt)",
+        "  ⎿  Error: <run>\\outside\\new.txt is outside",
+        "     <run>\\ws; the",
+        "     permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the",
+        "     user to add the directory with /add-dir, or to remove that setting and restart Claude Code.",
+        "",
+        "● Done.",
+        "",
+        "✻ Worked for 0s · done <clock>"
+      ],
+      "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+      "dialogShown": false,
+      "calls": [
+        "Write <run>\\outside\\new.txt -> ERROR t09"
+      ]
+    }
+  ]
+}
