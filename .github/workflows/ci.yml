@@ -14,8 +14,8 @@
 # The caches: lint, windows-code and the jobs of the three suites keep what cargo built for the crates
 # that Ryuzi depends on. A push to main writes them, a pull request never does, and every run reads
 # them. The key names the job, the image, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this
-# file and the script that builds: a change to one of them builds afresh, and the next push whose
-# tests pass keeps the result.
+# file and the script that builds: a change to one of them builds afresh, and the next push keeps
+# the result. A job that failed keeps nothing.
 # It does not name the sources, so each job has cargo read Ryuzi's own again after the restore.
 # Nor does it name what the image and apt install, such as the C compiler and the system
 # libraries: a cache is never written again under its key, so what was built with the older ones
