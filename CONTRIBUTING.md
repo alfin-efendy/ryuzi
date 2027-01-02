@@ -7,7 +7,7 @@ Use project-owned fixtures and assets. Keep reference binaries, machine-specific
 ## Building and testing
 
 Use `make run -- --yolo -p hello` for simple arguments. `ARGS` comes first and supports shell quoting, as in `make run ARGS='-p "hello world"'`. Use it with appropriate escaping for `=`, `$` and `#`.
-`make install` installs the release binary in Cargo's bin folder (keep it on PATH). `make uninstall` removes it.
+`make install` installs the release binary in Cargo's bin folder (keep it on PATH), also while Ryuzi runs: open Sessions keep the old version until you restart them. `make uninstall` removes it. On Windows, when Ryuzi still runs, it names the files to delete after you close it.
 
 Run `./tools/test/test.ps1` on Windows or `./tools/test/test.sh` on Linux (extra arguments go to `cargo test`). Both set the environment a build needs; do not build from a plain shell on Windows.
 
