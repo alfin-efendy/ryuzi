@@ -322,7 +322,7 @@ pub(in crate::adapters::output) fn owner_ended(path: &Path, pid: u32) -> bool {
 }
 
 /// When git wrote the lock on the worktree at `path`, at the latest: a time without a part of a
-/// second is from a file system that dates files by one or two seconds.
+/// second is from a file system that dates files only to one or two seconds.
 fn locked_at(path: &Path) -> Option<SystemTime> {
     let file = fs::read_to_string(path.join(".git")).ok()?;
     let directory = path.join(file.strip_prefix("gitdir:")?.trim());
