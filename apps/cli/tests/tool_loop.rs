@@ -8328,22 +8328,40 @@ fn print_bash_ended_by_a_signal_returns_the_measured_results() {
 #[test]
 #[cfg(windows)]
 fn print_bash_timeout_ends_descendants_and_releases_the_callers_pipes() {
-    let out = timed_out_tree(false);
-    assert!(out.contains(r#"Exit code 143\nCommand timed out after 3s"#));
+    let (out, seconds) = timed_out_tree(false);
+    let end = format!(r"Exit code 143\nCommand timed out after {seconds}s");
+    assert!(out.contains(&end), "{out}");
 }
 
 #[test]
 #[cfg(windows)]
 fn print_background_bash_timeout_ends_descendants() {
-    let out = timed_out_tree(true);
+    let (out, _) = timed_out_tree(true);
     assert!(out.contains("task_notification"), "{out}");
+}
+
+/// What a run printed whose command had its processes up when its timeout ended them, and that
+/// timeout in seconds. The timeout counts from the start of Git Bash, and on GitHub's runner the
+/// processes once were not up 3 s later. Such a run shows nothing about their end, so the next
+/// one has more time. A run that had them up is never repeated.
+#[cfg(windows)]
+fn timed_out_tree(background: bool) -> (String, u64) {
+    for seconds in [3, 10, 30] {
+        let (out, up) = tree_at_timeout(background, seconds);
+        if up {
+            return (out, seconds);
+        }
+        eprintln!("no processes after {seconds} s: {out}");
+    }
+    panic!("no run had both processes up at its timeout");
 }
 
 /// Like the Python alias in the incident, the PowerShell App Execution Alias can start
 /// outside Bash's job. Its child waits on stdin until killed. Bound that wait even on a
 /// broken build. Without the alias, exercise ordinary job inheritance with Windows PowerShell.
+/// Returns what the run printed, and whether both processes were up at the timeout.
 #[cfg(windows)]
-fn timed_out_tree(background: bool) -> String {
+fn tree_at_timeout(background: bool, seconds: u64) -> (String, bool) {
     use std::io::Read;
     use std::sync::mpsc;
     use std::thread;
@@ -8356,16 +8374,21 @@ fn timed_out_tree(background: bool) -> String {
         alias = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
             .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     }
-    let command = r#"sleep 0; "$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
+    // Longer than the timeout, so that the child does not end by itself first.
+    let wait = (seconds + 9) * 1000;
+    let command = format!(
+        r#"sleep 0; "$TEST_SHELL" -NoProfile -NonInteractive -NoLogo -Command '
 $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot/System32/findstr.exe", "marker")
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardInput = $true
 $child = [Diagnostics.Process]::Start($start)
 [IO.File]::WriteAllText("pids", "$PID $($child.Id)")
-$child.WaitForExit(12000)
-$child.StandardInput.Close()'"#;
-    let input = json!({"command":command, "timeout":3000, "run_in_background":background});
+$child.WaitForExit({wait})
+$child.StandardInput.Close()'"#
+    );
+    let input =
+        json!({"command":command, "timeout":seconds * 1000, "run_in_background":background});
     let queue = dirs.harness().join("tree.sse");
     fs::write(
         &queue,
@@ -8411,8 +8434,8 @@ $child.StandardInput.Close()'"#;
     let status = child.wait().unwrap();
     let out = stdout.recv_timeout(Duration::from_secs(2));
     let err = stderr.recv_timeout(Duration::from_secs(2));
-    let pids = fs::read_to_string(dirs.workspace.join("pids"))
-        .unwrap_or_else(|e| panic!("{e}: {out:?} {err:?}"));
+    // The command writes the file once both processes run.
+    let pids = fs::read_to_string(dirs.workspace.join("pids")).unwrap_or_default();
     let alive: Vec<u32> = pids
         .split_whitespace()
         .map(|s| s.parse().unwrap())
@@ -8425,7 +8448,7 @@ $child.StandardInput.Close()'"#;
         err.is_ok()
     );
     assert!(status.success(), "{err:?}");
-    out.unwrap()
+    (out.unwrap(), pids.split_whitespace().count() == 2)
 }
 
 /// authorization/bash-process-control-print.json: a timeout above the 600000 ms maximum is
