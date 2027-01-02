@@ -203,7 +203,8 @@ mod tests {
             .unwrap();
         let gone = child.id();
         child.wait().unwrap();
-        drop(child);
+        // Windows gives the ID to another process once every handle of this one is closed.
+        std::mem::forget(child);
         fs::write(
             &lock,
             json!({"pid": gone, "started": 1, "nonce": "dead"}).to_string(),
