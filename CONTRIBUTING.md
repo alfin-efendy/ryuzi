@@ -119,7 +119,7 @@ A `WARN` or `ERROR` line of zizmor counts as a failure. zizmor asks GitHub only 
 
 Repair a finding. One that cannot be repaired is accepted at its line with the reason: for zizmor with `# zizmor: ignore[<rule>]`, for shellcheck with `# shellcheck disable=SC<number> # <reason>` in the `run:` above the line. Any other finding of actionlint cannot be accepted, because `.github/actionlint.yaml` may hold only the runner labels, so write the line in another way.
 
-The job CodeQL analyses the Rust code and the workflows on each pull request, every Saturday and in a run by hand. GitHub offers CodeQL to a public repository only, so the job is skipped while the repository is private. A finding does not turn the job red, and "Security Gate" stays green too: look for it on the pull request and on the Security page.
+The job CodeQL analyses the Rust code and the workflows on each pull request, every Saturday and in a run by hand. It takes 10 to 17 minutes, which makes it the slowest job of this workflow. In a private repository the job is skipped, because GitHub offers CodeQL to public ones only. A finding does not turn the job red, and "Security Gate" stays green too: look for it on the pull request and on the Security page.
 
 The job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. It does not read commit messages, and it skips archives, some other binary files and the paths that the default rules of Gitleaks leave out, such as `node_modules/` and `.gitleaks.toml` itself. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
 

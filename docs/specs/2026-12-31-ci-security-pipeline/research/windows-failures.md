@@ -1,6 +1,28 @@
 # windows-failures: which tests fail on Windows, and why?
 
-Read from [the first run of the Windows suite](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035) on 2027-01-01, on `main` at b3addff50. Nothing is repaired here.
+Read from [the first run of the Windows suite](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035) on 2027-01-01, on `main` at b3addff50. All of them were repaired on the same day, and the next section says how. The sections after it describe the first run as it was read then.
+
+## What became of them
+
+| Run | Commit | Passed | Failed |
+|---|---|---|---|
+| [First run](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035) | b3addff50, `main` | 8,957 | 289 |
+| [After pull request 247](https://github.com/alfin-efendy/ryuzi/actions/runs/53107776262) | 29c377b20 | 9,234 | 14 |
+| [After the repairs of pull request 253](https://github.com/alfin-efendy/ryuzi/actions/runs/53131553040) | dc3e5ec27 | 9,249 | 0 |
+| [The same code on `main`](https://github.com/alfin-efendy/ryuzi/actions/runs/53136716855) | ff4b412e8 | 9,249 | 0 |
+| [A later commit of `main`](https://github.com/alfin-efendy/ryuzi/actions/runs/53157896632) | 5e3261c0d | 9,249 | 0 |
+
+**The 275.** Pull request 247 makes the user the owner of Ryuzi's own files, also when Ryuzi runs as an administrator. 274 of the tests passed after it, which confirms the reason. The last one, `a_sub_agent_cannot_write_the_main_checkout_of_an_unisolated_session`, had a fault of its own.
+
+**The last 14.** They were that test and 13 of "The other 14" below. All causes lie in tests or test tools, and pull request 253 repairs them:
+
+- **The seven tests of `conpty-capture`.** Their PowerShell child gets an almost empty environment. Its first cmdlet, `Start-Sleep`, took 17 to 30 seconds there, and `[Threading.Thread]::Sleep` took 6 ms.
+- **`a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming`.** On Windows a reset discards what the client has not read yet. The mock could lose the status line that way, and Ryuzi then took the attempt for a connection that closed before the reply.
+- **`a_sub_agent_cannot_write_the_main_checkout_of_an_unisolated_session`.** The end of a sub-agent starts one more Turn. The test could list the Session during that Turn and find it busy.
+- **`version_verbose_without_git_metadata`.** The test gave CMake a toolchain path with `..` in it. CMake 4.5 takes such a path in the environment variable for another toolchain and stops without a reason. The length of the path, suspected below, played no part.
+- **`print_bash_shapes`, `print_bash_unrelated_rules`, `print_bash_ended_by_a_signal_returns_the_measured_results` and `a_refused_sign_in_ends_the_clone`.** The runner's Git, Bash and curl are newer than the recorded ones and word a line differently.
+
+`connections_closed_or_reset_before_the_status_line_are_retried` has passed in every run since the first. Nothing was changed for it, so its 10 ms can come back.
 
 ## Answer
 - 289 tests failed, 8,957 passed and 1,450 were ignored. The job took 89 minutes of its 120.

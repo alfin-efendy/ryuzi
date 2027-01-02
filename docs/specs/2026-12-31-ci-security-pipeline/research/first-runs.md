@@ -1,13 +1,15 @@
 # first-runs: do both gates turn red, and how long and how many minutes does a pull request need?
 
-Read from GitHub on 2027-01-01, the day on which pull request 230 brought both workflows to `main`.
+Read from GitHub on 2027-01-01, the day on which pull request 230 brought both workflows to `main`. The repository became public on the same day, at about 09:50 UTC. The times and minutes up to "Caches" are from before that, unless a line says otherwise.
 
 ## Answer
 - Both gates turn red for every fault they stand for, and green without one (SC1, SC2, SC3).
 - "CI Gate" answers within 446 seconds and "Security Gate" within 61 seconds with the caches of `main` (SC6, at most 600).
 - A pull request with a code change uses 38 to 40 billed Linux minutes over both workflows (SC5, at most 100).
-- The Windows suite ran on `main` once, and 289 of its tests failed. [windows-failures.md](windows-failures.md) lists them with their reasons (SC4).
-- The macOS suite has not run on `main` yet.
+- The Windows and macOS suites pass on `main`. The first Windows run had 289 failures. [windows-failures.md](windows-failures.md) names them (SC4) and says what became of them.
+- In the public repository "Security Gate" also needs CodeQL, and it answered after 655 to 1,012 seconds on six pull requests. That is above the 600 seconds of SC6, which was set for the private repository.
+- The Windows suite took 46 to 53 minutes as one job. Since pull request 256 both suites are split into jobs, and [suites-in-parts.md](suites-in-parts.md) holds their times.
+- A pull request with a code change runs the Windows suite since 2027-01-02, so "CI Gate" answers only when its longest job ends. That job took 16 to 18 minutes in the last two runs of the suite.
 
 ## Both gates, with and without a fault
 Each fault was the only change of a draft pull request. The five pull requests are closed without a merge, and their branches are deleted.
@@ -71,10 +73,41 @@ The first pull request with a code change that ran with the caches of `main` was
 - A merge into `main` runs both workflows again, which adds about as many minutes.
 - The sum is below 100, so the owner has no choice to make between a paid plan and fewer checks.
 
-## The Windows suite
-- It ran on 2027-01-01 on `main` at b3addff50, started by hand ([run](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035)).
-- 8,957 tests passed, 289 failed and 1,450 were ignored.
-- The job took 89 minutes, and its limit is 120. GitHub bills 90 Windows minutes for it. That is about 7.5 percent of what the account may use in a month, over all systems.
+## The Windows and macOS suites
+
+| Suite | Run | Commit | Passed | Failed | Minutes |
+|---|---|---|---|---|---|
+| Windows | [53087294035](https://github.com/alfin-efendy/ryuzi/actions/runs/53087294035) | b3addff50, `main` | 8,957 | 289 | 89 |
+| Windows | [53107776262](https://github.com/alfin-efendy/ryuzi/actions/runs/53107776262) | 29c377b20 | 9,234 | 14 | 89 |
+| Windows | [53131553040](https://github.com/alfin-efendy/ryuzi/actions/runs/53131553040) | dc3e5ec27 | 9,249 | 0 | 46 |
+| Windows | [53136716855](https://github.com/alfin-efendy/ryuzi/actions/runs/53136716855) | ff4b412e8, `main` | 9,249 | 0 | 47 |
+| macOS | [53109596415](https://github.com/alfin-efendy/ryuzi/actions/runs/53109596415) | 32ea23d60 | 7,457 | 1 | 19 |
+| macOS | [53131553040](https://github.com/alfin-efendy/ryuzi/actions/runs/53131553040) | dc3e5ec27 | 7,460 | 0 | 31 |
+| macOS | [53136716855](https://github.com/alfin-efendy/ryuzi/actions/runs/53136716855) | ff4b412e8, `main` | 7,459 | 1 | 36 |
+| macOS | [53156614265](https://github.com/alfin-efendy/ryuzi/actions/runs/53156614265) | 5e3261c0d, `main` | 7,460 | 0 | 38 |
+| Windows | [53157896632](https://github.com/alfin-efendy/ryuzi/actions/runs/53157896632) | 5e3261c0d, `main` | 9,249 | 0 | 53 |
+
+- All runs from 53131553040 on took place in the public repository, whose runners are free. Its Windows runners have 4 processors, and those of a private repository have 2.
+- The first failure on macOS was `foregrounding_a_background_launch_opens_the_dialog`. It showed a fault of Ryuzi, which pull request 250 repairs.
+- The second was `drop_ends_a_peer_and_its_descendant_after_the_eof_grace_period`. The test looked too early at whether a process had ended, and pull request 254 repairs it. A full suite on a Mac then showed the same kind of mistake in two sign-in tests, which pull request 255 repairs.
+- Two tests of the Windows suite failed by chance on 2027-01-01, one in each of two runs. Pull request 258 repairs both. One of them showed a fault of Ryuzi: it took a later program for an ended Session, because Windows had given that program the Session's process ID.
+- With these repairs [the Windows suite](https://github.com/alfin-efendy/ryuzi/actions/runs/53222815524) passed on 2027-01-02 as four jobs, with 9,251 tests. The longest job took 18 minutes.
+- Before the repository was public, a Windows run was billed as 90 minutes. That was about 7.5 percent of what the account could use in a month, over all systems.
+- The owner decided on 2027-01-02 that pull requests run the Windows suite first, and the macOS suite once GitHub has enough runners for it (D29). `CI_ALL_SYSTEMS` is `windows` since 2027-01-02 01:34 UTC.
+- The first pull requests after that were 259 to 262, from Dependabot. On [pull request 260](https://github.com/alfin-efendy/ryuzi/actions/runs/53236406311) the new `windows-sys` does not compile with Ryuzi. All Windows jobs failed, the Linux suite passed, and "CI Gate" turned red.
+
+## CodeQL
+
+| Pull request | CodeQL | Security Gate | Findings |
+|---|---|---|---|
+| [252](https://github.com/alfin-efendy/ryuzi/actions/runs/53125106128) | 776 s | 819 s | 0 |
+| [253](https://github.com/alfin-efendy/ryuzi/actions/runs/53131553152) | 624 s | 655 s | 0 |
+| [254](https://github.com/alfin-efendy/ryuzi/actions/runs/53150240922) | 986 s | 1,012 s | 0 |
+| [255](https://github.com/alfin-efendy/ryuzi/actions/runs/53154948198) | 781 s | 808 s | 0 |
+| [256](https://github.com/alfin-efendy/ryuzi/actions/runs/53216698391) | 638 s | 735 s | 0 |
+| [258](https://github.com/alfin-efendy/ryuzi/actions/runs/53228686873) | 706 s | 751 s | 0 |
+
+- These runs say nothing about code that the pull requests did not change. The first analysis of all of `main` comes with the Saturday run.
 
 ## Caches
 - All jobs of the three runs that read a cache found the one of `main`.
@@ -88,6 +121,5 @@ The first pull request with a code change that ran with the caches of `main` was
 - The first Saturday run of the Security workflow is due on 2027-01-02.
 
 ## Still open
-- The repair of the tests that fail on Windows, which is separate work. None of them is repaired yet.
-- The run of the macOS suite. The owner agrees to it after seeing how many minutes are left.
-- The result of the first Saturday run.
+- The result of the first Saturday run, and with it the first CodeQL analysis of all of `main`.
+- How often a test of the Windows suite fails by chance on a pull request.
