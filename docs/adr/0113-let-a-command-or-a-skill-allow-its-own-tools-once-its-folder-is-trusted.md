@@ -21,7 +21,7 @@ The reference build 2.1.358 grants the named tools in every folder, also in prin
 - **The grant.** `allowed-tools` lets the named tools run without a rule and without a question, as the reference does. The grant begins with the load of the command or skill and ends with its turn. A deny rule, an ask rule and `--disallowedTools` win over it.
 - **Where it holds.** It holds for the user's own commands and skills, for bundled ones, and for those of a plugin that the user or managed settings enable or that `--plugin-dir` names. It holds for a project's commands and skills when the folder is trusted.
 - **In a folder that is not trusted**, print mode withholds the grant of the project's commands and skills. The same goes for an added folder, and for a plugin that only the project or local settings enable. The command or skill runs, and its tool calls are judged as if the key were not there. One line on stderr says so, once for each file whose command or skill runs: `Ignoring {n} allowed-tools entries from {file}: ` and the remedy of ADR 0052. `{n}` counts the entries of the key, and the noun is `entry` for one.
-- **A search.** `allowed-tools` never releases WebSearch. [ADR 0057](0057-send-websearch-to-a-named-search-service-for-every-model.md) asks for the consent of a person there, and a file is none.
+- **A search.** `allowed-tools` never releases WebSearch. [ADR 0057](0057-send-web-search-to-a-named-search-service-for-every-model.md) asks for the consent of a person there, and a file is none.
 - **The Model of such a file.** In a folder that is not trusted, a `model` of another Provider is not used, as [ADR 0006](0006-ignore-untrusted-routing-settings-in-print-mode.md) says for settings. Its notice names the key and the file.
 
 ## Options not chosen

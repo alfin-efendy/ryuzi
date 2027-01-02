@@ -3459,7 +3459,7 @@
         "../plugin"
       ],
       "files": {
-        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"Plugin 25\"}",
         "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
       },
       "expected": {
@@ -3558,7 +3558,7 @@
         "../plugin"
       ],
       "files": {
-        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"Plugin 25\"}",
         "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
       },
       "expected": {
@@ -3633,7 +3633,7 @@
         "../plugin"
       ],
       "files": {
-        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"Plugin 25\"}",
         "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
       },
       "replies": [
@@ -3746,7 +3746,7 @@
         "../plugin"
       ],
       "files": {
-        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"P25\"}",
+        "../plugin/.claude-plugin/plugin.json": "{\"name\": \"p25\", \"version\": \"1.0.0\", \"description\": \"Plugin 25\"}",
         "../plugin/skills/simplify/SKILL.md": "---\nname: simplify\ndescription: plugin simplify\n---\nTHE_PLUGIN_SKILL_BODY $ARGUMENTS\n"
       },
       "userSettings": {

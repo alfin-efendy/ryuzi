@@ -14,7 +14,7 @@
 
 `mcp serve` offers the built-in tools to another program, the client, over stdio. Nobody can answer a question there. The reference build 2.1.358 runs every call of the client and checks no permission. Deny rules, ask rules, the permission mode and a PreToolUse hook that blocks do not stop Bash, Edit, Write, WebFetch or WebSearch ([recorded calls](../../tests/fixtures/protocols/mcp-serve-stdio-tool-calls.json), cases `*+deny*`, `*+ask`, `*+mode-*` and `*+hook-blocks`).
 
-A person who starts `mcp serve` gives the client the tools on purpose, so a run without a question is what they asked for. A deny rule is different: the person wrote down that this call must not happen. Ryuzi sends a search to a service of its own choice, and [ADR 0057](0057-send-websearch-to-a-named-search-service-for-every-model.md) lets nothing leave the machine for it without an explicit grant.
+A person who starts `mcp serve` gives the client the tools on purpose, so a run without a question is what they asked for. A deny rule is different: the person wrote down that this call must not happen. Ryuzi sends a search to a service of its own choice, and [ADR 0057](0057-send-web-search-to-a-named-search-service-for-every-model.md) lets nothing leave the machine for it without an explicit grant.
 
 ## Decision
 
