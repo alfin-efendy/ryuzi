@@ -5,11 +5,11 @@ status: approved
 size: standard
 created: 2027-01-01
 approved: "2027-01-02 by alfin-efendy"
-approved_digest: "sha256:887f561239e212086f8d3a5cbf7b3134337df13d2bc514c588ca8bc184af5b29"
+approved_digest: "sha256:62878d4f5680b2e3c6a03a29334e43cf04f614d0d0acb4fdb6c4dc8a7d9c7637"
 language: id
 published: []
-tickets: ""
-tracker: ""
+tickets: "docs/specs/2027-01-01-mods/tickets/"
+tracker: local
 tracker_epic: ""
 ---
 
@@ -47,6 +47,9 @@ The owner decided on 2027-01-01 that mods get a spec now and do not wait for the
   - Given two plugins with the same name, when a Session starts, then the mod of the one that loads first runs, and the other does not.
 - **R2** A mod may be written in TypeScript, TSX, JSX or JavaScript. Its files end in `.ts`, `.tsx`, `.jsx`, `.js`, `.mjs`, `.cjs`, `.mts` or `.cts`, and each is an ES module. It may import files of its own plugin by relative path, and `claude-code`. Nothing else can be imported.
 - **R3** Ryuzi awaits the module's `register(on, options)` and then raises `session.start` for it. `options` holds the plugin's `userConfig` values: the defaults of `plugin.json`, then what the user set.
+  - What the user set is read from the user's settings, `--settings` and managed settings. The settings of a Workspace cannot set an option.
+  - An option with neither a default nor a value is an empty text. A text that is not one of the option's declared `options` counts as not set.
+  - When a required option has no value, or a value does not fit the option's type or bounds, the mod does not load, and the reason names the option.
 - **R4** A Session whose plugins have no mod starts no engine and no thread for mods, and loads no library for them.
 - **R5** The shell draws its first screen before it loads a mod. The first prompt is sent once every mod has loaded or failed and its `session.start` hooks have ended, at most 10 seconds after loading began. A mod that has not loaded by then counts as failed. A `session.start` hook that still runs goes on beside the Turn.
 - **R6** One line warns the user when a plugin brings a mod: at its install, and at an update that brings a mod to a plugin that had none. `--plugin-dir` gives no such line.
@@ -149,6 +152,7 @@ The owner decided on 2027-01-01 that mods get a spec now and do not wait for the
 | A key, a path or another name in a tree | 10,000 characters |
 | Raster | 1 to 512 columns, 1 to 256 rows |
 | Pane id; title | 1 to 64 characters of `A-Z a-z 0-9 _ -`; 4,096 characters |
+| The `value` of a pane that closes | 100,000 characters |
 | `$.fs`, one read or write | 4 MiB |
 | `$.store`, one plugin | 4 MiB of JSON |
 | `$.state` | 100,000 characters a value, 256 values and 400,000 characters a plugin |
@@ -294,6 +298,7 @@ The reasons, each with the file and the line where there is one:
 - a syntax error,
 - an import of something other than the plugin's own files and `claude-code`, or an `import()`,
 - no `register` is exported, or `register` threw, with its message,
+- a required option has no value, or a value does not fit its option, with the option's name,
 - a hook names an event that 2.1.358 does not have,
 - loading took longer than 10 seconds.
 
@@ -336,7 +341,7 @@ The file [contracts/mods.d.ts](contracts/mods.d.ts) is the contract. It holds th
 | `turn` | `abort` | rejects when the id is not that of the running Turn, and names both |
 | `command` | `register` | a name or alias of a built-in command or of another mod's command rejects; the same name again replaces the mod's own |
 | `config` | `list` | the rows that `/config` shows. Ryuzi has no `/config` before f09/24, and until then the list has one row, `theme`. Its kind is `choice`, its value the theme's name in the settings, and its options the names of Ryuzi's themes |
-| `settings` | `read` | the settings in force, or one source's, as they stand in the files. `policy` answers `undefined` until f09/26 reads managed settings |
+| `settings` | `read` | the settings in force, or one source's, as they stand in the files. A source without a file answers `{}`, and so does `policy` until f09/26 reads managed settings. One `key` that no setting holds is `undefined` |
 | `session` | `version`, `surfaces` | R22; `['terminal']` in the shell and `[]` in a print run |
 | `env` | `get` | the name must stand as a literal in the mod's files; another name rejects |
 | `fs` | `read`, `write`, `remove`, `rename`, `copy`, `list`, `exists`, `stat`, `ancestors` | paths are relative to the Session's working directory or absolute; network paths reject |
@@ -506,6 +511,10 @@ Seams are those of the root spec ([product-parity](../2026-12-17-product-parity/
 | D51 | The classic screen gets no mouse for panes | none; add it | none: it has none today | agent's call |
 | D52 | With the screen reader, band, toast, log, status and hint line are text | text; nothing | text, each where Ryuzi writes such lines today | agent's call |
 | D53 | The speed of the shell was mended first, as work of its own | first; within this spec | first | user (done: pull request 257) |
+| D54 | `$.settings.read` answers `{}` for a source without a file, and for `policy` until f09/26 | `{}`; `undefined` | `{}`, as the types of 2.1.358 say: a mod that reads a key of the answer would fail on `undefined` | agent's call, found while the tickets were cut |
+| D55 | A required option without a value, or a value that does not fit its option, keeps the mod from loading. An option with neither is an empty text | that; hand `undefined` to the mod | that, as the reference does | agent's call, found while the tickets were cut |
+| D56 | The settings of a Workspace cannot set an option | that; read them too | that, as the reference does: a repository should not steer a mod that the user installed | agent's call, found while the tickets were cut |
+| D57 | The `value` of a pane that closes has at most 100,000 characters | that; no limit | that, as the types of 2.1.358 say | agent's call, found while the tickets were cut |
 
 ## Left to the builder
 
