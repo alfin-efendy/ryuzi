@@ -1,0 +1,1882 @@
+{
+  "case": "otel-export-print",
+  "family": "F14",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {"caseFile": "stock/cap-s1-f09/driver/f14_02_cases.py", "fixtureFile": "stock/cap-s1-f09/driver/f14_02_fixture.py", "date": "2027-01-02"},
+  "conditions": [
+    "each run has a fresh root outside the account's home directory: HOME and USERPROFILE are <run>, the workspace is <run>\\ws, the profile (CLAUDE_CONFIG_DIR) is <run>\\profile, and AppData, TEMP and TMP are in <run>; no directory above <run> holds instruction files or a .git",
+    "the environment is built from scratch: PATH holds only the Windows system directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, a dummy ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL on a loopback port of the scripted mock Provider, HTTP_PROXY and HTTPS_PROXY on a loopback port where nothing listens",
+    "user settings are <run>\\profile\\settings.json, project settings <run>\\ws\\.claude\\settings.json, local settings <run>\\ws\\.claude\\settings.local.json",
+    "DISABLE_TELEMETRY=1 and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 are set in every case but run-b-no-baseline-switches",
+    "the collector is a Python HTTP server of the recording on 127.0.0.1 that answers 200; {C} in env is its address, {D} a second collector, {X} a port where nothing listens, {P} a free port",
+    "the workspace is trusted; local settings allow 'Bash(mkdir made-dir)', Write and Edit",
+    "the mock's scripted reply is scriptedReply; requests that follow the script get the text ok",
+    "OTLP bodies are decoded with the recording's own protobuf reader, and http/json bodies are brought to the same form; no raw capture is kept"
+  ],
+  "summary": "With the enable variable and an OTLP endpoint, a print run posts traces, logs and metrics once each to /v1/traces, /v1/logs and /v1/metrics before it ends, as http/protobuf with delta temporality. Run A (metrics only) posts metrics only.",
+  "coverage": {
+    "recorded": [
+      "run A and run B as http/protobuf: every record, with resource, scopes, names, units, attribute keys, types and values; the same two runs as http/json, by their differences",
+      "events and spans of a failed, a refused and an unreadable tool call, of commits, pull requests, edits, and of a request that is retried or given up"
+    ],
+    "notRecorded": [
+      "grpc: the harness has no gRPC (otel-variables-print.json shows only that it connects)",
+      "events of a hook, a skill, a tool server, a compaction and a subagent, and the content switches: tickets 04 and 05",
+      "attributes of a signed-in account: there is no sign-in"
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's own folder",
+    "<userId>, <sessionId>, <promptId>, <messageUuid>, <timestamp>, <hostName>, <hostId>, <osVersion> replace values of this run or this machine; user.id is 64 hex digits",
+    "<ms> and <seconds> replace measured times, also the value of claude_code.active_time.total",
+    "<bytesWithPath> replaces a size that counts the path of the run's folder",
+    "an attribute value is written as [type, value]; types are those of the OTLP AnyValue",
+    "start and end times, trace ids and span ids are left out; inTrace says whether a log record has a trace id, and a span names its parent",
+    "log records are in the order of event.sequence, spans in the order of their start",
+    "the header values host and content-length are left out"
+  ],
+  "scriptedReply": [
+    {"toolUse": "Bash", "id": "toolu_mk", "input": {"command": "mkdir made-dir", "description": "Make a directory"}},
+    {"toolUse": "Write", "id": "toolu_wr", "input": {"file_path": "<run>\\ws\\note.txt", "content": "one\ntwo\n"}},
+    {"text": "Both steps are done."}
+  ],
+  "productValues": {
+    "namesTheProduct": [
+      "resource service.name claude-code",
+      "scope names com.anthropic.claude_code, com.anthropic.claude_code.events, com.anthropic.claude_code.tracing",
+      "the prefix claude_code. of metric names, event bodies and span names (claude_code_ in Prometheus)",
+      "the description 'Cost of the Claude Code session' of claude_code.cost.usage",
+      "resource service.version, scope version and app.version are the product's version"
+    ],
+    "notTheProduct": [
+      "the request header user-agent names the exporter library (OTel-OTLP-Exporter-JavaScript/0.300.0)",
+      "anthropic.provider, anthropic.custom_base_url, gen_ai.provider.name and gen_ai.system are keys and values about the Provider"
+    ]
+  },
+  "eventNotes": {
+    "claude_code.managed_settings_resolved": "reports managed settings; ADR 0016 leaves out the remote sources",
+    "claude_code.plugin_loaded": "one event for each plugin that ships inside the comparator (names cc-plugin-*, marketplace builtin); the names are the vendor's"
+  },
+  "otherScripts": {
+    "events-tools-fail": "Bash 'ls no-such-dir' (allowed as a read command), Bash 'mkdir refused-dir' (no rule), Read of a missing file, then the text",
+    "events-commit-edit": "Bash git init and commit; Bash that defines a function gh and calls 'gh pr create --fill'; Write, Read and Edit of b.txt; then the text. Rules: Bash, Write, Edit, Read",
+    "events-api-retry": "one 529 overloaded_error, then the text",
+    "events-api-retries-exhausted": "529 overloaded_error for every request, CLAUDE_CODE_MAX_RETRIES=2"
+  },
+  "cases": [
+    {
+      "name": "run-a",
+      "argv": ["-p", "Do the two steps."],
+      "env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_METRICS_EXPORTER": "otlp", "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}"},
+      "exitCode": 0,
+      "stdoutUtf8": "Both steps are done.\n",
+      "stderrUtf8": "",
+      "providerRequests": 3,
+      "requestsCarryTraceparent": false,
+      "collectorConnections": 1,
+      "posts": [
+        {
+          "method": "POST",
+          "path": "/v1/metrics",
+          "headers": {"content-type": "application/x-protobuf", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        }
+      ],
+      "resource": {
+        "host.arch": ["string", "amd64"],
+        "os.type": ["string", "windows"],
+        "os.version": ["string", "<osVersion>"],
+        "service.name": ["string", "claude-code"],
+        "service.version": ["string", "2.1.358"]
+      },
+      "metrics": {
+        "scope": {"name": "com.anthropic.claude_code", "version": "2.1.358"},
+        "commonPointAttributes": {
+          "user.id": ["string", "<userId>"],
+          "session.id": ["string", "<sessionId>"],
+          "anthropic.provider": ["string", "firstParty"],
+          "anthropic.custom_base_url": ["bool", true],
+          "terminal.type": ["string", "non-interactive"]
+        },
+        "instruments": [
+          {
+            "name": "claude_code.session.count",
+            "unit": "",
+            "description": "Count of CLI sessions started",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [{"value": ["double", 1.0], "attributes": {"start_type": ["string", "fresh"]}}]
+          },
+          {
+            "name": "claude_code.lines_of_code.count",
+            "unit": "",
+            "description": "Count of lines of code modified, with the 'type' attribute indicating whether lines were added or removed and the 'model' attribute indicating which model made the change",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 2.0],
+                "attributes": {"type": ["string", "added"], "model": ["string", "claude-opus-5-6"], "canonical_model": ["string", "claude-opus-5-6"]}
+              },
+              {
+                "value": ["double", 0.0],
+                "attributes": {"type": ["string", "removed"], "model": ["string", "claude-opus-5-6"], "canonical_model": ["string", "claude-opus-5-6"]}
+              }
+            ]
+          },
+          {
+            "name": "claude_code.cost.usage",
+            "unit": "USD",
+            "description": "Cost of the Claude Code session",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 0.00044400000000000006],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"]
+                }
+              }
+            ]
+          },
+          {
+            "name": "claude_code.token.usage",
+            "unit": "tokens",
+            "description": "Number of tokens used",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 36.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "input"]
+                }
+              },
+              {
+                "value": ["double", 15.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "output"]
+                }
+              },
+              {
+                "value": ["double", 0.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "cacheRead"]
+                }
+              },
+              {
+                "value": ["double", 0.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "cacheCreation"]
+                }
+              }
+            ]
+          },
+          {
+            "name": "claude_code.code_edit_tool.decision",
+            "unit": "",
+            "description": "Count of code editing tool permission decisions (accept/reject) for Edit, Write, and NotebookEdit tools",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 1.0],
+                "attributes": {
+                  "decision": ["string", "accept"],
+                  "source": ["string", "user_permanent"],
+                  "tool_name": ["string", "Write"],
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "language": ["string", "Plain text"]
+                }
+              }
+            ]
+          },
+          {
+            "name": "claude_code.active_time.total",
+            "unit": "s",
+            "description": "Total active time in seconds",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [{"value": ["double", "<seconds>"], "attributes": {"type": ["string", "cli"]}}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "run-b",
+      "argv": ["-p", "Do the two steps."],
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "stdoutUtf8": "Both steps are done.\n",
+      "stderrUtf8": "",
+      "providerRequests": 3,
+      "requestsCarryTraceparent": false,
+      "collectorConnections": 1,
+      "posts": [
+        {
+          "method": "POST",
+          "path": "/v1/traces",
+          "headers": {"content-type": "application/x-protobuf", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        },
+        {
+          "method": "POST",
+          "path": "/v1/logs",
+          "headers": {"content-type": "application/x-protobuf", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        },
+        {
+          "method": "POST",
+          "path": "/v1/metrics",
+          "headers": {"content-type": "application/x-protobuf", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        }
+      ],
+      "resource": {
+        "host.arch": ["string", "amd64"],
+        "os.type": ["string", "windows"],
+        "os.version": ["string", "<osVersion>"],
+        "service.name": ["string", "claude-code"],
+        "service.version": ["string", "2.1.358"]
+      },
+      "metrics": {
+        "scope": {"name": "com.anthropic.claude_code", "version": "2.1.358"},
+        "commonPointAttributes": {
+          "user.id": ["string", "<userId>"],
+          "session.id": ["string", "<sessionId>"],
+          "anthropic.provider": ["string", "firstParty"],
+          "anthropic.custom_base_url": ["bool", true],
+          "terminal.type": ["string", "non-interactive"]
+        },
+        "instruments": [
+          {
+            "name": "claude_code.session.count",
+            "unit": "",
+            "description": "Count of CLI sessions started",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [{"value": ["double", 1.0], "attributes": {"start_type": ["string", "fresh"]}}]
+          },
+          {
+            "name": "claude_code.lines_of_code.count",
+            "unit": "",
+            "description": "Count of lines of code modified, with the 'type' attribute indicating whether lines were added or removed and the 'model' attribute indicating which model made the change",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 2.0],
+                "attributes": {"type": ["string", "added"], "model": ["string", "claude-opus-5-6"], "canonical_model": ["string", "claude-opus-5-6"]}
+              },
+              {
+                "value": ["double", 0.0],
+                "attributes": {"type": ["string", "removed"], "model": ["string", "claude-opus-5-6"], "canonical_model": ["string", "claude-opus-5-6"]}
+              }
+            ]
+          },
+          {
+            "name": "claude_code.cost.usage",
+            "unit": "USD",
+            "description": "Cost of the Claude Code session",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 0.00044400000000000006],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"]
+                }
+              }
+            ]
+          },
+          {
+            "name": "claude_code.token.usage",
+            "unit": "tokens",
+            "description": "Number of tokens used",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 36.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "input"]
+                }
+              },
+              {
+                "value": ["double", 15.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "output"]
+                }
+              },
+              {
+                "value": ["double", 0.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "cacheRead"]
+                }
+              },
+              {
+                "value": ["double", 0.0],
+                "attributes": {
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "query_source": ["string", "main"],
+                  "effort": ["string", "medium"],
+                  "type": ["string", "cacheCreation"]
+                }
+              }
+            ]
+          },
+          {
+            "name": "claude_code.code_edit_tool.decision",
+            "unit": "",
+            "description": "Count of code editing tool permission decisions (accept/reject) for Edit, Write, and NotebookEdit tools",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 1.0],
+                "attributes": {
+                  "decision": ["string", "accept"],
+                  "source": ["string", "user_permanent"],
+                  "tool_name": ["string", "Write"],
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "language": ["string", "Plain text"]
+                }
+              }
+            ]
+          },
+          {
+            "name": "claude_code.active_time.total",
+            "unit": "s",
+            "description": "Total active time in seconds",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [{"value": ["double", "<seconds>"], "attributes": {"type": ["string", "cli"]}}]
+          }
+        ]
+      },
+      "logs": {
+        "scope": {"name": "com.anthropic.claude_code.events", "version": "2.1.358"},
+        "commonAttributes": {
+          "user.id": ["string", "<userId>"],
+          "session.id": ["string", "<sessionId>"],
+          "anthropic.provider": ["string", "firstParty"],
+          "anthropic.custom_base_url": ["bool", true],
+          "terminal.type": ["string", "non-interactive"],
+          "event.timestamp": ["string", "<timestamp>"]
+        },
+        "records": [
+          {
+            "body": "claude_code.managed_settings_resolved",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "managed_settings_resolved"],
+              "event.sequence": ["int", 0],
+              "managed_settings.trigger": ["string", "startup"],
+              "managed_settings.sources": ["array", []],
+              "managed_settings.source_behavior": ["string", "first-wins"],
+              "managed_settings.helper.state": ["string", "none"],
+              "managed_settings.helper.applied": ["string", "none"]
+            }
+          },
+          {
+            "body": "claude_code.plugin_loaded",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "plugin_loaded"],
+              "event.sequence": ["int", 1],
+              "plugin.name": ["string", "cc-plugin-agents-md"],
+              "marketplace.name": ["string", "builtin"],
+              "plugin.scope": ["string", "default-bundle"],
+              "enabled_via": ["string", "default-enable"],
+              "plugin_id_hash": ["string", "da63145d0acbb62d"],
+              "has_hooks": ["bool", true],
+              "has_mcp": ["bool", false],
+              "host_owned_mcp": ["bool", false],
+              "skill_path_count": ["int", 0],
+              "command_path_count": ["int", 0],
+              "agent_path_count": ["int", 0],
+              "safe_mode": ["string", "false"]
+            }
+          },
+          {
+            "body": "claude_code.plugin_loaded",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "plugin_loaded"],
+              "event.sequence": ["int", 2],
+              "plugin.name": ["string", "cc-plugin-privacy"],
+              "marketplace.name": ["string", "builtin"],
+              "plugin.scope": ["string", "default-bundle"],
+              "enabled_via": ["string", "default-enable"],
+              "plugin_id_hash": ["string", "a2f27f067781660d"],
+              "has_hooks": ["bool", true],
+              "has_mcp": ["bool", false],
+              "host_owned_mcp": ["bool", false],
+              "skill_path_count": ["int", 0],
+              "command_path_count": ["int", 0],
+              "agent_path_count": ["int", 0],
+              "safe_mode": ["string", "false"]
+            }
+          },
+          {
+            "body": "claude_code.plugin_loaded",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "plugin_loaded"],
+              "event.sequence": ["int", 3],
+              "plugin.name": ["string", "cc-plugin-plugin-authoring"],
+              "marketplace.name": ["string", "builtin"],
+              "plugin.scope": ["string", "default-bundle"],
+              "enabled_via": ["string", "default-enable"],
+              "plugin_id_hash": ["string", "559932fe5f722b82"],
+              "has_hooks": ["bool", true],
+              "has_mcp": ["bool", false],
+              "host_owned_mcp": ["bool", false],
+              "skill_path_count": ["int", 0],
+              "command_path_count": ["int", 0],
+              "agent_path_count": ["int", 0],
+              "safe_mode": ["string", "false"]
+            }
+          },
+          {
+            "body": "claude_code.plugin_loaded",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "plugin_loaded"],
+              "event.sequence": ["int", 4],
+              "plugin.name": ["string", "cc-plugin-flag-gate"],
+              "marketplace.name": ["string", "builtin"],
+              "plugin.scope": ["string", "default-bundle"],
+              "enabled_via": ["string", "default-enable"],
+              "plugin_id_hash": ["string", "817970fc338926ee"],
+              "has_hooks": ["bool", true],
+              "has_mcp": ["bool", false],
+              "host_owned_mcp": ["bool", false],
+              "skill_path_count": ["int", 0],
+              "command_path_count": ["int", 0],
+              "agent_path_count": ["int", 0],
+              "safe_mode": ["string", "false"]
+            }
+          },
+          {
+            "body": "claude_code.plugin_loaded",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "plugin_loaded"],
+              "event.sequence": ["int", 5],
+              "plugin.name": ["string", "cc-plugin-flag"],
+              "marketplace.name": ["string", "builtin"],
+              "plugin.scope": ["string", "default-bundle"],
+              "enabled_via": ["string", "default-enable"],
+              "plugin_id_hash": ["string", "9f853d0fb88238ac"],
+              "has_hooks": ["bool", true],
+              "has_mcp": ["bool", false],
+              "host_owned_mcp": ["bool", false],
+              "skill_path_count": ["int", 0],
+              "command_path_count": ["int", 0],
+              "agent_path_count": ["int", 0],
+              "safe_mode": ["string", "false"]
+            }
+          },
+          {
+            "body": "claude_code.plugin_loaded",
+            "severityNumber": 0,
+            "inTrace": false,
+            "attributes": {
+              "event.name": ["string", "plugin_loaded"],
+              "event.sequence": ["int", 6],
+              "plugin.name": ["string", "cc-plugin-verbs"],
+              "marketplace.name": ["string", "builtin"],
+              "plugin.scope": ["string", "default-bundle"],
+              "enabled_via": ["string", "default-enable"],
+              "plugin_id_hash": ["string", "ada461765e64225c"],
+              "has_hooks": ["bool", true],
+              "has_mcp": ["bool", false],
+              "host_owned_mcp": ["bool", false],
+              "skill_path_count": ["int", 0],
+              "command_path_count": ["int", 0],
+              "agent_path_count": ["int", 0],
+              "safe_mode": ["string", "false"]
+            }
+          },
+          {
+            "body": "claude_code.user_prompt",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "user_prompt"],
+              "event.sequence": ["int", 7],
+              "prompt.id": ["string", "<promptId>"],
+              "prompt_length": ["string", "17"],
+              "prompt": ["string", "<REDACTED>"],
+              "prompt_text": ["string", "<REDACTED>"],
+              "message.uuid": ["string", "<messageUuid>"]
+            }
+          },
+          {
+            "body": "claude_code.api_request",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "api_request"],
+              "event.sequence": ["int", 8],
+              "prompt.id": ["string", "<promptId>"],
+              "model": ["string", "claude-opus-5-6"],
+              "input_tokens": ["int", 12],
+              "output_tokens": ["int", 5],
+              "cache_read_tokens": ["int", 0],
+              "cache_creation_tokens": ["int", 0],
+              "cache_creation_5m_tokens": ["int", 0],
+              "cache_creation_1h_tokens": ["int", 0],
+              "cost_usd": ["double", 0.00014800000000000002],
+              "cost_usd_micros": ["int", 148],
+              "duration_ms": ["int", "<ms>"],
+              "ttft_ms": ["int", "<ms>"],
+              "request_id": ["string", "req_mock_000001"],
+              "context_window_size": ["int", 1000000],
+              "speed": ["string", "normal"],
+              "query_source": ["string", "sdk"],
+              "effort": ["string", "medium"],
+              "cache_outcome": ["string", "cold"],
+              "canonical_model": ["string", "claude-opus-5-6"]
+            }
+          },
+          {
+            "body": "claude_code.tool_decision",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "tool_decision"],
+              "event.sequence": ["int", 9],
+              "prompt.id": ["string", "<promptId>"],
+              "decision": ["string", "accept"],
+              "source": ["string", "user_permanent"],
+              "tool_name": ["string", "Bash"],
+              "tool_use_id": ["string", "toolu_mk"],
+              "tool_source": ["string", "builtin"],
+              "permission_mode": ["string", "default"],
+              "request_id": ["string", "req_mock_000001"],
+              "model": ["string", "claude-opus-5-6"],
+              "canonical_model": ["string", "claude-opus-5-6"]
+            }
+          },
+          {
+            "body": "claude_code.tool_result",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "tool_result"],
+              "event.sequence": ["int", 10],
+              "prompt.id": ["string", "<promptId>"],
+              "tool_name": ["string", "Bash"],
+              "tool_use_id": ["string", "toolu_mk"],
+              "success": ["string", "true"],
+              "duration_ms": ["string", "<ms>"],
+              "tool_input_size_bytes": ["string", "61"],
+              "tool_result_size_bytes": ["string", "0"],
+              "request_id": ["string", "req_mock_000001"]
+            }
+          },
+          {
+            "body": "claude_code.api_request",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "api_request"],
+              "event.sequence": ["int", 11],
+              "prompt.id": ["string", "<promptId>"],
+              "model": ["string", "claude-opus-5-6"],
+              "input_tokens": ["int", 12],
+              "output_tokens": ["int", 5],
+              "cache_read_tokens": ["int", 0],
+              "cache_creation_tokens": ["int", 0],
+              "cache_creation_5m_tokens": ["int", 0],
+              "cache_creation_1h_tokens": ["int", 0],
+              "cost_usd": ["double", 0.00014800000000000002],
+              "cost_usd_micros": ["int", 148],
+              "duration_ms": ["int", "<ms>"],
+              "ttft_ms": ["int", "<ms>"],
+              "request_id": ["string", "req_mock_000002"],
+              "context_window_size": ["int", 1000000],
+              "speed": ["string", "normal"],
+              "query_source": ["string", "sdk"],
+              "effort": ["string", "medium"],
+              "cache_outcome": ["string", "uncached"],
+              "canonical_model": ["string", "claude-opus-5-6"]
+            }
+          },
+          {
+            "body": "claude_code.tool_decision",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "tool_decision"],
+              "event.sequence": ["int", 12],
+              "prompt.id": ["string", "<promptId>"],
+              "decision": ["string", "accept"],
+              "source": ["string", "user_permanent"],
+              "tool_name": ["string", "Write"],
+              "tool_use_id": ["string", "toolu_wr"],
+              "tool_source": ["string", "builtin"],
+              "permission_mode": ["string", "default"],
+              "request_id": ["string", "req_mock_000002"],
+              "model": ["string", "claude-opus-5-6"],
+              "canonical_model": ["string", "claude-opus-5-6"]
+            }
+          },
+          {
+            "body": "claude_code.tool_result",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "tool_result"],
+              "event.sequence": ["int", 13],
+              "prompt.id": ["string", "<promptId>"],
+              "tool_name": ["string", "Write"],
+              "tool_use_id": ["string", "toolu_wr"],
+              "success": ["string", "true"],
+              "duration_ms": ["string", "<ms>"],
+              "tool_input_size_bytes": ["string", "<bytesWithPath>"],
+              "tool_result_size_bytes": ["string", "<bytesWithPath>"],
+              "request_id": ["string", "req_mock_000002"]
+            }
+          },
+          {
+            "body": "claude_code.api_request",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "api_request"],
+              "event.sequence": ["int", 14],
+              "prompt.id": ["string", "<promptId>"],
+              "model": ["string", "claude-opus-5-6"],
+              "input_tokens": ["int", 12],
+              "output_tokens": ["int", 5],
+              "cache_read_tokens": ["int", 0],
+              "cache_creation_tokens": ["int", 0],
+              "cache_creation_5m_tokens": ["int", 0],
+              "cache_creation_1h_tokens": ["int", 0],
+              "cost_usd": ["double", 0.00014800000000000002],
+              "cost_usd_micros": ["int", 148],
+              "duration_ms": ["int", "<ms>"],
+              "ttft_ms": ["int", "<ms>"],
+              "request_id": ["string", "req_mock_000003"],
+              "context_window_size": ["int", 1000000],
+              "speed": ["string", "normal"],
+              "query_source": ["string", "sdk"],
+              "effort": ["string", "medium"],
+              "cache_outcome": ["string", "uncached"],
+              "canonical_model": ["string", "claude-opus-5-6"]
+            }
+          },
+          {
+            "body": "claude_code.assistant_response",
+            "severityNumber": 0,
+            "inTrace": true,
+            "attributes": {
+              "event.name": ["string", "assistant_response"],
+              "event.sequence": ["int", 15],
+              "prompt.id": ["string", "<promptId>"],
+              "response_length": ["int", 20],
+              "response": ["string", "<REDACTED>"],
+              "request_id": ["string", "req_mock_000003"],
+              "message.uuid": ["string", "<messageUuid>"],
+              "model": ["string", "claude-opus-5-6"],
+              "query_source": ["string", "sdk"],
+              "canonical_model": ["string", "claude-opus-5-6"]
+            }
+          }
+        ]
+      },
+      "traces": {
+        "scope": {"name": "com.anthropic.claude_code.tracing", "version": "1.0.0"},
+        "traceIds": 1,
+        "commonAttributes": {
+          "user.id": ["string", "<userId>"],
+          "session.id": ["string", "<sessionId>"],
+          "anthropic.provider": ["string", "firstParty"],
+          "anthropic.custom_base_url": ["bool", true],
+          "terminal.type": ["string", "non-interactive"],
+          "gen_ai.provider.name": ["string", "anthropic"],
+          "gen_ai.conversation.id": ["string", "<sessionId>"]
+        },
+        "spans": [
+          {
+            "name": "claude_code.interaction",
+            "parent": null,
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "interaction"],
+              "gen_ai.operation.name": ["string", "invoke_agent"],
+              "user_prompt": ["string", "<REDACTED>"],
+              "user_prompt_length": ["int", 17],
+              "interaction.sequence": ["int", 1],
+              "parent.source": ["string", "none"],
+              "queued_sends": ["int", 0],
+              "interaction.duration_ms": ["int", "<ms>"]
+            }
+          },
+          {
+            "name": "claude_code.llm_request",
+            "parent": "claude_code.interaction",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "llm_request"],
+              "model": ["string", "claude-opus-5-6"],
+              "gen_ai.system": ["string", "anthropic"],
+              "gen_ai.request.model": ["string", "claude-opus-5-6"],
+              "gen_ai.operation.name": ["string", "chat"],
+              "llm_request.context": ["string", "interaction"],
+              "speed": ["string", "normal"],
+              "query_source_safe": ["string", "sdk"],
+              "duration_ms": ["int", "<ms>"],
+              "input_tokens": ["int", 12],
+              "output_tokens": ["int", 5],
+              "cache_read_tokens": ["int", 0],
+              "cache_creation_tokens": ["int", 0],
+              "success": ["bool", true],
+              "attempt": ["int", 1],
+              "request_id": ["string", "req_mock_000001"],
+              "gen_ai.response.id": ["string", "msg_toolu_mk"],
+              "ttft_ms": ["int", "<ms>"],
+              "first_content_ms": ["int", "<ms>"],
+              "effort": ["string", "medium"],
+              "stop_reason": ["string", "tool_use"],
+              "gen_ai.response.finish_reasons": ["array", [["string", "tool_use"]]],
+              "gen_ai.request.max_tokens": ["int", 128000],
+              "gen_ai.request.reasoning.level": ["string", "medium"],
+              "gen_ai.request.stream": ["bool", true],
+              "gen_ai.response.time_to_first_chunk": ["double", "<seconds>"],
+              "gen_ai.usage.input_tokens": ["int", 12],
+              "gen_ai.usage.output_tokens": ["int", 5],
+              "gen_ai.usage.cache_read.input_tokens": ["int", 0],
+              "gen_ai.usage.cache_write.input_tokens": ["int", 0],
+              "gen_ai.response.model": ["string", "claude-opus-5-6"],
+              "canonical_model": ["string", "claude-opus-5-6"],
+              "cache_outcome": ["string", "cold"],
+              "cost_usd": ["double", 0.00014800000000000002]
+            },
+            "events": [{"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}}]
+          },
+          {
+            "name": "claude_code.tool",
+            "parent": "claude_code.interaction",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "tool"],
+              "tool_name": ["string", "Bash"],
+              "tool_name_safe": ["string", "Bash"],
+              "gen_ai.operation.name": ["string", "execute_tool"],
+              "gen_ai.tool.name": ["string", "Bash"],
+              "bash_command_class": ["string", "fs_mutation"],
+              "bash_argv0": ["string", "mkdir"],
+              "tool_use_id": ["string", "toolu_mk"],
+              "gen_ai.tool.call.id": ["string", "toolu_mk"],
+              "duration_ms": ["int", "<ms>"],
+              "gen_ai.tool.type": ["string", "function"]
+            }
+          },
+          {
+            "name": "claude_code.tool.blocked_on_user",
+            "parent": "claude_code.tool",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "tool.blocked_on_user"],
+              "tool_name": ["string", "Bash"],
+              "tool_name_safe": ["string", "Bash"],
+              "tool_use_id": ["string", "toolu_mk"],
+              "gen_ai.tool.call.id": ["string", "toolu_mk"],
+              "duration_ms": ["int", "<ms>"],
+              "decision": ["string", "accept"],
+              "source": ["string", "user_permanent"]
+            }
+          },
+          {
+            "name": "claude_code.tool.execution",
+            "parent": "claude_code.tool",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "tool.execution"],
+              "tool_name": ["string", "Bash"],
+              "tool_name_safe": ["string", "Bash"],
+              "tool_use_id": ["string", "toolu_mk"],
+              "gen_ai.tool.call.id": ["string", "toolu_mk"],
+              "duration_ms": ["int", "<ms>"],
+              "success": ["bool", true]
+            }
+          },
+          {
+            "name": "claude_code.llm_request",
+            "parent": "claude_code.interaction",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "llm_request"],
+              "model": ["string", "claude-opus-5-6"],
+              "gen_ai.system": ["string", "anthropic"],
+              "gen_ai.request.model": ["string", "claude-opus-5-6"],
+              "gen_ai.operation.name": ["string", "chat"],
+              "llm_request.context": ["string", "interaction"],
+              "speed": ["string", "normal"],
+              "query_source_safe": ["string", "sdk"],
+              "duration_ms": ["int", "<ms>"],
+              "input_tokens": ["int", 12],
+              "output_tokens": ["int", 5],
+              "cache_read_tokens": ["int", 0],
+              "cache_creation_tokens": ["int", 0],
+              "success": ["bool", true],
+              "attempt": ["int", 1],
+              "request_id": ["string", "req_mock_000002"],
+              "gen_ai.response.id": ["string", "msg_toolu_wr"],
+              "ttft_ms": ["int", "<ms>"],
+              "first_content_ms": ["int", "<ms>"],
+              "effort": ["string", "medium"],
+              "stop_reason": ["string", "tool_use"],
+              "gen_ai.response.finish_reasons": ["array", [["string", "tool_use"]]],
+              "gen_ai.request.max_tokens": ["int", 128000],
+              "gen_ai.request.reasoning.level": ["string", "medium"],
+              "gen_ai.request.stream": ["bool", true],
+              "gen_ai.response.time_to_first_chunk": ["double", "<seconds>"],
+              "gen_ai.usage.input_tokens": ["int", 12],
+              "gen_ai.usage.output_tokens": ["int", 5],
+              "gen_ai.usage.cache_read.input_tokens": ["int", 0],
+              "gen_ai.usage.cache_write.input_tokens": ["int", 0],
+              "gen_ai.response.model": ["string", "claude-opus-5-6"],
+              "canonical_model": ["string", "claude-opus-5-6"],
+              "cache_outcome": ["string", "uncached"],
+              "cost_usd": ["double", 0.00014800000000000002]
+            },
+            "events": [{"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}}]
+          },
+          {
+            "name": "claude_code.tool.blocked_on_user",
+            "parent": "claude_code.tool",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "tool.blocked_on_user"],
+              "tool_name": ["string", "Write"],
+              "tool_name_safe": ["string", "Write"],
+              "tool_use_id": ["string", "toolu_wr"],
+              "gen_ai.tool.call.id": ["string", "toolu_wr"],
+              "duration_ms": ["int", "<ms>"],
+              "decision": ["string", "accept"],
+              "source": ["string", "user_permanent"]
+            }
+          },
+          {
+            "name": "claude_code.tool",
+            "parent": "claude_code.interaction",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "tool"],
+              "tool_name": ["string", "Write"],
+              "tool_name_safe": ["string", "Write"],
+              "gen_ai.operation.name": ["string", "execute_tool"],
+              "gen_ai.tool.name": ["string", "Write"],
+              "tool_use_id": ["string", "toolu_wr"],
+              "gen_ai.tool.call.id": ["string", "toolu_wr"],
+              "duration_ms": ["int", "<ms>"],
+              "gen_ai.tool.type": ["string", "function"]
+            }
+          },
+          {
+            "name": "claude_code.tool.execution",
+            "parent": "claude_code.tool",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "tool.execution"],
+              "tool_name": ["string", "Write"],
+              "tool_name_safe": ["string", "Write"],
+              "tool_use_id": ["string", "toolu_wr"],
+              "gen_ai.tool.call.id": ["string", "toolu_wr"],
+              "duration_ms": ["int", "<ms>"],
+              "success": ["bool", true]
+            }
+          },
+          {
+            "name": "claude_code.llm_request",
+            "parent": "claude_code.interaction",
+            "kind": 1,
+            "statusCode": 0,
+            "attributes": {
+              "span.type": ["string", "llm_request"],
+              "model": ["string", "claude-opus-5-6"],
+              "gen_ai.system": ["string", "anthropic"],
+              "gen_ai.request.model": ["string", "claude-opus-5-6"],
+              "gen_ai.operation.name": ["string", "chat"],
+              "llm_request.context": ["string", "interaction"],
+              "speed": ["string", "normal"],
+              "query_source_safe": ["string", "sdk"],
+              "duration_ms": ["int", "<ms>"],
+              "input_tokens": ["int", 12],
+              "output_tokens": ["int", 5],
+              "cache_read_tokens": ["int", 0],
+              "cache_creation_tokens": ["int", 0],
+              "success": ["bool", true],
+              "attempt": ["int", 1],
+              "request_id": ["string", "req_mock_000003"],
+              "gen_ai.response.id": ["string", "msg_done"],
+              "ttft_ms": ["int", "<ms>"],
+              "first_content_ms": ["int", "<ms>"],
+              "effort": ["string", "medium"],
+              "stop_reason": ["string", "end_turn"],
+              "gen_ai.response.finish_reasons": ["array", [["string", "end_turn"]]],
+              "gen_ai.request.max_tokens": ["int", 128000],
+              "gen_ai.request.reasoning.level": ["string", "medium"],
+              "gen_ai.request.stream": ["bool", true],
+              "gen_ai.response.time_to_first_chunk": ["double", "<seconds>"],
+              "gen_ai.usage.input_tokens": ["int", 12],
+              "gen_ai.usage.output_tokens": ["int", 5],
+              "gen_ai.usage.cache_read.input_tokens": ["int", 0],
+              "gen_ai.usage.cache_write.input_tokens": ["int", 0],
+              "gen_ai.response.model": ["string", "claude-opus-5-6"],
+              "canonical_model": ["string", "claude-opus-5-6"],
+              "cache_outcome": ["string", "uncached"],
+              "cost_usd": ["double", 0.00014800000000000002]
+            },
+            "events": [{"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "run-a-json",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json"
+      },
+      "exitCode": 0,
+      "posts": [
+        {
+          "method": "POST",
+          "path": "/v1/metrics",
+          "headers": {"content-type": "application/json", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        }
+      ],
+      "collectorConnections": 1,
+      "decodedRecordComparedWith": "run-a",
+      "differences": []
+    },
+    {
+      "name": "run-b-json",
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json"
+      },
+      "exitCode": 0,
+      "posts": [
+        {
+          "method": "POST",
+          "path": "/v1/traces",
+          "headers": {"content-type": "application/json", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        },
+        {
+          "method": "POST",
+          "path": "/v1/logs",
+          "headers": {"content-type": "application/json", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        },
+        {
+          "method": "POST",
+          "path": "/v1/metrics",
+          "headers": {"content-type": "application/json", "user-agent": "OTel-OTLP-Exporter-JavaScript/0.300.0", "connection": "keep-alive"}
+        }
+      ],
+      "collectorConnections": 1,
+      "decodedRecordComparedWith": "run-b",
+      "differences": []
+    },
+    {
+      "name": "events-tools-fail",
+      "argv": ["-p", "Do the two steps."],
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "providerRequests": 4,
+      "requestsCarryTraceparent": false,
+      "collectorConnections": 1,
+      "posts": ["POST /v1/traces", "POST /v1/logs", "POST /v1/metrics"],
+      "resource": {
+        "host.arch": ["string", "amd64"],
+        "os.type": ["string", "windows"],
+        "os.version": ["string", "<osVersion>"],
+        "service.name": ["string", "claude-code"],
+        "service.version": ["string", "2.1.358"]
+      },
+      "eventOrder": [
+        "user_prompt",
+        "tool_decision",
+        "api_request",
+        "tool_result",
+        "api_request",
+        "tool_decision",
+        "tool_decision",
+        "api_request",
+        "tool_result",
+        "api_request",
+        "assistant_response"
+      ],
+      "eventsWithOtherAttributes": [
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 8],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "config"],
+            "tool_name": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_fail"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000001"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_result",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_result"],
+            "event.sequence": ["int", 10],
+            "prompt.id": ["string", "<promptId>"],
+            "tool_name": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_fail"],
+            "success": ["string", "false"],
+            "duration_ms": ["string", "<ms>"],
+            "error_type": ["string", "ShellError"],
+            "tool_input_size_bytes": ["string", "61"],
+            "request_id": ["string", "req_mock_000001"]
+          }
+        },
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 12],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "reject"],
+            "source": ["string", "config"],
+            "tool_name": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_deny"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000002"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 13],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "config"],
+            "tool_name": ["string", "Read"],
+            "tool_use_id": ["string", "toolu_read"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000003"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_result",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_result"],
+            "event.sequence": ["int", 15],
+            "prompt.id": ["string", "<promptId>"],
+            "tool_name": ["string", "Read"],
+            "tool_use_id": ["string", "toolu_read"],
+            "success": ["string", "false"],
+            "duration_ms": ["string", "<ms>"],
+            "error_type": ["string", "TelemetrySafeError"],
+            "tool_input_size_bytes": ["string", "<bytesWithPath>"],
+            "request_id": ["string", "req_mock_000003"]
+          }
+        }
+      ],
+      "spansByNameKeysAndOutcome": [
+        {
+          "name": "claude_code.llm_request",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "llm_request"],
+            "model": ["string", "claude-opus-5-6"],
+            "gen_ai.system": ["string", "anthropic"],
+            "gen_ai.request.model": ["string", "claude-opus-5-6"],
+            "gen_ai.operation.name": ["string", "chat"],
+            "llm_request.context": ["string", "interaction"],
+            "speed": ["string", "normal"],
+            "query_source_safe": ["string", "sdk"],
+            "duration_ms": ["int", "<ms>"],
+            "input_tokens": ["int", 12],
+            "output_tokens": ["int", 5],
+            "cache_read_tokens": ["int", 0],
+            "cache_creation_tokens": ["int", 0],
+            "success": ["bool", true],
+            "attempt": ["int", 1],
+            "request_id": ["string", "req_mock_000001"],
+            "gen_ai.response.id": ["string", "msg_toolu_fail"],
+            "ttft_ms": ["int", "<ms>"],
+            "first_content_ms": ["int", "<ms>"],
+            "effort": ["string", "medium"],
+            "stop_reason": ["string", "tool_use"],
+            "gen_ai.response.finish_reasons": ["array", [["string", "tool_use"]]],
+            "gen_ai.request.max_tokens": ["int", 128000],
+            "gen_ai.request.reasoning.level": ["string", "medium"],
+            "gen_ai.request.stream": ["bool", true],
+            "gen_ai.response.time_to_first_chunk": ["double", "<seconds>"],
+            "gen_ai.usage.input_tokens": ["int", 12],
+            "gen_ai.usage.output_tokens": ["int", 5],
+            "gen_ai.usage.cache_read.input_tokens": ["int", 0],
+            "gen_ai.usage.cache_write.input_tokens": ["int", 0],
+            "gen_ai.response.model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"],
+            "cache_outcome": ["string", "cold"],
+            "cost_usd": ["double", 0.00014800000000000002]
+          },
+          "events": [{"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}}]
+        },
+        {
+          "name": "claude_code.tool.blocked_on_user",
+          "parent": "claude_code.tool",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool.blocked_on_user"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_fail"],
+            "gen_ai.tool.call.id": ["string", "toolu_fail"],
+            "duration_ms": ["int", "<ms>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "config"]
+          }
+        },
+        {
+          "name": "claude_code.tool",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "gen_ai.operation.name": ["string", "execute_tool"],
+            "gen_ai.tool.name": ["string", "Bash"],
+            "bash_command_class": ["string", "file_search"],
+            "bash_argv0": ["string", "ls"],
+            "tool_use_id": ["string", "toolu_fail"],
+            "gen_ai.tool.call.id": ["string", "toolu_fail"],
+            "duration_ms": ["int", "<ms>"],
+            "gen_ai.tool.type": ["string", "function"]
+          }
+        },
+        {
+          "name": "claude_code.tool.execution",
+          "parent": "claude_code.tool",
+          "kind": 1,
+          "statusCode": 2,
+          "attributes": {
+            "span.type": ["string", "tool.execution"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_fail"],
+            "gen_ai.tool.call.id": ["string", "toolu_fail"],
+            "duration_ms": ["int", "<ms>"],
+            "success": ["bool", false],
+            "error.type": ["string", "tool_error"],
+            "error": ["string", "ShellError"],
+            "error_class": ["string", "ShellError"]
+          },
+          "statusMessage": "ShellError"
+        },
+        {
+          "name": "claude_code.tool.blocked_on_user",
+          "parent": "claude_code.tool",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool.blocked_on_user"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_deny"],
+            "gen_ai.tool.call.id": ["string", "toolu_deny"],
+            "duration_ms": ["int", "<ms>"],
+            "decision": ["string", "reject"],
+            "source": ["string", "config"]
+          }
+        },
+        {
+          "name": "claude_code.tool",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool"],
+            "tool_name": ["string", "Read"],
+            "tool_name_safe": ["string", "Read"],
+            "gen_ai.operation.name": ["string", "execute_tool"],
+            "gen_ai.tool.name": ["string", "Read"],
+            "tool_use_id": ["string", "toolu_read"],
+            "gen_ai.tool.call.id": ["string", "toolu_read"],
+            "duration_ms": ["int", "<ms>"],
+            "gen_ai.tool.type": ["string", "function"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "events-commit-edit",
+      "argv": ["-p", "Do the two steps."],
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "providerRequests": 6,
+      "requestsCarryTraceparent": false,
+      "collectorConnections": 1,
+      "posts": ["POST /v1/logs", "POST /v1/traces", "POST /v1/traces", "POST /v1/logs", "POST /v1/metrics"],
+      "resource": {
+        "host.arch": ["string", "amd64"],
+        "os.type": ["string", "windows"],
+        "os.version": ["string", "<osVersion>"],
+        "service.name": ["string", "claude-code"],
+        "service.version": ["string", "2.1.358"]
+      },
+      "metrics": {
+        "scope": {"name": "com.anthropic.claude_code", "version": "2.1.358"},
+        "commonPointAttributes": {
+          "user.id": ["string", "<userId>"],
+          "session.id": ["string", "<sessionId>"],
+          "anthropic.provider": ["string", "firstParty"],
+          "anthropic.custom_base_url": ["bool", true],
+          "terminal.type": ["string", "non-interactive"]
+        },
+        "instruments": [
+          {
+            "name": "claude_code.lines_of_code.count",
+            "unit": "",
+            "description": "Count of lines of code modified, with the 'type' attribute indicating whether lines were added or removed and the 'model' attribute indicating which model made the change",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 4.0],
+                "attributes": {"type": ["string", "added"], "model": ["string", "claude-opus-5-6"], "canonical_model": ["string", "claude-opus-5-6"]}
+              },
+              {
+                "value": ["double", 2.0],
+                "attributes": {"type": ["string", "removed"], "model": ["string", "claude-opus-5-6"], "canonical_model": ["string", "claude-opus-5-6"]}
+              }
+            ]
+          },
+          {
+            "name": "claude_code.pull_request.count",
+            "unit": "",
+            "description": "Number of pull requests created",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [{"value": ["double", 1.0], "attributes": {}}]
+          },
+          {
+            "name": "claude_code.commit.count",
+            "unit": "",
+            "description": "Number of git commits created",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [{"value": ["double", 1.0], "attributes": {}}]
+          },
+          {
+            "name": "claude_code.code_edit_tool.decision",
+            "unit": "",
+            "description": "Count of code editing tool permission decisions (accept/reject) for Edit, Write, and NotebookEdit tools",
+            "type": "sum",
+            "temporality": 1,
+            "monotonic": true,
+            "points": [
+              {
+                "value": ["double", 1.0],
+                "attributes": {
+                  "decision": ["string", "accept"],
+                  "source": ["string", "user_permanent"],
+                  "tool_name": ["string", "Write"],
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "language": ["string", "Plain text"]
+                }
+              },
+              {
+                "value": ["double", 1.0],
+                "attributes": {
+                  "decision": ["string", "accept"],
+                  "source": ["string", "user_permanent"],
+                  "tool_name": ["string", "Edit"],
+                  "model": ["string", "claude-opus-5-6"],
+                  "canonical_model": ["string", "claude-opus-5-6"],
+                  "language": ["string", "Plain text"]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "eventOrder": [
+        "user_prompt",
+        "api_request",
+        "tool_decision",
+        "tool_result",
+        "tool_decision",
+        "api_request",
+        "tool_result",
+        "api_request",
+        "tool_decision",
+        "tool_result",
+        "tool_decision",
+        "api_request",
+        "tool_result",
+        "api_request",
+        "tool_decision",
+        "tool_result",
+        "api_request",
+        "assistant_response"
+      ],
+      "eventsWithOtherAttributes": [
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 9],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "user_permanent"],
+            "tool_name": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_git"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000001"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_result",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_result"],
+            "event.sequence": ["int", 10],
+            "prompt.id": ["string", "<promptId>"],
+            "tool_name": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_git"],
+            "success": ["string", "true"],
+            "duration_ms": ["string", "<ms>"],
+            "tool_input_size_bytes": ["string", "182"],
+            "tool_result_size_bytes": ["string", "97"],
+            "request_id": ["string", "req_mock_000001"]
+          }
+        },
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 15],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "user_permanent"],
+            "tool_name": ["string", "Write"],
+            "tool_use_id": ["string", "toolu_w"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000003"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_result",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_result"],
+            "event.sequence": ["int", 16],
+            "prompt.id": ["string", "<promptId>"],
+            "tool_name": ["string", "Write"],
+            "tool_use_id": ["string", "toolu_w"],
+            "success": ["string", "true"],
+            "duration_ms": ["string", "<ms>"],
+            "tool_input_size_bytes": ["string", "<bytesWithPath>"],
+            "tool_result_size_bytes": ["string", "<bytesWithPath>"],
+            "request_id": ["string", "req_mock_000003"]
+          }
+        },
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 17],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "user_permanent"],
+            "tool_name": ["string", "Read"],
+            "tool_use_id": ["string", "toolu_r"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000004"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_result",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_result"],
+            "event.sequence": ["int", 19],
+            "prompt.id": ["string", "<promptId>"],
+            "tool_name": ["string", "Read"],
+            "tool_use_id": ["string", "toolu_r"],
+            "success": ["string", "true"],
+            "duration_ms": ["string", "<ms>"],
+            "tool_input_size_bytes": ["string", "<bytesWithPath>"],
+            "tool_result_size_bytes": ["string", "<bytesWithPath>"],
+            "request_id": ["string", "req_mock_000004"]
+          }
+        },
+        {
+          "body": "claude_code.tool_decision",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_decision"],
+            "event.sequence": ["int", 21],
+            "prompt.id": ["string", "<promptId>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "user_permanent"],
+            "tool_name": ["string", "Edit"],
+            "tool_use_id": ["string", "toolu_e"],
+            "tool_source": ["string", "builtin"],
+            "permission_mode": ["string", "default"],
+            "request_id": ["string", "req_mock_000005"],
+            "model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.tool_result",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "tool_result"],
+            "event.sequence": ["int", 22],
+            "prompt.id": ["string", "<promptId>"],
+            "tool_name": ["string", "Edit"],
+            "tool_use_id": ["string", "toolu_e"],
+            "success": ["string", "true"],
+            "duration_ms": ["string", "<ms>"],
+            "tool_input_size_bytes": ["string", "<bytesWithPath>"],
+            "tool_result_size_bytes": ["string", "<bytesWithPath>"],
+            "request_id": ["string", "req_mock_000005"]
+          }
+        }
+      ],
+      "spansByNameKeysAndOutcome": [
+        {
+          "name": "claude_code.llm_request",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "llm_request"],
+            "model": ["string", "claude-opus-5-6"],
+            "gen_ai.system": ["string", "anthropic"],
+            "gen_ai.request.model": ["string", "claude-opus-5-6"],
+            "gen_ai.operation.name": ["string", "chat"],
+            "llm_request.context": ["string", "interaction"],
+            "speed": ["string", "normal"],
+            "query_source_safe": ["string", "sdk"],
+            "duration_ms": ["int", "<ms>"],
+            "input_tokens": ["int", 12],
+            "output_tokens": ["int", 5],
+            "cache_read_tokens": ["int", 0],
+            "cache_creation_tokens": ["int", 0],
+            "success": ["bool", true],
+            "attempt": ["int", 1],
+            "request_id": ["string", "req_mock_000001"],
+            "gen_ai.response.id": ["string", "msg_toolu_git"],
+            "ttft_ms": ["int", "<ms>"],
+            "first_content_ms": ["int", "<ms>"],
+            "effort": ["string", "medium"],
+            "stop_reason": ["string", "tool_use"],
+            "gen_ai.response.finish_reasons": ["array", [["string", "tool_use"]]],
+            "gen_ai.request.max_tokens": ["int", 128000],
+            "gen_ai.request.reasoning.level": ["string", "medium"],
+            "gen_ai.request.stream": ["bool", true],
+            "gen_ai.response.time_to_first_chunk": ["double", "<seconds>"],
+            "gen_ai.usage.input_tokens": ["int", 12],
+            "gen_ai.usage.output_tokens": ["int", 5],
+            "gen_ai.usage.cache_read.input_tokens": ["int", 0],
+            "gen_ai.usage.cache_write.input_tokens": ["int", 0],
+            "gen_ai.response.model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"],
+            "cache_outcome": ["string", "cold"],
+            "cost_usd": ["double", 0.00014800000000000002]
+          },
+          "events": [{"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}}]
+        },
+        {
+          "name": "claude_code.tool",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "gen_ai.operation.name": ["string", "execute_tool"],
+            "gen_ai.tool.name": ["string", "Bash"],
+            "bash_command_class": ["string", "vcs"],
+            "bash_argv0": ["string", "git"],
+            "tool_use_id": ["string", "toolu_git"],
+            "gen_ai.tool.call.id": ["string", "toolu_git"],
+            "duration_ms": ["int", "<ms>"],
+            "gen_ai.tool.type": ["string", "function"]
+          }
+        },
+        {
+          "name": "claude_code.tool.blocked_on_user",
+          "parent": "claude_code.tool",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool.blocked_on_user"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_git"],
+            "gen_ai.tool.call.id": ["string", "toolu_git"],
+            "duration_ms": ["int", "<ms>"],
+            "decision": ["string", "accept"],
+            "source": ["string", "user_permanent"]
+          }
+        },
+        {
+          "name": "claude_code.tool.execution",
+          "parent": "claude_code.tool",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool.execution"],
+            "tool_name": ["string", "Bash"],
+            "tool_name_safe": ["string", "Bash"],
+            "tool_use_id": ["string", "toolu_git"],
+            "gen_ai.tool.call.id": ["string", "toolu_git"],
+            "duration_ms": ["int", "<ms>"],
+            "success": ["bool", true]
+          }
+        },
+        {
+          "name": "claude_code.tool",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "tool"],
+            "tool_name": ["string", "Write"],
+            "tool_name_safe": ["string", "Write"],
+            "gen_ai.operation.name": ["string", "execute_tool"],
+            "gen_ai.tool.name": ["string", "Write"],
+            "tool_use_id": ["string", "toolu_w"],
+            "gen_ai.tool.call.id": ["string", "toolu_w"],
+            "duration_ms": ["int", "<ms>"],
+            "gen_ai.tool.type": ["string", "function"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "events-api-retries-exhausted",
+      "argv": ["-p", "Do the two steps."],
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "CLAUDE_CODE_MAX_RETRIES": "2"
+      },
+      "exitCode": 1,
+      "stdoutUtf8": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway (127.0.0.1:57597).\n",
+      "providerRequests": 3,
+      "requestsCarryTraceparent": false,
+      "collectorConnections": 1,
+      "posts": ["POST /v1/traces", "POST /v1/logs", "POST /v1/metrics"],
+      "resource": {
+        "host.arch": ["string", "amd64"],
+        "os.type": ["string", "windows"],
+        "os.version": ["string", "<osVersion>"],
+        "service.name": ["string", "claude-code"],
+        "service.version": ["string", "2.1.358"]
+      },
+      "eventOrder": ["user_prompt", "api_error", "api_retries_exhausted"],
+      "eventsWithOtherAttributes": [
+        {
+          "body": "claude_code.api_error",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "api_error"],
+            "event.sequence": ["int", 8],
+            "prompt.id": ["string", "<promptId>"],
+            "model": ["string", "claude-opus-5-6"],
+            "error": ["string", "Repeated 529 Overloaded errors"],
+            "duration_ms": ["int", "<ms>"],
+            "attempt": ["int", 3],
+            "speed": ["string", "normal"],
+            "query_source": ["string", "sdk"],
+            "effort": ["string", "medium"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        },
+        {
+          "body": "claude_code.api_retries_exhausted",
+          "severityNumber": 0,
+          "inTrace": true,
+          "attributes": {
+            "event.name": ["string", "api_retries_exhausted"],
+            "event.sequence": ["int", 9],
+            "prompt.id": ["string", "<promptId>"],
+            "model": ["string", "claude-opus-5-6"],
+            "error": ["string", "Repeated 529 Overloaded errors"],
+            "total_attempts": ["int", 3],
+            "total_retry_duration_ms": ["int", "<ms>"],
+            "speed": ["string", "normal"],
+            "query_source": ["string", "sdk"],
+            "effort": ["string", "medium"],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          }
+        }
+      ],
+      "spansByNameKeysAndOutcome": [
+        {
+          "name": "claude_code.llm_request",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 2,
+          "attributes": {
+            "span.type": ["string", "llm_request"],
+            "model": ["string", "claude-opus-5-6"],
+            "gen_ai.system": ["string", "anthropic"],
+            "gen_ai.request.model": ["string", "claude-opus-5-6"],
+            "gen_ai.operation.name": ["string", "chat"],
+            "llm_request.context": ["string", "interaction"],
+            "speed": ["string", "normal"],
+            "query_source_safe": ["string", "sdk"],
+            "duration_ms": ["int", "<ms>"],
+            "success": ["bool", false],
+            "error": ["string", "Repeated 529 Overloaded errors"],
+            "error_class": ["string", "repeated_529"],
+            "attempt": ["int", 3],
+            "effort": ["string", "medium"],
+            "gen_ai.request.max_tokens": ["int", 128000],
+            "gen_ai.request.reasoning.level": ["string", "medium"],
+            "gen_ai.request.stream": ["bool", true],
+            "canonical_model": ["string", "claude-opus-5-6"]
+          },
+          "statusMessage": "Repeated 529 Overloaded errors",
+          "events": [
+            {"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}},
+            {"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 2]}},
+            {"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 3]}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "events-api-retry",
+      "argv": ["-p", "Do the two steps."],
+      "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_METRICS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{C}",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1"
+      },
+      "exitCode": 0,
+      "providerRequests": 2,
+      "requestsCarryTraceparent": false,
+      "collectorConnections": 1,
+      "posts": ["POST /v1/traces", "POST /v1/logs", "POST /v1/metrics"],
+      "resource": {
+        "host.arch": ["string", "amd64"],
+        "os.type": ["string", "windows"],
+        "os.version": ["string", "<osVersion>"],
+        "service.name": ["string", "claude-code"],
+        "service.version": ["string", "2.1.358"]
+      },
+      "eventOrder": ["user_prompt", "api_request", "assistant_response"],
+      "eventsWithOtherAttributes": [],
+      "spansByNameKeysAndOutcome": [
+        {
+          "name": "claude_code.llm_request",
+          "parent": "claude_code.interaction",
+          "kind": 1,
+          "statusCode": 0,
+          "attributes": {
+            "span.type": ["string", "llm_request"],
+            "model": ["string", "claude-opus-5-6"],
+            "gen_ai.system": ["string", "anthropic"],
+            "gen_ai.request.model": ["string", "claude-opus-5-6"],
+            "gen_ai.operation.name": ["string", "chat"],
+            "llm_request.context": ["string", "interaction"],
+            "speed": ["string", "normal"],
+            "query_source_safe": ["string", "sdk"],
+            "duration_ms": ["int", "<ms>"],
+            "input_tokens": ["int", 12],
+            "output_tokens": ["int", 5],
+            "cache_read_tokens": ["int", 0],
+            "cache_creation_tokens": ["int", 0],
+            "success": ["bool", true],
+            "attempt": ["int", 2],
+            "request_id": ["string", "req_mock_000002"],
+            "gen_ai.response.id": ["string", "msg_done"],
+            "ttft_ms": ["int", "<ms>"],
+            "first_content_ms": ["int", "<ms>"],
+            "effort": ["string", "medium"],
+            "stop_reason": ["string", "end_turn"],
+            "gen_ai.response.finish_reasons": ["array", [["string", "end_turn"]]],
+            "gen_ai.request.max_tokens": ["int", 128000],
+            "gen_ai.request.reasoning.level": ["string", "medium"],
+            "gen_ai.request.stream": ["bool", true],
+            "gen_ai.response.time_to_first_chunk": ["double", "<seconds>"],
+            "gen_ai.usage.input_tokens": ["int", 12],
+            "gen_ai.usage.output_tokens": ["int", 5],
+            "gen_ai.usage.cache_read.input_tokens": ["int", 0],
+            "gen_ai.usage.cache_write.input_tokens": ["int", 0],
+            "gen_ai.response.model": ["string", "claude-opus-5-6"],
+            "canonical_model": ["string", "claude-opus-5-6"],
+            "cache_outcome": ["string", "cold"],
+            "cost_usd": ["double", 0.00014800000000000002]
+          },
+          "events": [
+            {"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 1]}},
+            {"name": "gen_ai.request.attempt", "attributes": {"attempt": ["int", 2]}}
+          ]
+        }
+      ]
+    }
+  ]
+}

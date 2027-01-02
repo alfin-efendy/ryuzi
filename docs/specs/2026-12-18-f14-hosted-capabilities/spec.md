@@ -4,8 +4,8 @@ spec_id: f14-hosted-capabilities
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:341ad7d699c862c3bc7250ebeea76cf95d43604a68b9bda3b2785d1c78fe542f"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:685f295212ab9b3778317be195471b554628c3b070cf6671695b1ba8c1cffd7a"
 language: id
 published: []
 tickets: ""
@@ -71,7 +71,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R29** | The SendFeedback tool drafts a feedback report into a queue, with the notice that `feedbackDrafts` sets and the variable that turns it off (product-parity/D5, ADR 0076). | chunk-w5hzhzjk.js: "feedbackDrafts:()=>B(["notify","quiet","off"]).optional().describe('Model-draft" | deferred: server and web-app phase |
 | **R30** | `allowedAdminConsoleOrgUUIDs` names the organizations whose admin console settings this computer takes at an organization sign-in, and refuses a sign-in to any other organization (product-parity/D10, product-parity/D22, ADR 0076). | chunk-w5hzhzjk.js: "allowedAdminConsoleOrgUUIDs:()=>ct([n(),P(n())]).optional().describe("@internal" | deferred: server and web-app phase |
 | **R31** | `--file` downloads files from the vendor's file storage into the working directory at start-up (product-parity/D5, ADR 0076). | chunk-ht86dyvc.js: "("--file <specs...>","Files to download at startup. Format: file_id:relative_pat" | deferred: server and web-app phase |
-| **R32** | OpenTelemetry export: when telemetry is turned on, metrics, logs and traces go to the user's own collector, with the exporters, endpoints, protocols, headers (and the headers helper), certificates, retries, intervals, limits and content switches that the `OTEL_*` variables and `otelHeadersHelper` set, and each try of a request is an event of its own. | chunk-w5hzhzjk.js: "otelHeadersHelper:()=>n().optional().describe("Path to a script that outputs Op"; changelog 2.1.349: "each try now has its own event, so add up every event" | in |
+| **R32** | OpenTelemetry export: when telemetry is turned on, metrics, logs and traces go to the user's own collector, with the exporters, endpoints, protocols, headers (and the headers helper), certificates, retries, intervals, limits and content switches that the `OTEL_*` variables and `otelHeadersHelper` set, and each try of a request is an event of its own on the span of the request. | chunk-w5hzhzjk.js: "otelHeadersHelper:()=>n().optional().describe("Path to a script that outputs Op"; changelog 2.1.349: "each try now has its own event, so add up every event" | in |
 | **R33** | `/privacy-settings` shows and updates the privacy settings of the vendor's account. | chunk-apeq4vjx.js: "type:"local-jsx",name:"privacy-settings",description:"View and update your priva" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R34** | `/passes` shares a free week of the vendor's product with friends and earns usage credits. | chunk-apeq4vjx.js: "type:"local-jsx",name:"passes",get description(){if(ean())return"Share a free we" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R35** | `/install-github-app` sets up the vendor's GitHub Actions for a repository, unless its variable turns it off, and `/install-slack-app` installs the vendor's Slack app. | chunk-apeq4vjx.js: "type:"local-jsx",name:"install-github-app",description:"Set up Claude GitHub Act" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
