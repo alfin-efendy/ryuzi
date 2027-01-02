@@ -2398,6 +2398,8 @@ fn roles(body: &Value) -> Vec<&str> {
 /// Print mode ends promptly while the server holds the GET stream open: a stuck listing or a
 /// stream that kept the process would take at least the 30 s start-up limit.
 fn launch_timed(case: &Value) -> Run {
+    // The first test that needs the peer builds it, and that time is not the launch's.
+    mcp_peer::peer();
     let started = Instant::now();
     let run = launch(case, true);
     assert!(
