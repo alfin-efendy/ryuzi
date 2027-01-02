@@ -1105,6 +1105,8 @@ struct Setup {
     scripts_for_main_model: bool,
     /// The mock streams an event only when it is ticked (`--manual-ticks`).
     manual_ticks: bool,
+    /// The file `go` appears in the workspace once a line of stdout holds this text.
+    go_at: Option<&'static str>,
     mock: Vec<&'static str>,
 }
 
@@ -1214,7 +1216,11 @@ impl ToolRun {
         for name in &setup.unset {
             command.env_remove(name);
         }
-        let (output, elapsed) = gates.run(&mut command, feed_timed);
+        let go = dirs.workspace.join("go");
+        let (output, elapsed) = gates.run(&mut command, |command| match setup.go_at {
+            Some(text) => feed_until(command, text, &go),
+            None => feed_timed(command),
+        });
         assert_eq!(dirs.ssh_log(), "", "git tried ssh");
         (
             ToolRun {
@@ -1361,6 +1367,30 @@ fn feed_timed(command: &mut Command) -> (Output, Duration) {
         .output()
         .expect("run the packaged binary");
     (output, started.elapsed())
+}
+
+/// As [`feed_timed`], and makes the file `go` once a line of stdout holds `text`.
+fn feed_until(command: &mut Command, text: &str, go: &Path) -> (Output, Duration) {
+    use std::io::{BufRead, BufReader};
+    let _turn = git_bash_turn();
+    let started = std::time::Instant::now();
+    let mut child = command
+        .stdin(common::stdin_for(b""))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the packaged binary");
+    let mut stdout = Vec::new();
+    for line in BufReader::new(child.stdout.take().unwrap()).split(b'\n') {
+        let line = line.unwrap();
+        if String::from_utf8_lossy(&line).contains(text) {
+            fs::write(go, "").unwrap();
+        }
+        stdout.extend(line);
+        stdout.push(b'\n');
+    }
+    let output = child.wait_with_output().unwrap();
+    (Output { stdout, ..output }, started.elapsed())
 }
 
 /// Where a settings source's file lies with Ryuzi's names (ADR 0004, ADR 0005).
@@ -8879,8 +8909,9 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
         "cat > /dev/null\ntouch go\n".to_owned()
     }
 
-    /// A command that waits for [`release`], then half a second, then runs `rest`. Without the
-    /// file after 30 s it exits 1, so that a hook that failed cannot hang the run.
+    /// A command that waits for the file of [`release`] or [`Setup::go_at`], then half a second,
+    /// then runs `rest`. Without the file after 30 s it exits 1, so that a hook that failed cannot
+    /// hang the run.
     fn released(rest: &str) -> String {
         format!(
             "for i in {{1..300}}; do [ -f go ] && break; sleep 0.1; done; [ -f go ] || exit 1; \
@@ -8889,11 +8920,10 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
     }
 
     /// A workspace script that waits until the mock's log, beside the workspace, holds the
-    /// record its arguments name: `request N`, the Nth request, or `status S`, a response with
-    /// status S. It exits 0 then, or 1 after 30 s, so that it cannot hang the run.
+    /// record its arguments name: `request N`, the Nth request. It exits 0 then, or 1 after 30 s,
+    /// so that it cannot hang the run.
     const AWAIT_LOG: &str = r#"case $1 in
   request) pattern="\"type\":\"request\",\"seq\":$2," ;;
-  status) pattern="\"status\":$2,\"eventsWritten\"" ;;
   *) exit 2 ;;
 esac
 for i in $(seq 300); do
@@ -9757,12 +9787,12 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         "--verbose",
     ];
 
-    /// A notification Turn whose request is answered 500 twice: first with a retry-after of 2 s,
-    /// then marked not to be retried. A second background command waits for the first 500 in
-    /// the mock's log, so that it ends during that wait, where no event takes its end up. Its
-    /// records come after the Turn's synthetic assistant record and before the error result,
-    /// once, and the result carries the origin of the task whose end started the Turn. No
-    /// recording shows a failed notification Turn; the form is Ryuzi's other results'.
+    /// A notification Turn whose request is answered 500 twice: first with a retry-after of 4 s,
+    /// then marked not to be retried. A second background command waits for the record of the first
+    /// 500, so that it ends during that wait, where no event takes its end up. Its records come
+    /// after the Turn's synthetic assistant record and before the error result, once, and the
+    /// result carries the origin of the task whose end started the Turn. No recording shows a
+    /// failed notification Turn; the form is Ryuzi's other results'.
     #[test]
     fn a_failed_notification_turn_tells_the_ends_taken_up_before_its_result() {
         let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
@@ -9771,15 +9801,16 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
             "reply",
             "reply",
             "reply",
-            "status:500;retry-after=2",
+            "status:500;retry-after=4",
             "status:500;x-should-retry=false",
         ] {
             setup.mock.extend(["--respond", plan]);
         }
+        setup.go_at = Some(r#""subtype":"api_retry""#);
         // The first command ends once the Turn's last request is out, so that its end starts a
         // notification Turn.
         let first = in_background("bash await-log.sh request 3 && echo FIRST", "FIRST");
-        let second = in_background("bash await-log.sh status 500 && echo SECOND", "SECOND");
+        let second = in_background(&released("echo SECOND"), "SECOND");
         let run = ToolRun::new(&STREAM_JSON, &setup, |_| {
             vec![
                 tool_use_script("msg_first", "toolu_first", "Bash", &first),

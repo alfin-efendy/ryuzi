@@ -140,7 +140,10 @@ fn grammar_ceilings_count_utf16_units() {
         ("plaintext", 50000),
     ] {
         let input = "a\n".repeat(limit / 2 - 1) + "😀";
-        tree(name, &input);
+        // Not in the shell's time bound: `nestedtext` takes about all of it in a debug build on a
+        // slow computer, and this compares how the text is counted.
+        let tokens = bounded(name, &input).tokens;
+        assert!(matches!(tokens, Tokens::Tree(_)), "{name}: {tokens:?}");
         assert_eq!(thrown(name, &(input + "a"), "HighlightLimitError"), 0);
     }
 }
