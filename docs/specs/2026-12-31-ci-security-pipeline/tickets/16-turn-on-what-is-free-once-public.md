@@ -34,7 +34,7 @@ Produces: nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 A ruleset on `main` requires a pull request, "CI Gate" and "Security Gate" on a branch that is up to date, and refuses a force push and the deletion of the branch. Verify: `gh api` for the ruleset, and a direct push of an empty commit that GitHub refuses.
+- [ ] AC1 A ruleset on `main` requires a pull request, "CI Gate" and "Security Gate", and refuses a force push and the deletion of the branch. It stopped requiring an up-to-date branch only after a push to `main` had run the tests. Verify: `gh api` for the ruleset, a link to a run of CI on `main` with its tests, and a direct push of an empty commit that GitHub refuses.
 - [ ] AC2 Secret scanning, push protection and private vulnerability reporting are on. Verify: `gh api` for the repository, before and after.
 - [ ] AC3 The Windows and macOS suites passed on `main` at least once, the two tests of R24 are repaired, and only then `CI_ALL_SYSTEMS` was set to `windows`. Verify: links to the green runs and to the repair, and `gh variable list`.
 - [ ] AC4 The next pull request with a code change runs the Windows suite and CodeQL, and "CI Gate" and "Security Gate" need them. Verify: a link to its runs.
