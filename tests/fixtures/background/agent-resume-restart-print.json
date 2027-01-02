@@ -1,0 +1,4118 @@
+{
+  "case": "agent-resume-restart",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "windows",
+  "host": "Windows 11",
+  "comparator": "Claude Code 2.1.358 (sha256 prefix 3aa9da6362ba934b)",
+  "recording": {
+    "caseFile": "stock/cap-s1-agents/driver/f12_102_cases.py",
+    "fixtureFile": "stock/cap-s1-agents/driver/f12_102_fixture.py",
+    "date": "2027-01-02"
+  },
+  "conditions": [
+    "Offline: a loopback mock Provider that answers by marker, a dead proxy, fresh home, profile and folders per run; PATH holds Windows system folders only (the Bash tool found Git Bash by itself). NO_COLOR is set; prompt suggestions are off. Nothing but 127.0.0.1 was contacted. /fork started the background service; its processes were ended by PID after the run.",
+    "Model claude-opus-5-5 given by --model. note.txt holds NOTE_CONTENT_102. Local settings allow Read and Bash(sleep:*).",
+    "The mock's replies are in the case file. The sub-agent: general-purpose, name alpha, run_in_background true. Where it ends it reads note.txt and reports ALPHA_REPORT_1. Where it is stopped, its Bash call `sleep 45` runs at the stop.",
+    "The send prompt P_SEND makes the Model load SendMessage by ToolSearch, send to `alpha` (toolu_sm_p_send) and then to the agent ID (toolu_sm2_p_send).",
+    "-p with --output-format stream-json --verbose. One run of each case; p-type-gone and p-fork-resume were run again and gave the same answers. Where both messages resume the sub-agent one after the other, the notification of its second run came before SENT_DONE in one run and after it in another."
+  ],
+  "summary": "`-p --resume` resumes an ended or TaskStop-stopped sub-agent by name or agent ID with its history, its Model, its tools and the message, and judges its calls by the new run's permissions. --fork-session, another Session, a missing, empty or unreadable transcript and an unknown ID all answer `No transcript found for agent ID` and send no request for the sub-agent. A torn or bad line is skipped. Without its meta file the sub-agent is still resumed. With its type file gone it is still resumed, with the recorded type's prompt and tools, at the Session's effort; its meta then says general-purpose. A fork's transcript starts with a fork-context-ref record and its meta has isFork.",
+  "coverage": {
+    "recorded": [
+      "TaskStop during a call; `-p --resume --fork-session`; messages",
+      "TaskStop during a call; `-p --resume`; messages",
+      "TaskStop during a call; a message in the same run",
+      "a line that is no JSON is inserted after the first record",
+      "a message to an agent ID that never existed",
+      "a new Session (no --resume) sends to the first Session's agent ID",
+      "a partial record without a line end is appended to the .jsonl",
+      "a sub-agent ended; `-p --resume --fork-session`; messages",
+      "a sub-agent ended; `-p --resume`; a message by name, then one by agent ID",
+      "a sub-agent ended; `-p --resume`; one message by agent ID",
+      "a sub-agent ended; a message in the same run",
+      "a sub-agent of a custom type (.claude/agents/worker.md: tools Read, Bash; model sonnet; effort low); `--resume`",
+      "a sub-agent of type fork; `-p --resume`; messages",
+      "a sub-agent of type fork; a message in the same run",
+      "run 1 has --allowedTools Bash(mkdir:*), run 2 has not; the resumed sub-agent calls mkdir again",
+      "the .jsonl is emptied",
+      "the .jsonl is replaced by three lines that are no JSON",
+      "the .meta.json is deleted between the runs",
+      "the last 200 bytes of the .jsonl are cut off, which tears its last record (the report)",
+      "the same, and the type's file is deleted between the runs",
+      "the sub-agent's .jsonl is deleted between the runs; a message by agent ID",
+      "two SendMessage calls in one reply for an ended sub-agent, after `--resume`"
+    ],
+    "notRecorded": [
+      "Another Provider than the one in use: the reference has one Provider (ADR 0100 is Ryuzi's).",
+      "A resume after the plan's usage limit: it needs a claude.ai subscription.",
+      "A sub-agent in a worktree and a one-shot type."
+    ]
+  },
+  "normalizations": [
+    "<run> is the run's folder.",
+    "<agentId>, <agentId2> are agent IDs and <agentId:7> the first seven characters of one.",
+    "<session> is the fixed Session ID of the first launch; other UUIDs are <uuid>, <uuid2>.",
+    "<ref> is SendMessage's pin ref, <clock> a time of day, <ms> a duration.",
+    "A text over 600 characters is given as its length, SHA-256 and first words.",
+    "System messages of a request and the transcript records of the kinds api-request* and attachment are left out.",
+    "Of a meta file only agentType, model, stoppedByUser, sweptByStop, finished and isFork are kept.",
+    "A screen is its last 14 rows that are not blank or a ruler."
+  ],
+  "cases": [
+    {
+      "name": "p-ended-same",
+      "about": "a sub-agent ended; a message in the same run",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_launch"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_launch",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_sm_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsAtTheEnd": "user(text), assistant, user(tool_result), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-ended-resume",
+      "about": "a sub-agent ended; `-p --resume`; a message by name, then one by agent ID",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_3",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-ended-resume-id",
+      "about": "a sub-agent ended; `-p --resume`; one message by agent ID",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent ac78ab3",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-ended-fork-session",
+      "about": "a sub-agent ended; `-p --resume --fork-session`; messages",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--fork-session",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-taskstop-same",
+      "about": "TaskStop during a call; a message in the same run",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "stopped",
+              "summary": "Worker Alpha",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_launch"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_stop_p_launch",
+          "result": {
+            "message": "Successfully stopped task: <agentId> (Worker Alpha)",
+            "task_id": "<agentId>",
+            "task_type": "local_agent",
+            "command": "Worker Alpha"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm_p_launch",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "[Tool call not completed: your task was stopped. The call may have run in part or in full. Run it again only if a later message tells you to continue.]",
+                  "isError": true
+                },
+                {
+                  "text": "[This turn ended before it finished.]\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_sm_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsAtTheEnd": "user(text), assistant, user(tool_result), user(text), user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-taskstop-resume",
+      "about": "TaskStop during a call; `-p --resume`; messages",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "stopped",
+              "summary": "Worker Alpha",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "STOPPED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_3",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_stop_p_launch",
+          "result": {
+            "message": "Successfully stopped task: <agentId> (Worker Alpha)",
+            "task_id": "<agentId>",
+            "task_type": "local_agent",
+            "command": "Worker Alpha"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "sleep 45",
+                    "description": "Wait"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "[Tool call not completed: your task was stopped. The call may have run in part or in full. Run it again only if a later message tells you to continue.]",
+                  "isError": true
+                },
+                {
+                  "text": "[This turn ended before it finished.]\n"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-taskstop-fork-session",
+      "about": "TaskStop during a call; `-p --resume --fork-session`; messages",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "stopped",
+              "summary": "Worker Alpha",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "STOPPED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--fork-session",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_stop_p_launch",
+          "result": {
+            "message": "Successfully stopped task: <agentId> (Worker Alpha)",
+            "task_id": "<agentId>",
+            "task_type": "local_agent",
+            "command": "Worker Alpha"
+          }
+        },
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "No agent named 'alpha' is reachable.\nUse ListAgents to see everyone you can message."
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), user(text)",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-missing-transcript",
+      "about": "the sub-agent's .jsonl is deleted between the runs; a message by agent ID",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "allKeys": [
+            "agentType",
+            "isBuiltIn",
+            "launchedWithDefaults",
+            "description",
+            "name",
+            "toolUseId",
+            "spawnDepth",
+            "requestShape",
+            "requestNonInteractive",
+            "model",
+            "modelNotNamed",
+            "pickedEffortModel",
+            "finished"
+          ],
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-missing-meta",
+      "about": "the .meta.json is deleted between the runs",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent af1a1a0",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"(resumed)\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-garbage",
+      "about": "the .jsonl is replaced by three lines that are no JSON",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "<unreadable line>, <unreadable line>, <unreadable line>",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-empty",
+      "about": "the .jsonl is emptied",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": [],
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-torn-tail",
+      "about": "a partial record without a line end is appended to the .jsonl",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent a9d9ce6",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant, <unreadable line>",
+          "appended": "assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-torn-report",
+      "about": "the last 200 bytes of the .jsonl are cut off, which tears its last record (the report)",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent a05b23f",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 2,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                },
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), <unreadable line>",
+          "appended": "assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-bad-middle",
+      "about": "a line that is no JSON is inserted after the first record",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent ae95bd1",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), <unreadable line>, assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-unknown-id",
+      "about": "a message to an agent ID that never existed",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-other-session",
+      "about": "a new Session (no --resume) sends to the first Session's agent ID",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "result": "SENT_DONE"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": false,
+            "message": "Agent \"<agentId>\" could not be resumed: No transcript found for agent ID: <agentId>. If you read this id in a message from another Claude Code process (e.g. the lead's subagent, seen from a teammate pane), it never ran in this session — reply through \"team-lead\" or the session that sent it instead of the raw id."
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "atTheEnd": "byte for byte the same"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-two-messages",
+      "about": "two SendMessage calls in one reply for an ended sub-agent, after `--resume`",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_3",
+              "toolUseId": "toolu_sm"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to alpha at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-type-kept",
+      "about": "a sub-agent of a custom type (.claude/agents/worker.md: tools Read, Bash; model sonnet; effort low); `--resume`",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_3",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-sonnet-5-6",
+          "effort": "low",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-sonnet-5-6",
+          "effort": "low",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-sonnet-5-6",
+          "effort": "low",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-sonnet-5-6",
+          "effort": "low",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "worker",
+            "model": "claude-sonnet-5-6",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "worker",
+            "model": "claude-sonnet-5-6",
+            "finished": true
+          }
+        }
+      ],
+      "systemParameterHoldsTheTypesPrompt": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "p-type-gone",
+      "about": "the same, and the type's file is deleted between the runs",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_3",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-sonnet-5-6",
+          "effort": "low",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-sonnet-5-6",
+          "effort": "low",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-sonnet-5-6",
+          "effort": "medium",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-sonnet-5-6",
+          "effort": "medium",
+          "tools": "Read Bash",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "worker",
+            "model": "claude-sonnet-5-6",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-sonnet-5-6",
+            "finished": true
+          }
+        }
+      ],
+      "systemParameterHoldsTheTypesPrompt": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "p-permission",
+      "about": "run 1 has --allowedTools Bash(mkdir:*), run 2 has not; the resumed sub-agent calls mkdir again",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--allowedTools",
+            "Bash(mkdir:*)",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "CHILD_ALPHA: do the work, then report."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 1,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "mkdir made_one",
+                    "description": "Make one"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "(Bash completed with no output)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 3,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep Read Skill ToolSearch DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Bash",
+                  "input": {
+                    "command": "mkdir made_two",
+                    "description": "Make two"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": {
+                    "length": 678,
+                    "sha256": "01a1fc5730368b6a59aee411101b9499c16c350c706d25b79e35e21c8a60800a",
+                    "startsWith": "Permission to use Bash has been denied. IMPORTANT: You *may* attempt to"
+                  },
+                  "isError": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "user(text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(tool_result), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "general-purpose",
+            "model": "claude-opus-5-5",
+            "finished": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "p-fork-same",
+      "about": "a sub-agent of type fork; a message in the same run",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_launch"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_launch",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "P_LAUNCH go."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage,TaskStop"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "<tool_reference SendMessage>\n<tool_reference TaskStop>"
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do the work, then report.",
+                    "subagent_type": "fork",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "Fork started — that fork is you."
+                },
+                {
+                  "text": {
+                    "length": 1003,
+                    "sha256": "37356631e180c3b43d4b6584ee321c47a3db7f32cd6cfcd5cab19ad8201d064c",
+                    "startsWith": "<fork-boilerplate> You are a worker fork. The transcript above is the parent's"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 7,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_sm_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsAtTheEnd": "fork-context-ref, assistant, user(tool_result+text), assistant, user(tool_result), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "atTheEnd": {
+            "agentType": "fork",
+            "isFork": true,
+            "model": "inherit",
+            "finished": true
+          }
+        }
+      ],
+      "forkFiles": {
+        "firstRecord": {
+          "type": "fork-context-ref",
+          "agentId": "<agentId>",
+          "parentSessionId": "<uuid>",
+          "parentLastUuid": "<uuid2>",
+          "contextLength": 13
+        },
+        "parentLastUuidNamesTheMainRecord": "user(tool_result)",
+        "meta": {
+          "agentType": "fork",
+          "isFork": true,
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Worker Alpha",
+          "name": "alpha",
+          "toolUseId": "toolu_ag_p_launch",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "inherit",
+          "finished": true
+        },
+        "firstRecords": [
+          "fork-context-ref",
+          "assistant",
+          "user(tool_result+text)",
+          "attachment:deferred_tools_record",
+          "assistant",
+          "user(tool_result)"
+        ]
+      }
+    },
+    {
+      "name": "p-fork-resume",
+      "about": "a sub-agent of type fork; `-p --resume`; messages",
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "P_LAUNCH go.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_1",
+              "toolUseId": "toolu_ag_p_launch"
+            },
+            {
+              "result": "LAUNCHED_DONE"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        },
+        {
+          "argv": [
+            "-p",
+            "P_SEND go on.",
+            "--resume",
+            "<uuid>",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            "claude-opus-5-5"
+          ],
+          "exitCode": 0,
+          "stdout": [
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_2",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "SENT_DONE"
+            },
+            {
+              "result": "NOTED"
+            },
+            {
+              "taskNotification": "completed",
+              "summary": "ALPHA_REPORT_3",
+              "toolUseId": "toolu_sm_p_send"
+            },
+            {
+              "result": "NOTED"
+            }
+          ]
+        }
+      ],
+      "toolResults": [
+        {
+          "toolUseId": "toolu_sm_p_send",
+          "result": {
+            "success": true,
+            "message": "Resuming agent alpha",
+            "resumedAgentId": "<agentId>",
+            "pin": {
+              "id": "<agentId>",
+              "name": "alpha",
+              "ref": "<ref>"
+            }
+          }
+        },
+        {
+          "toolUseId": "toolu_sm2_p_send",
+          "result": {
+            "success": true,
+            "message": "Message queued for delivery to <agentId> at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "pin": {
+              "id": "<agentId>",
+              "name": "<agentId>",
+              "ref": "<ref>"
+            }
+          }
+        }
+      ],
+      "subAgentRequests": [
+        {
+          "n": 1,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 0,
+          "thenMessages": [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "<attribution reminder>"
+                },
+                {
+                  "text": "P_LAUNCH go."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage,TaskStop"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "<tool_reference SendMessage>\n<tool_reference TaskStop>"
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do the work, then report.",
+                    "subagent_type": "fork",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "Fork started — that fork is you."
+                },
+                {
+                  "text": {
+                    "length": 1003,
+                    "sha256": "37356631e180c3b43d4b6584ee321c47a3db7f32cd6cfcd5cab19ad8201d064c",
+                    "startsWith": "<fork-boilerplate> You are a worker fork. The transcript above is the parent's"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 5,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "1\tNOTE_CONTENT_102\n2\t"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 3,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 7,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "n": 4,
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "tools": "Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup SendMessage Skill TaskStop ToolSearch Workflow DeferredToolPlaceholder Write",
+          "sameFirstMessagesAsTheRequestBefore": 9,
+          "thenMessages": [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_102 second.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "mainNotifications": [
+        {
+          "tool-use-id": "toolu_ag_p_launch",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "tool-use-id": "toolu_sm_p_send",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished"
+        }
+      ],
+      "transcripts": [
+        {
+          "file": "<session>/subagents/agent-<agentId>.jsonl",
+          "recordsWhenTheSendPromptArrived": "fork-context-ref, assistant, user(tool_result+text), assistant, user(tool_result), assistant",
+          "appended": "user(text,isMeta,origin=coordinator), assistant, user(text,isMeta,origin=coordinator), assistant"
+        },
+        {
+          "file": "<session>/subagents/agent-<agentId>.meta.json",
+          "whenTheSendPromptArrived": {
+            "agentType": "fork",
+            "isFork": true,
+            "model": "inherit",
+            "finished": true
+          },
+          "atTheEnd": {
+            "agentType": "fork",
+            "isFork": true,
+            "model": "inherit",
+            "finished": true
+          }
+        }
+      ],
+      "forkFiles": {
+        "firstRecord": {
+          "type": "fork-context-ref",
+          "agentId": "<agentId>",
+          "parentSessionId": "<uuid>",
+          "parentLastUuid": "<uuid2>",
+          "contextLength": 13
+        },
+        "parentLastUuidNamesTheMainRecord": "user(tool_result)",
+        "meta": {
+          "agentType": "fork",
+          "isFork": true,
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Worker Alpha",
+          "name": "alpha",
+          "toolUseId": "toolu_ag_p_launch",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "inherit",
+          "finished": true
+        },
+        "firstRecords": [
+          "fork-context-ref",
+          "assistant",
+          "user(tool_result+text)",
+          "attachment:deferred_tools_record",
+          "assistant",
+          "user(tool_result)"
+        ]
+      }
+    }
+  ]
+}

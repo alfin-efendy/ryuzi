@@ -3,10 +3,10 @@ id: f12-background-and-delegated-work/00
 type: epic
 title: "F12 background and delegated work"
 status: in-progress
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:a852433b2b5e37e750aa1b86c0f0a470b6de6f979dca7611907354928ac8f4b7"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:56172021c70901396f1abbc3c8f1d4f9180774f3b58722b743b5c88870b1e099"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
-spec_digest: "sha256:5f81e5e487b1fe3ae65f2b2dac80497d791a8398b58b589d8c3fd23e5ff2ad2c"
+spec_digest: "sha256:24d6b482de22764828767afa3604448ae26975092868e37caf1f6d27ec822e66"
 method: flow
 tracker: local
 tracker_container: ""
@@ -223,7 +223,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R31 | 36, 103 |
 | R32 | 11 |
 | R33 | 13, 107 |
-| R34 | 13, 79, 108, 109, 110 |
+| R34 | 13, 79, 108, 109, 110, 117 |
 | R35 | 14, 37 |
 | R36 | 15, 60, 61, 62, 82, 86, 103, 108, 134 |
 | R37 | 36, 105 |
@@ -261,7 +261,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R70 | 31, 130 |
 | R71 | 32, 88, 89, 128, 134 |
 | R72 | 37 |
-| R73 | 33, 84, 86, 117, 118, 131 |
+| R73 | 33, 84, 86, 118, 131 |
 | R74 | 34, 85, 103, 131 |
 | R75 | 35, 139 |
 | R78 | 26, 83, 134 |
