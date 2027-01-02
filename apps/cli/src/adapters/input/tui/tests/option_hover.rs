@@ -726,8 +726,6 @@ fn the_classic_renderer_marks_no_option() {
 fn motion_over_an_option_reuses_the_drawn_transcript() {
     let mut boot = Boot::default();
     let mut shell = coloured(prompts::asked(&mut boot, false).0, true);
-    // The mark of the asking call would blink, which lays the rows out again every 500 ms.
-    shell.conversation = shell.conversation.with_reduced_motion(true);
     let lines: Vec<_> = (0..320).map(|n| format!("Line{n:03} word")).collect();
     shell.transcript.push(Entry::reply(lines.join("\n")));
     let yes = row_of(&shell, "1. Yes");

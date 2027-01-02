@@ -70,19 +70,22 @@ impl Conversation {
     /// (shell-turn-footer-120x40.json, turn-running), and each task that ends or is stopped
     /// changes it (mcp-move-servers-120x40.json, stdio-stop-one). It counts all that runs, not
     /// only what the row's own Turn started (exit-dialog-kinds-120x40.json, busy-slash-stay).
-    pub(in super::super) fn count_running(&self, transcript: &mut [Entry]) {
+    pub(in super::super) fn count_running(&self, transcript: &mut Entries) {
         let counted = (!self.turn_running())
             .then(|| self.counting_row(transcript))
             .flatten()
             .zip(self.footer_counts().said());
-        for (at, entry) in transcript.iter_mut().enumerate() {
-            let Some(row) = completion_row(entry) else {
-                continue;
-            };
-            row.truncate(uncounted(row).len());
-            if let Some((_, what)) = counted.as_ref().filter(|(last, _)| *last == at) {
-                row.push_str(&format!(" · {what}{STILL_RUNNING}"));
-            }
+        let changed = |(at, entry): (usize, &Entry)| {
+            let row = completion_row(entry)?;
+            let (own, count) = row.split_at(uncounted(row).len());
+            let what = counted.as_ref().filter(|(last, _)| *last == at);
+            let now = what.map(|(_, what)| format!(" · {what}{STILL_RUNNING}"));
+            let now = now.unwrap_or_default();
+            (now != count).then(|| (at, format!("{own}{now}")))
+        };
+        let changed: Vec<_> = transcript.iter().enumerate().filter_map(changed).collect();
+        for (at, row) in changed {
+            transcript[at] = Entry::Row(row);
         }
     }
 
@@ -555,7 +558,7 @@ pub(super) fn stopped(
 const STILL_RUNNING: &str = " still running";
 
 /// The text of a Turn's completion row.
-fn completion_row(entry: &mut Entry) -> Option<&mut String> {
+fn completion_row(entry: &Entry) -> Option<&str> {
     match entry {
         Entry::Row(row) if row.starts_with(WORKED) => Some(row),
         _ => None,

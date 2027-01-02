@@ -346,7 +346,7 @@ impl Workflows {
 
     /// Brings `transcript` up to the runs: a call's rows follow its run while it is listed, and
     /// a run leaves the list [`KEPT`] after its end. Whether anything shown changed.
-    pub(super) fn refresh(&mut self, now: Instant, transcript: &mut [Entry]) -> bool {
+    pub(super) fn refresh(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         self.take_up();
         if self.runs.is_empty() && self.drawn.is_empty() {
             return false;
@@ -355,15 +355,14 @@ impl Workflows {
         self.runs
             .retain(|run| !run.watch.exited() || run.leaves().is_none_or(|leaves| now < leaves));
         self.keep_selected(at);
-        let mut changed = false;
-        for entry in transcript {
+        let changed = |(at, entry): (usize, &Entry)| {
             let Entry::Workflow {
                 task: Some(task),
                 result,
                 ..
             } = entry
             else {
-                continue;
+                return None;
             };
             // A paused run's call says what it said while it ran, until the run is resumed.
             let shown = |run: &&Shown| !run.cleared && run.watch.task == *task;
@@ -372,9 +371,13 @@ impl Workflows {
                 || VIEW_RUNS.to_owned(),
                 |run| status(&run.watch, self.switches.size.is_none()),
             );
-            if result.first() != Some(&row) {
+            (result.first() != Some(&row)).then_some((at, row))
+        };
+        let called: Vec<_> = transcript.iter().enumerate().filter_map(changed).collect();
+        let mut changed = !called.is_empty();
+        for (at, row) in called {
+            if let Entry::Workflow { result, .. } = &mut transcript[at] {
                 *result = vec![row];
-                changed = true;
             }
         }
         let rows = self.rows(usize::MAX, "");
