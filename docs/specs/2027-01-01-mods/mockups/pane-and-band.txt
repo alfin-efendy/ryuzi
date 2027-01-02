@@ -1,0 +1,141 @@
+## 1 dock, one pane (widest 98)
+ ❯ /claude-security:scan src                      │                                             ✕
+                                                  │ ✻ Claude Security plugin      Scanning   4:12
+ ● Scan started. 14 components are read by        │ ryuzi-shop · full · main 3f2c9ab
+   6 agents; the map shows where they are.        │
+                                                  │ ✓ Inventory ─ ● Research ─ ○ Panel ─ ○ Report
+ ● Agent(Injection in billing)                    │
+   ⎿  Running… 23 tool uses                       │ ▓▓▓▓▓▓▓▓▓░░░░░░░░▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░
+ ● Agent(Access control in orders)                │ ▓ orders  ░ invoice ▒ billing ░ shipping  ░
+   ⎿  Running… 17 tool uses                       │ ▓▓▓▓▓▓▓▓▓░░░░░░░░▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░
+                                                  │ ░░░░░░░░░░░░░▓▓▓▓▓▓▓▓░░░░░░░▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+ ✻ Scanning… (4m 12s · esc to interrupt)          │ ░ ledger     ▓ auth  ░ mail ▒ webhooks    ▒
+                                                  │ ░░░░░░░░░░░░░▓▓▓▓▓▓▓▓░░░░░░░▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+                                                  │
+                                                  │ 212 files   41k lines   9 leads   3 confirmed
+                                                  │
+                                                  │ Agents  2 at work · 4 done ──────────────────
+                                                  │ ✻ Injection · billing    src/billing/refund.ts
+                                                  │ ✻ Access · orders        src/orders/list.ts
+                                                  │
+                                                  │ [ ctrl+x x Close ]
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 2 dock, pane and diff as tabs (widest 98)
+ ❯ /claude-security:scan src                      │ ▌Security scan▐  Diff                       ✕
+                                                  │ ✻ Claude Security plugin      Scanning   4:12
+ ● Scan started. 14 components are read by        │ ryuzi-shop · full · main 3f2c9ab
+   6 agents; the map shows where they are.        │
+                                                  │ ✓ Inventory ─ ● Research ─ ○ Panel ─ ○ Report
+ ● Agent(Injection in billing)                    │
+   ⎿  Running… 23 tool uses                       │ ▓▓▓▓▓▓▓▓▓░░░░░░░░▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░
+ ● Agent(Access control in orders)                │ ▓ orders  ░ invoice ▒ billing ░ shipping  ░
+   ⎿  Running… 17 tool uses                       │ ▓▓▓▓▓▓▓▓▓░░░░░░░░▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░
+                                                  │ ░░░░░░░░░░░░░▓▓▓▓▓▓▓▓░░░░░░░▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+ ✻ Scanning… (4m 12s · esc to interrupt)          │ ░ ledger     ▓ auth  ░ mail ▒ webhooks    ▒
+                                                  │ ░░░░░░░░░░░░░▓▓▓▓▓▓▓▓░░░░░░░▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+                                                  │
+                                                  │ 212 files   41k lines   9 leads   3 confirmed
+                                                  │
+                                                  │ Agents  2 at work · 4 done ──────────────────
+                                                  │ ✻ Injection · billing    src/billing/refund.ts
+                                                  │ ✻ Access · orders        src/orders/list.ts
+                                                  │
+                                                  │ [ ctrl+x x Close ]
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 3 inline (under 110 columns, or classic) (widest 98)
+● Agent(Injection in billing)
+  ⎿  Running… 23 tool uses
+
+╭─────────────────────────────────────────────────────────────────────────────────────────── ✕ ╮
+│ ✻ Claude Security plugin · Scanning · 4:12                                                   │
+│ ✓ Inventory   ● Research   ○ Panel   ○ Report                                                │
+│ 212 files · 41k lines · 9 leads · 3 confirmed                                                │
+│ ✻ Injection · billing     src/billing/refund.ts                                              │
+│ [ ctrl+x x Close ]                                                                           │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 4 band above the prompt (widest 98)
+● Agent(Injection in billing)
+  ⎿  Running… 23 tool uses
+
+✻ Research · 9 leads · 212 files · 4:12                   [ ctrl+x ↑ Map ]  [ ctrl+x x Hide ] [-]
+ryuzi-shop → Java 21 · 38% done · next: verify billing                       [ m: show pane ]
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 5 band collapsed (widest 98)
+▸ plugin panel hidden · ctrl+x ctrl+a or click to show
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 6 above the prompt, more tabs than the room holds (widest 98)
+● Agent(Injection in billing)
+  ⎿  Running… 23 tool uses
+
+╭───────────────────────────────────────────────────────────────────────────────────────────── ✕ ╮
+│ ▌Security scan▐  Modernization  Test coverage  Notes of release 4.2  Open reviews  2 more      │
+│ ✻ Claude Security plugin · Scanning · 4:12                                                     │
+│ ✓ Inventory   ● Research   ○ Panel   ○ Report                                                  │
+│ 212 files · 41k lines · 9 leads · 3 confirmed                                                  │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 7 above the prompt: nothing drawn yet (widest 98)
+● Agent(Injection in billing)
+  ⎿  Running… 23 tool uses
+
+╭───────────────────────────────────────────────────────────────────────────────────────────── ✕ ╮
+│                                                                                                │
+│                                                                                                │
+│                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 8 band with more rows than it may take, the button with the focus between ▌ and ▐ (widest 98)
+● Agent(Injection in billing)
+  ⎿  Running… 23 tool uses
+
+✻ Research · 9 leads · 212 files · 4:12                         ▌[ Map ]▐  [ Hide ]           [-]
+ryuzi-shop → Java 21 · 38% done · next: verify billing          [ m: show pane ]
+3 more
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
+
+## 9 the lines that a mod writes: toast, log, switched off, status, hint line with a tail (widest 98)
+● Agent(Injection in billing)                       ╭────────────────────────────────────────────╮
+  ⎿  Running… 23 tool uses                          │ code-modernization  Next: verify billing   │
+                                                    ╰────────────────────────────────────────────╯
+  Fleet: billing verified
+
+  The mod of claude-security ran for 5 seconds without a pause, so Ryuzi switched it off for this
+  session. /reload-plugins starts it again.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────
+  ryuzi-shop · 38% verified · 2 of 6 systems
+  ⏸ manual mode on · ? for shortcuts · next: verify billing
