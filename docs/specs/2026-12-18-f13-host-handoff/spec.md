@@ -4,8 +4,8 @@ spec_id: f13-host-handoff
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2027-01-01 by alfin-efendy"
-approved_digest: "sha256:d0bf03ca793e43aa668e08de964fbebf05a1f566ae791a2f2f9b9f68bdf50976"
+approved: "2027-01-02 by alfin-efendy"
+approved_digest: "sha256:c7882bc075a7a6bef3067f34b8012422b72e71f1d0e47e4c91b9049b2a074906"
 language: id
 published: []
 tickets: ""
@@ -42,7 +42,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 |---|---|---|---|
 | **R1** | `/copy` copies the latest assistant reply to the clipboard, and `/copy N` the Nth latest; with no reply, an N that is not a positive integer, or an N past the last reply, it shows the recorded message and copies nothing. | chunk-apeq4vjx.js: "name:"copy",description:"Copy the last response to clipboard (/copy 2 for the one before)""; chunk-sh96k28f.js: "return o("No assistant message to copy"),null" | in |
 | **R2** | When the reply holds code blocks or quotes, `/copy` opens a picker of the full response and each block, where `w` writes the chosen part to a file, with an "Always copy full response" choice that sets `copyFullResponse`; with `copyFullResponse` on, it copies the full response without the picker. | chunk-sh96k28f.js: "if(he==="always"){if(!_e().copyFullResponse)await Ye(ot,u)"; chunk-sh96k28f.js: "label:"Always copy full response"" | in |
-| **R3** | A copy writes the text to the native clipboard, loads it into the tmux buffer inside tmux and writes an OSC 52 sequence to the terminal (wrapped for tmux or screen) as the reference does, writes it to a temporary `response.md` or `copy.md` as well, and its notice names the path the reference reports for the platform (native clipboard, tmux buffer, OSC 52 or none) and that file. | chunk-fkfff33e.js: "osc52:"sent to your terminal's clipboard",none:"not copied to clipboard"}"; chunk-sh96k28f.js: "var J="response.md",te="copy.md"" | in |
+| **R3** | A copy writes the text to the native clipboard, loads it into the tmux buffer inside tmux and writes an OSC 52 sequence to the terminal (wrapped for tmux or screen) as the reference does, and its notice names the path the reference reports for the platform (native clipboard, tmux buffer, OSC 52 or none). `/copy` also writes a temporary `response.md` or `copy.md` and names it; the export dialog writes no file. | chunk-fkfff33e.js: "osc52:"sent to your terminal's clipboard",none:"not copied to clipboard"}"; chunk-sh96k28f.js: "var J="response.md",te="copy.md"" | in |
 | **R4** | On Linux the native clipboard tool is chosen from `WAYLAND_DISPLAY` and `DISPLAY` (wl-copy, then xclip or xsel); it waits for the Linux certification (product-parity/D16). | chunk-g2fmx5fx.js: "let{display:e,waylandDisplay:n}=U();if(n&&await op("wl-copy"))" | deferred: further platforms phase |
 | **R5** | At the start of an interactive Session the reference registers its deep link protocol handler with the operating system unless it is already registered; after a registration that failed for lack of permission or space it writes a marker file and retries only after a wait; it registers nothing when `disableDeepLinkRegistration` is `disable`. | chunk-e0vrc82c.js: "Auto-registered claude-cli:// deep link protocol handler"; chunk-w5hzhzjk.js: "describe("Prevent claude-cli:// protocol handler registration with the OS")" | in |
 | **R6** | `--handle-uri <uri>` parses a deep link and opens a terminal program in the link's folder (on Windows: Windows Terminal, else PowerShell 7, else Windows PowerShell, else the Command Prompt) running a Session with the link's prompt filled in but not sent; a link it cannot parse, a link that puts a git address into `/plugin install`, or a terminal program that fails to start gives the recorded error on stderr and status 1. | chunk-sk23fbq3.js: "let v=B_e((b)=>b==="--handle-uri")"; chunk-x2q84p4s.js: "Couldn't open a terminal. Make sure a supported terminal app is installed." | in |
