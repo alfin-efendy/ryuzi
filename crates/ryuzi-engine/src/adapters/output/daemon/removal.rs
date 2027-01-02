@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::{kill, Profile};
-use crate::adapters::output::git::worktree::removal::Recorded;
+use crate::adapters::output::git::worktree::{owner_ended, removal::Recorded};
 use crate::adapters::output::process;
 use crate::adapters::output::tools::canonical_path;
 use crate::domain::background;
@@ -157,7 +157,8 @@ fn worktree_of(
     };
     if let Some(reason) = recorded.lock() {
         let owner = removal::lock_pid(reason);
-        if !owner.is_some_and(|pid| sessions.contains(&pid) || process::gone(pid)) {
+        let ended = |pid| sessions.contains(&pid) || owner_ended(Path::new(path), pid);
+        if !owner.is_some_and(ended) {
             return Err(Kept::LiveLock(owner));
         }
     }
